@@ -273,14 +273,18 @@
       flex-shrink: 0;
     }
     .recent-feed .card-img-wrap {
-      aspect-ratio: auto;
+      aspect-ratio: 4 / 3;
       max-height: 290px;
-      background: var(--surface-2);
+      background: #0a0c10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     .recent-feed .card-img-wrap img {
       width: 100%;
+      height: 100%;
       max-height: 290px;
-      object-fit: cover;
+      object-fit: contain;
     }
     .recent-latest-tag {
       position: absolute;
@@ -642,11 +646,15 @@
     }
     .card-img-wrap {
       aspect-ratio: 1 / 1;
-      background: var(--surface-2);
+      background: #0a0c10;
       position: relative;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .card-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .card-img-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .tag.bl { bottom: 8px; left: 8px; font-variant-numeric: tabular-nums; }
     .tag {
       position: absolute;
       font-size: 10.5px;
@@ -1004,6 +1012,59 @@
     }
     #viewer-img.is-zoomed { cursor: grab; }
     #viewer-img.is-panning { cursor: grabbing; }
+
+    /* Lightbox Bottom Filmstrip Thumbnail Bar */
+    .viewer-filmstrip {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      max-width: calc(100% - 220px);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: rgba(11, 13, 18, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      overflow-x: auto;
+    }
+    .viewer-filmstrip.hidden { display: none; }
+    .filmstrip-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #c7d2fe;
+      white-space: nowrap;
+      padding: 0 4px;
+      flex-shrink: 0;
+    }
+    .filmstrip-thumb {
+      width: 46px;
+      height: 46px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      background: #090b10;
+      cursor: pointer;
+      flex-shrink: 0;
+      opacity: 0.65;
+      transition: all 140ms var(--ease);
+      padding: 0;
+    }
+    .filmstrip-thumb:hover { opacity: 0.95; border-color: rgba(255, 255, 255, 0.45); }
+    .filmstrip-thumb.active {
+      opacity: 1;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35);
+    }
+    .filmstrip-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
   </style>
 </head>
 <body>
@@ -1197,7 +1258,8 @@
           <span class="compare-tag after">编辑后 After</span>
         </div>
         <button type="button" class="stage-nav next" id="viewer-next" title="下一张 (→)">›</button>
-        <div class="stage-counter" id="viewer-counter">1 / 1</div>
+        <div class="stage-counter" id="viewer-counter" style="bottom:auto;top:14px;left:16px;transform:none;">1 / 1</div>
+        <div class="viewer-filmstrip hidden" id="viewer-filmstrip"></div>
         <div class="viewer-zoom-hud" id="viewer-zoom-hud">
           <button type="button" id="zoom-out-btn" title="缩小 (-)">−</button>
           <button type="button" id="zoom-reset-btn" title="还原 100% (0 / 双击)">100%</button>
@@ -1429,12 +1491,17 @@
 
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
+      const batchIdx = item.files.indexOf(file);
+      const batchBadge = item.files.length > 1
+        ? `<span class="tag bl">🖼️ ${batchIdx + 1}/${item.files.length}</span>`
+        : "";
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
         <div class="card-img-wrap">
           <img src="/files/${encodeURIComponent(file)}" loading="lazy" />
           <span class="tag tl">${esc(item.source)}</span>
+          ${batchBadge}
           <span class="tag br">${esc(fmtSec(item.timings?.totalMs))}</span>
         </div>
         <div class="card-body">
@@ -1597,9 +1664,49 @@
       imgEl.src = imgUrl;
       $("viewer-download").href = imgUrl;
       $("viewer-download").download = file;
-      $("viewer-counter").textContent = `${index + 1} / ${state.flatGallery.length}`;
+      $("viewer-counter").textContent = item.files.length > 1
+        ? `${index + 1} / ${state.flatGallery.length} · 本批 ${item.files.indexOf(file) + 1}/${item.files.length}`
+        : `${index + 1} / ${state.flatGallery.length}`;
       $("viewer-prev").classList.toggle("hidden", state.flatGallery.length <= 1);
       $("viewer-next").classList.toggle("hidden", state.flatGallery.length <= 1);
+
+      // Render bottom filmstrip thumbnail bar (highlights same-batch siblings when n > 1, or nearby gallery)
+      const strip = $("viewer-filmstrip");
+      strip.innerHTML = "";
+      const isBatch = item.files.length > 1;
+      let stripEntries = [];
+      if (isBatch) {
+        stripEntries = state.flatGallery
+          .map((e, i) => ({ ...e, flatIdx: i }))
+          .filter((e) => e.item.id === item.id);
+        const lbl = document.createElement("span");
+        lbl.className = "filmstrip-label";
+        lbl.textContent = `本批 ${item.files.indexOf(file) + 1}/${item.files.length}`;
+        strip.appendChild(lbl);
+      } else if (state.flatGallery.length > 1) {
+        const start = Math.max(0, index - 5);
+        const end = Math.min(state.flatGallery.length, start + 11);
+        stripEntries = state.flatGallery
+          .slice(start, end)
+          .map((e, k) => ({ ...e, flatIdx: start + k }));
+      }
+      if (stripEntries.length > 1) {
+        strip.classList.remove("hidden");
+        stripEntries.forEach((se) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "filmstrip-thumb" + (se.flatIdx === index ? " active" : "");
+          b.title = `切换到第 ${se.flatIdx + 1} 张`;
+          b.innerHTML = `<img src="/files/${encodeURIComponent(se.file)}" alt="" />`;
+          b.onclick = (e) => { e.stopPropagation(); openViewerAt(se.flatIdx); };
+          strip.appendChild(b);
+          if (se.flatIdx === index) {
+            requestAnimationFrame(() => b.scrollIntoView({ inline: "center", block: "nearest" }));
+          }
+        });
+      } else {
+        strip.classList.add("hidden");
+      }
 
       // Respect persisted user preference for Before/After split comparison
       const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
