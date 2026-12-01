@@ -1,0 +1,322 @@
+//! 1:1 FFI bindings for `qwenimage-ncnn-vulkan/src/c_api.h`.
+//! Dynamically loads `qwenimage_c.dll` (or `.so`/`.dylib`) at runtime via `libloading`
+//! so the Rust addon compiles cleanly even before the C++ DLL is built.
+
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::path::Path;
+use std::ptr;
+
+use libloading::{Library, Symbol};
+
+#[repr(C)]
+pub struct QiEngine {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+pub struct QiEngineConfig {
+    pub model_dir: *const c_char,
+    pub gpu_id: i32,
+    pub low_vram: i32,
+    pub num_threads: i32,
+    pub keep_resident: i32,
+}
+
+#[repr(C)]
+pub struct QiBufferView {
+    pub data: *const u8,
+    pub size: usize,
+}
+
+#[repr(C)]
+pub struct QiGenerateRequest {
+    pub prompt: *const c_char,
+    pub negative_prompt: *const c_char,
+    pub guidance_scale: f32,
+    pub width: i32,
+    pub height: i32,
+    pub steps: i32,
+    pub batch: i32,
+    pub seed: u64,
+    pub output_format: *const c_char,
+    pub lora_path: *const c_char,
+    pub lora_scale: f32,
+    pub control_image: *const c_char,
+    pub controlnet_path: *const c_char,
+    pub control_scale: f32,
+    pub ref_images: *const *const c_char,
+    pub ref_image_count: i32,
+    pub ref_image_buffers: *const QiBufferView,
+    pub ref_image_buffer_count: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct QiTimings {
+    pub vision_ms: f64,
+    pub text_encoder_ms: f64,
+    pub vae_encoder_ms: f64,
+    pub transformer_ms: f64,
+    pub vae_decoder_ms: f64,
+    pub total_ms: f64,
+}
+
+#[repr(C)]
+pub struct QiImageItem {
+    pub data: *mut u8,
+    pub size: usize,
+    pub width: i32,
+    pub height: i32,
+    pub seed: u64,
+}
+
+#[repr(C)]
+pub struct QiGenerateResult {
+    pub status_code: i32,
+    pub error_message: *mut c_char,
+    pub images: *mut QiImageItem,
+    pub image_count: i32,
+    pub timings: QiTimings,
+}
+
+impl Default for QiGenerateResult {
+    fn default() -> Self {
+        Self {
+            status_code: 0,
+            error_message: ptr::null_mut(),
+            images: ptr::null_mut(),
+            image_count: 0,
+            timings: QiTimings::default(),
+        }
+    }
+}
+
+pub type QiProgressCb = Option<extern "C" fn(step: i32, total_steps: i32, user_data: *mut c_void)>;
+
+type FnEngineCreate = unsafe extern "C" fn(*const QiEngineConfig, *mut c_char, usize) -> *mut QiEngine;
+type FnEngineDestroy = unsafe extern "C" fn(*mut QiEngine);
+type FnEngineUnload = unsafe extern "C" fn(*mut QiEngine);
+type FnEngineIsLoaded = unsafe extern "C" fn(*mut QiEngine) -> i32;
+type FnEngineGenerate = unsafe extern "C" fn(
+    *mut QiEngine,
+    *const QiGenerateRequest,
+    QiProgressCb,
+    *mut c_void,
+    *mut QiGenerateResult,
+) -> i32;
+type FnResultFree = unsafe extern "C" fn(*mut QiGenerateResult);
+
+pub struct CApiBackend {
+    _lib: Library,
+    engine: *mut QiEngine,
+    fn_destroy: FnEngineDestroy,
+    fn_unload: Option<FnEngineUnload>,
+    fn_is_loaded: Option<FnEngineIsLoaded>,
+    fn_generate: FnEngineGenerate,
+    fn_result_free: FnResultFree,
+}
+
+// Safety: Engine is exclusively owned and accessed by the single dedicated GPU worker thread.
+unsafe impl Send for CApiBackend {}
+
+impl CApiBackend {
+    pub fn load(dll_path: &Path, model_dir: &str, gpu_id: i32, keep_resident: bool) -> Result<Self, String> {
+        unsafe {
+            let lib = Library::new(dll_path)
+                .map_err(|e| format!("failed to load C ABI library '{}': {e}", dll_path.display()))?;
+
+            let fn_create: Symbol<FnEngineCreate> = lib
+                .get(b"qi_engine_create\0")
+                .map_err(|e| format!("missing symbol qi_engine_create: {e}"))?;
+            let fn_destroy: FnEngineDestroy = *lib
+                .get::<FnEngineDestroy>(b"qi_engine_destroy\0")
+                .map_err(|e| format!("missing symbol qi_engine_destroy: {e}"))?;
+            let fn_unload: Option<FnEngineUnload> = lib
+                .get::<FnEngineUnload>(b"qi_engine_unload\0")
+                .ok()
+                .map(|s| *s);
+            let fn_is_loaded: Option<FnEngineIsLoaded> = lib
+                .get::<FnEngineIsLoaded>(b"qi_engine_is_loaded\0")
+                .ok()
+                .map(|s| *s);
+            let fn_generate: FnEngineGenerate = *lib
+                .get::<FnEngineGenerate>(b"qi_engine_generate\0")
+                .map_err(|e| format!("missing symbol qi_engine_generate: {e}"))?;
+            let fn_result_free: FnResultFree = *lib
+                .get::<FnResultFree>(b"qi_result_free\0")
+                .map_err(|e| format!("missing symbol qi_result_free: {e}"))?;
+
+            let c_model_dir = CString::new(model_dir).map_err(|e| e.to_string())?;
+            let cfg = QiEngineConfig {
+                model_dir: c_model_dir.as_ptr(),
+                gpu_id,
+                low_vram: -1,
+                num_threads: 0,
+                keep_resident: if keep_resident { 1 } else { 0 },
+            };
+
+            let mut err_buf = vec![0u8; 512];
+            let engine = fn_create(&cfg, err_buf.as_mut_ptr() as *mut c_char, err_buf.len());
+            if engine.is_null() {
+                let msg = CStr::from_ptr(err_buf.as_ptr() as *const c_char)
+                    .to_string_lossy()
+                    .into_owned();
+                return Err(if msg.is_empty() {
+                    "qi_engine_create returned null".to_string()
+                } else {
+                    msg
+                });
+            }
+
+            Ok(Self {
+                _lib: lib,
+                engine,
+                fn_destroy,
+                fn_unload,
+                fn_is_loaded,
+                fn_generate,
+                fn_result_free,
+            })
+        }
+    }
+
+    pub fn unload(&mut self) {
+        if let Some(f) = self.fn_unload {
+            unsafe { f(self.engine) };
+        }
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        if let Some(f) = self.fn_is_loaded {
+            unsafe { f(self.engine) != 0 }
+        } else {
+            false
+        }
+    }
+
+    pub fn generate(&mut self, req: &crate::InternalRequest) -> Result<crate::InternalResponse, String> {
+        let c_prompt = CString::new(req.prompt.as_str()).map_err(|e| e.to_string())?;
+        let c_neg = req
+            .negative_prompt
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(CString::new)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let c_fmt = CString::new(req.output_format.as_str()).map_err(|e| e.to_string())?;
+        let c_lora = req
+            .lora_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(CString::new)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let c_ctrl_img = req
+            .control_image_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(CString::new)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let c_ctrl_net = req
+            .controlnet_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(CString::new)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+
+        let c_refs: Vec<CString> = req
+            .ref_image_paths
+            .iter()
+            .map(|p| CString::new(p.as_str()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        let ref_ptrs: Vec<*const c_char> = c_refs.iter().map(|s| s.as_ptr()).collect();
+        let ref_buf_views: Vec<QiBufferView> = req
+            .ref_image_buffers
+            .iter()
+            .map(|b| QiBufferView {
+                data: b.as_ptr(),
+                size: b.len(),
+            })
+            .collect();
+
+        let c_req = QiGenerateRequest {
+            prompt: c_prompt.as_ptr(),
+            negative_prompt: c_neg.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            guidance_scale: req.guidance_scale,
+            width: req.width,
+            height: req.height,
+            steps: req.steps,
+            batch: req.batch,
+            seed: req.seed,
+            output_format: c_fmt.as_ptr(),
+            lora_path: c_lora.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            lora_scale: req.lora_scale,
+            control_image: c_ctrl_img.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            controlnet_path: c_ctrl_net.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            control_scale: req.control_scale,
+            ref_images: if ref_ptrs.is_empty() { ptr::null() } else { ref_ptrs.as_ptr() },
+            ref_image_count: ref_ptrs.len() as i32,
+            ref_image_buffers: if ref_buf_views.is_empty() {
+                ptr::null()
+            } else {
+                ref_buf_views.as_ptr()
+            },
+            ref_image_buffer_count: ref_buf_views.len() as i32,
+        };
+
+        let mut c_res = QiGenerateResult::default();
+        unsafe {
+            let rc = (self.fn_generate)(self.engine, &c_req, None, ptr::null_mut(), &mut c_res);
+            if rc != 0 || c_res.status_code != 0 {
+                let err = if !c_res.error_message.is_null() {
+                    CStr::from_ptr(c_res.error_message).to_string_lossy().into_owned()
+                } else {
+                    format!("qi_engine_generate failed with code {rc}/{}", c_res.status_code)
+                };
+                (self.fn_result_free)(&mut c_res);
+                return Err(err);
+            }
+
+            let mut images = Vec::with_capacity(c_res.image_count.max(0) as usize);
+            if !c_res.images.is_null() && c_res.image_count > 0 {
+                let slice = std::slice::from_raw_parts(c_res.images, c_res.image_count as usize);
+                for item in slice {
+                    let bytes = if !item.data.is_null() && item.size > 0 {
+                        std::slice::from_raw_parts(item.data, item.size).to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    images.push(crate::InternalImage {
+                        bytes,
+                        width: item.width,
+                        height: item.height,
+                        seed: item.seed,
+                    });
+                }
+            }
+
+            let timings = c_res.timings;
+            (self.fn_result_free)(&mut c_res);
+
+            Ok(crate::InternalResponse {
+                images,
+                timings,
+                raw_log: String::new(),
+            })
+        }
+    }
+}
+
+impl Drop for CApiBackend {
+    fn drop(&mut self) {
+        if !self.engine.is_null() {
+            unsafe {
+                (self.fn_destroy)(self.engine);
+            }
+            self.engine = ptr::null_mut();
+        }
+    }
+}

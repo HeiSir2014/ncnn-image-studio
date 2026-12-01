@@ -1,0 +1,20 @@
+[package]
+name = "qwenimage-native"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libloading = "0.8"
+napi = { version = "2", default-features = false, features = ["napi8", "async"] }
+napi-derive = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

@@ -1,0 +1,1061 @@
+//! Offline streaming quantizer for Qwen-Image-2.1 ncnn BF16 models.
+//!
+//! Converts `Gemm` layers in `.ncnn.param` / `.ncnn.bin` into `QuantGemm`
+//! layers (`Q8_0` or Diffusion-Aware Dynamic `Q4_1` / `Q8_0`) with zero extra
+//! downloads and < 256 MB peak RAM, while computing per-layer Cosine Similarity
+//! and SQNR quality metrics.
+//!
+//! Binary layout for `QuantGemm` in `.ncnn.bin` (loaded via `ModelBin::load(bytes, 1)`):
+//! - `qtype == 1` (`Q8_0`, group_size=32):
+//!     For each row `n in 0..N`, for each group `g in 0..(K/32)`:
+//!       `scale: f16` (2 bytes) + `qs: [i8; 32]` (32 bytes)  => 34 bytes/group
+//!     Wait: for GPU 4-byte alignment in Vulkan storage_buffer, we store two contiguous arrays
+//!     per layer so every read is naturally 4-byte aligned (zero unaligned byte loads!):
+//!       1) `qdata`: `[N, K]` packed `i8` (for Q8_0: `N * K` bytes)
+//!                  or `[N, K/2]` packed nibbles `u8` (for Q4_0/Q4_1: `N * K / 2` bytes,
+//!                  low nibble = even idx, high nibble = odd idx)
+//!       2) `scales`: `[N, K/G]` `f16` (2 bytes each, `N * (K/G) * 2` bytes;
+//!                    for Q4_1: interleaved `[scale: f16, min: f16]` = 4 bytes/group)
+//!     Notice: `N` and `K` are always multiples of 128 in Qwen-Image-2.1, so BOTH
+//!     `qdata` and `scales` are guaranteed 16-byte aligned!
+
+use std::collections::HashMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use half::f16;
+
+const LORA_BLOCK_SLOTS: [&str; 7] = [
+    "attn.to_q",
+    "attn.to_k",
+    "attn.to_v",
+    "attn.to_out.0",
+    "img_mlp.gate_layer",
+    "img_mlp.proj",
+    "img_mlp.out",
+];
+
+#[derive(Clone, Debug)]
+struct StTensorInfo {
+    dtype: String,
+    shape: Vec<usize>,
+    begin: usize,
+    end: usize,
+}
+
+struct SafeTensorsLora {
+    data: Vec<u8>,
+    data_start: usize,
+    tensors: HashMap<String, StTensorInfo>,
+    scale: f32,
+}
+
+fn f32_to_bf16(v: f32) -> u16 {
+    let bits = v.to_bits();
+    // Round-to-nearest-even to BF16
+    let rounding_bias = 0x7FFF + ((bits >> 16) & 1);
+    ((bits.wrapping_add(rounding_bias)) >> 16) as u16
+}
+
+fn parse_safetensors_header(json: &str) -> Result<HashMap<String, StTensorInfo>, Box<dyn std::error::Error>> {
+    let bytes = json.as_bytes();
+    let mut i = 0usize;
+    let skip_ws = |i: &mut usize| {
+        while *i < bytes.len() && bytes[*i].is_ascii_whitespace() {
+            *i += 1;
+        }
+    };
+    let read_str = |i: &mut usize| -> Result<String, Box<dyn std::error::Error>> {
+        skip_ws(i);
+        if *i >= bytes.len() || bytes[*i] != b'"' {
+            return Err("expected string in safetensors header".into());
+        }
+        *i += 1;
+        let mut s = String::new();
+        while *i < bytes.len() {
+            let c = bytes[*i];
+            *i += 1;
+            if c == b'"' {
+                return Ok(s);
+            }
+            if c == b'\\' && *i < bytes.len() {
+                let esc = bytes[*i];
+                *i += 1;
+                s.push(esc as char);
+            } else {
+                s.push(c as char);
+            }
+        }
+        Err("unterminated string in safetensors header".into())
+    };
+    let read_usize = |i: &mut usize| -> Result<usize, Box<dyn std::error::Error>> {
+        skip_ws(i);
+        let start = *i;
+        while *i < bytes.len() && bytes[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        Ok(std::str::from_utf8(&bytes[start..*i])?.parse::<usize>()?)
+    };
+    let skip_value = |i: &mut usize| -> Result<(), Box<dyn std::error::Error>> {
+        skip_ws(i);
+        if *i >= bytes.len() {
+            return Ok(());
+        }
+        match bytes[*i] {
+            b'"' => {
+                let _ = read_str(i)?;
+            }
+            b'{' | b'[' => {
+                let mut depth = 0i32;
+                let mut in_str = false;
+                while *i < bytes.len() {
+                    let c = bytes[*i];
+                    *i += 1;
+                    if in_str {
+                        if c == b'\\' {
+                            *i += 1;
+                        } else if c == b'"' {
+                            in_str = false;
+                        }
+                    } else if c == b'"' {
+                        in_str = true;
+                    } else if c == b'{' || c == b'[' {
+                        depth += 1;
+                    } else if c == b'}' || c == b']' {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {
+                while *i < bytes.len() && !matches!(bytes[*i], b',' | b'}' | b']') {
+                    *i += 1;
+                }
+            }
+        }
+        Ok(())
+    };
+
+    skip_ws(&mut i);
+    if bytes.get(i) != Some(&b'{') {
+        return Err("safetensors header must start with '{'".into());
+    }
+    i += 1;
+    let mut map = HashMap::new();
+    loop {
+        skip_ws(&mut i);
+        if i >= bytes.len() || bytes[i] == b'}' {
+            break;
+        }
+        let key = read_str(&mut i)?;
+        skip_ws(&mut i);
+        if bytes.get(i) != Some(&b':') {
+            return Err("expected ':' in safetensors header".into());
+        }
+        i += 1;
+        if key == "__metadata__" {
+            skip_value(&mut i)?;
+        } else {
+            skip_ws(&mut i);
+            if bytes.get(i) != Some(&b'{') {
+                return Err("expected tensor object".into());
+            }
+            i += 1;
+            let mut dtype = String::new();
+            let mut shape = Vec::new();
+            let mut begin = 0usize;
+            let mut end = 0usize;
+            loop {
+                skip_ws(&mut i);
+                if i >= bytes.len() || bytes[i] == b'}' {
+                    i += 1;
+                    break;
+                }
+                let field = read_str(&mut i)?;
+                skip_ws(&mut i);
+                i += 1; // ':'
+                match field.as_str() {
+                    "dtype" => dtype = read_str(&mut i)?,
+                    "shape" => {
+                        skip_ws(&mut i);
+                        i += 1; // '['
+                        loop {
+                            skip_ws(&mut i);
+                            if bytes.get(i) == Some(&b']') {
+                                i += 1;
+                                break;
+                            }
+                            shape.push(read_usize(&mut i)?);
+                            skip_ws(&mut i);
+                            if bytes.get(i) == Some(&b',') {
+                                i += 1;
+                            }
+                        }
+                    }
+                    "data_offsets" => {
+                        skip_ws(&mut i);
+                        i += 1; // '['
+                        begin = read_usize(&mut i)?;
+                        skip_ws(&mut i);
+                        if bytes.get(i) == Some(&b',') {
+                            i += 1;
+                        }
+                        end = read_usize(&mut i)?;
+                        skip_ws(&mut i);
+                        if bytes.get(i) == Some(&b']') {
+                            i += 1;
+                        }
+                    }
+                    _ => skip_value(&mut i)?,
+                }
+                skip_ws(&mut i);
+                if bytes.get(i) == Some(&b',') {
+                    i += 1;
+                }
+            }
+            map.insert(key, StTensorInfo { dtype, shape, begin, end });
+        }
+        skip_ws(&mut i);
+        if bytes.get(i) == Some(&b',') {
+            i += 1;
+        }
+    }
+    Ok(map)
+}
+
+impl SafeTensorsLora {
+    fn load(path: &Path, scale: f32) -> Result<Self, Box<dyn std::error::Error>> {
+        let data = fs::read(path)?;
+        if data.len() < 8 {
+            return Err("safetensors file too small".into());
+        }
+        let header_len = u64::from_le_bytes(data[0..8].try_into()?) as usize;
+        let data_start = 8 + header_len;
+        if data_start > data.len() {
+            return Err("invalid safetensors header length".into());
+        }
+        let header_str = std::str::from_utf8(&data[8..data_start])?;
+        let tensors = parse_safetensors_header(header_str)?;
+        println!(
+            "[LoRA] Loaded {} ({} tensors, scale={})",
+            path.display(),
+            tensors.len(),
+            scale
+        );
+        Ok(Self { data, data_start, tensors, scale })
+    }
+
+    fn read_tensor_f32(&self, info: &StTensorInfo) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+        let raw = &self.data[self.data_start + info.begin..self.data_start + info.end];
+        let count: usize = info.shape.iter().product::<usize>().max(1);
+        let mut out = Vec::with_capacity(count);
+        match info.dtype.as_str() {
+            "BF16" => {
+                for chunk in raw.chunks_exact(2) {
+                    out.push(bf16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]])));
+                }
+            }
+            "F16" => {
+                for chunk in raw.chunks_exact(2) {
+                    out.push(f16::from_le_bytes([chunk[0], chunk[1]]).to_f32());
+                }
+            }
+            "F32" => {
+                for chunk in raw.chunks_exact(4) {
+                    out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
+            }
+            other => return Err(format!("unsupported safetensors dtype: {other}").into()),
+        }
+        Ok(out)
+    }
+
+    fn find_pair(&self, layer_name: &str) -> Option<(&StTensorInfo, &StTensorInfo, Option<&StTensorInfo>)> {
+        let b = layer_name.as_bytes();
+        if b.len() != 10 || b[0] != b'b' || !b[1].is_ascii_digit() || !b[2].is_ascii_digit()
+            || &layer_name[3..9] != "_gemm_" || b[9] < b'0' || b[9] > b'6'
+        {
+            return None;
+        }
+        let block = ((b[1] - b'0') * 10 + (b[2] - b'0')) as usize;
+        let slot = (b[9] - b'0') as usize;
+        if block >= 32 {
+            return None;
+        }
+        let stem = format!("transformer_blocks.{block}.{}", LORA_BLOCK_SLOTS[slot]);
+        let down = self.tensors.get(&format!("{stem}.lora_down"))
+            .or_else(|| self.tensors.get(&format!("{stem}.lora_down.weight")))
+            .or_else(|| self.tensors.get(&format!("{stem}.lora_A.weight")))?;
+        let up = self.tensors.get(&format!("{stem}.lora_up"))
+            .or_else(|| self.tensors.get(&format!("{stem}.lora_up.weight")))
+            .or_else(|| self.tensors.get(&format!("{stem}.lora_B.weight")))?;
+        let alpha = self.tensors.get(&format!("{stem}.alpha"))
+            .or_else(|| self.tensors.get(&format!("{stem}.lora_alpha")));
+        Some((down, up, alpha))
+    }
+
+    /// Fuses `scale * (alpha / rank) * (lora_up @ lora_down)` into `raw_buf` ([N, K] row-major BF16).
+    fn fuse_into_bf16(&self, layer_name: &str, raw_buf: &mut [u8], n: usize, k: usize) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some((down_info, up_info, alpha_info)) = self.find_pair(layer_name) else {
+            return Ok(false);
+        };
+        if down_info.shape.len() != 2 || up_info.shape.len() != 2 {
+            return Ok(false);
+        }
+        let rank = down_info.shape[0];
+        if down_info.shape[1] != k || up_info.shape[0] != n || up_info.shape[1] != rank {
+            return Err(format!(
+                "LoRA shape mismatch for {layer_name}: expected N={n}, K={k}, got up={:?}, down={:?}",
+                up_info.shape, down_info.shape
+            ).into());
+        }
+        let alpha = if let Some(ai) = alpha_info {
+            self.read_tensor_f32(ai)?[0]
+        } else {
+            rank as f32
+        };
+        let eff_scale = self.scale * (alpha / rank as f32);
+        if eff_scale == 0.0 {
+            return Ok(true);
+        }
+        let down = self.read_tensor_f32(down_info)?; // [rank, K]
+        let up = self.read_tensor_f32(up_info)?;     // [N, rank]
+
+        let num_threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(8).min(n);
+        let rows_per_chunk = (n + num_threads - 1) / num_threads;
+        let row_bytes = k * 2;
+
+        std::thread::scope(|s| {
+            for (t_idx, chunk) in raw_buf.chunks_mut(rows_per_chunk * row_bytes).enumerate() {
+                let row_start = t_idx * rows_per_chunk;
+                let down_ref = &down;
+                let up_ref = &up;
+                s.spawn(move || {
+                    let mut row_f32 = vec![0.0f32; k];
+                    let chunk_rows = chunk.len() / row_bytes;
+                    for r_local in 0..chunk_rows {
+                        let row = row_start + r_local;
+                        let dst = &mut chunk[r_local * row_bytes..(r_local + 1) * row_bytes];
+                        for c in 0..k {
+                            row_f32[c] = bf16_to_f32(u16::from_le_bytes([dst[c * 2], dst[c * 2 + 1]]));
+                        }
+                        let up_row = &up_ref[row * rank..(row + 1) * rank];
+                        for rr in 0..rank {
+                            let u = up_row[rr] * eff_scale;
+                            let d_row = &down_ref[rr * k..(rr + 1) * k];
+                            for c in 0..k {
+                                row_f32[c] += u * d_row[c];
+                            }
+                        }
+                        for c in 0..k {
+                            let b = f32_to_bf16(row_f32[c]).to_le_bytes();
+                            dst[c * 2] = b[0];
+                            dst[c * 2 + 1] = b[1];
+                        }
+                    }
+                });
+            }
+        });
+        Ok(true)
+    }
+}
+
+const NCNN_TAG_BF16: u32 = 0x0134_8B83; // 20220803
+const NCNN_TAG_FP16: u32 = 0x0130_6B47;
+const NCNN_TAG_RAW_FP32: u32 = 0x0000_0000;
+const GROUP_SIZE: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuantMode {
+    Q8_0,
+    DynamicQ4,
+    DynamicQ2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayerQType {
+    KeepBf16 = 0,
+    Q8_0 = 1,
+    Q4_1 = 3,
+    Q2_1 = 4,
+}
+
+fn bf16_to_f32(bits: u16) -> f32 {
+    f32::from_bits((bits as u32) << 16)
+}
+
+fn decide_layer_qtype(mode: QuantMode, layer_name: &str, n: usize, k: usize) -> LayerQType {
+    if n % GROUP_SIZE != 0 || k % GROUP_SIZE != 0 {
+        return LayerQType::KeepBf16;
+    }
+    match mode {
+        QuantMode::Q8_0 => LayerQType::Q8_0,
+        QuantMode::DynamicQ4 => {
+            if layer_name.starts_with("b00_")
+                || layer_name.starts_with("b01_")
+                || layer_name.starts_with("b30_")
+                || layer_name.starts_with("b31_")
+            {
+                LayerQType::Q8_0
+            } else {
+                LayerQType::Q4_1
+            }
+        }
+        QuantMode::DynamicQ2 => {
+            // Unsloth Dynamic 2.0 inspired recipe:
+            // - DiT first/last 2 blocks (b00, b01, b30, b31) -> Q8_0 (protect face/text/edges)
+            // - DiT middle Attention Q/K/V/O (gemm_0..3) -> Q4_1 (protect spatial alignment)
+            // - DiT middle SwiGLU FFN (gemm_4..6, 69% of params) -> Q2_1 (3.0 bpw)
+            // - Text Encoder first/last 2 layers (te00, te01, te34, te35) -> Q4_1
+            // - Text Encoder middle layers (te02..te33) -> Q2_1 (3.0 bpw)
+            if layer_name.starts_with("b00_")
+                || layer_name.starts_with("b01_")
+                || layer_name.starts_with("b30_")
+                || layer_name.starts_with("b31_")
+            {
+                LayerQType::Q8_0
+            } else if layer_name.starts_with('b') {
+                if layer_name.ends_with("_gemm_4")
+                    || layer_name.ends_with("_gemm_5")
+                    || layer_name.ends_with("_gemm_6")
+                {
+                    LayerQType::Q2_1
+                } else {
+                    LayerQType::Q4_1
+                }
+            } else if layer_name.starts_with("te00_")
+                || layer_name.starts_with("te01_")
+                || layer_name.starts_with("te34_")
+                || layer_name.starts_with("te35_")
+            {
+                LayerQType::Q4_1
+            } else {
+                LayerQType::Q2_1
+            }
+        }
+    }
+}
+
+fn parse_kv_usize(tokens: &[&str], key_prefix: &str) -> Option<usize> {
+    for tok in tokens {
+        if let Some(val) = tok.strip_prefix(key_prefix) {
+            if let Ok(v) = val.parse::<usize>() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+fn parse_kv_i64(tokens: &[&str], key_prefix: &str) -> Option<i64> {
+    for tok in tokens {
+        if let Some(val) = tok.strip_prefix(key_prefix) {
+            if let Ok(v) = val.parse::<i64>() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+struct QuantMetrics {
+    cosine: f64,
+    sqnr_db: f64,
+    out_bytes: usize,
+}
+
+fn quantize_q8_0(bf16_raw: &[u8], n: usize, k: usize, out_qdata: &mut Vec<u8>, out_scales: &mut Vec<u8>) -> QuantMetrics {
+    let groups_per_row = k / GROUP_SIZE;
+    out_qdata.clear();
+    out_qdata.resize(n * k, 0);
+    out_scales.clear();
+    out_scales.reserve(n * groups_per_row * 2);
+
+    let mut dot = 0.0f64;
+    let mut norm_orig = 0.0f64;
+    let mut norm_quant = 0.0f64;
+    let mut err_sq = 0.0f64;
+
+    for row in 0..n {
+        let row_offset = row * k;
+        for g in 0..groups_per_row {
+            let base = row_offset + g * GROUP_SIZE;
+            let mut vals = [0.0f32; GROUP_SIZE];
+            let mut max_abs = 0.0f32;
+            for i in 0..GROUP_SIZE {
+                let idx = (base + i) * 2;
+                let bits = u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]]);
+                let v = bf16_to_f32(bits);
+                vals[i] = v;
+                let a = v.abs();
+                if a > max_abs {
+                    max_abs = a;
+                }
+            }
+
+            let scale_f32 = if max_abs > 0.0 { max_abs / 127.0 } else { 0.0 };
+            let scale_h = f16::from_f32(scale_f32);
+            let scale_eff = scale_h.to_f32();
+            let inv_scale = if scale_eff > 0.0 { 1.0 / scale_eff } else { 0.0 };
+            out_scales.extend_from_slice(&scale_h.to_le_bytes());
+
+            for i in 0..GROUP_SIZE {
+                let q = (vals[i] * inv_scale).round().clamp(-127.0, 127.0) as i8;
+                out_qdata[base + i] = q as u8;
+                let dq = (q as f32) * scale_eff;
+                let orig = vals[i] as f64;
+                let rec = dq as f64;
+                dot += orig * rec;
+                norm_orig += orig * orig;
+                norm_quant += rec * rec;
+                let diff = orig - rec;
+                err_sq += diff * diff;
+            }
+        }
+    }
+
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_scales.len(),
+    }
+}
+
+fn quantize_q4_1(bf16_raw: &[u8], n: usize, k: usize, out_qdata: &mut Vec<u8>, out_scales: &mut Vec<u8>) -> QuantMetrics {
+    let groups_per_row = k / GROUP_SIZE;
+    out_qdata.clear();
+    out_qdata.resize(n * (k / 2), 0);
+    out_scales.clear();
+    out_scales.reserve(n * groups_per_row * 4);
+
+    let mut dot = 0.0f64;
+    let mut norm_orig = 0.0f64;
+    let mut norm_quant = 0.0f64;
+    let mut err_sq = 0.0f64;
+
+    for row in 0..n {
+        let row_offset = row * k;
+        let qrow_offset = row * (k / 2);
+        for g in 0..groups_per_row {
+            let base = row_offset + g * GROUP_SIZE;
+            let mut vals = [0.0f32; GROUP_SIZE];
+            let mut vmin = f32::INFINITY;
+            let mut vmax = f32::NEG_INFINITY;
+            for i in 0..GROUP_SIZE {
+                let idx = (base + i) * 2;
+                let bits = u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]]);
+                let v = bf16_to_f32(bits);
+                vals[i] = v;
+                if v < vmin {
+                    vmin = v;
+                }
+                if v > vmax {
+                    vmax = v;
+                }
+            }
+
+            let min_h = f16::from_f32(vmin);
+            let min_eff = min_h.to_f32();
+            let scale_f32 = if vmax > min_eff { (vmax - min_eff) / 15.0 } else { 0.0 };
+            let scale_h = f16::from_f32(scale_f32);
+            let scale_eff = scale_h.to_f32();
+            let inv_scale = if scale_eff > 0.0 { 1.0 / scale_eff } else { 0.0 };
+
+            // Interleaved [scale: f16, min: f16] = 4 bytes per group
+            out_scales.extend_from_slice(&scale_h.to_le_bytes());
+            out_scales.extend_from_slice(&min_h.to_le_bytes());
+
+            let qbase = qrow_offset + g * (GROUP_SIZE / 2);
+            for p in 0..(GROUP_SIZE / 2) {
+                let v0 = vals[p * 2];
+                let v1 = vals[p * 2 + 1];
+                let q0 = ((v0 - min_eff) * inv_scale).round().clamp(0.0, 15.0) as u8;
+                let q1 = ((v1 - min_eff) * inv_scale).round().clamp(0.0, 15.0) as u8;
+                out_qdata[qbase + p] = (q0 & 0x0F) | ((q1 & 0x0F) << 4);
+
+                let dq0 = (q0 as f32) * scale_eff + min_eff;
+                let dq1 = (q1 as f32) * scale_eff + min_eff;
+                for (orig, rec) in [(v0 as f64, dq0 as f64), (v1 as f64, dq1 as f64)] {
+                    dot += orig * rec;
+                    norm_orig += orig * orig;
+                    norm_quant += rec * rec;
+                    let diff = orig - rec;
+                    err_sq += diff * diff;
+                }
+            }
+        }
+    }
+
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_scales.len(),
+    }
+}
+
+fn quantize_q2_1(bf16_raw: &[u8], n: usize, k: usize, out_qdata: &mut Vec<u8>, out_scales: &mut Vec<u8>) -> QuantMetrics {
+    let groups_per_row = k / GROUP_SIZE;
+    out_qdata.clear();
+    out_qdata.resize(n * (k / 4), 0); // 4 weights per byte (2 bits each)
+    out_scales.clear();
+    out_scales.reserve(n * groups_per_row * 4);
+
+    let mut dot = 0.0f64;
+    let mut norm_orig = 0.0f64;
+    let mut norm_quant = 0.0f64;
+    let mut err_sq = 0.0f64;
+
+    for row in 0..n {
+        let row_offset = row * k;
+        let qrow_offset = row * (k / 4);
+        for g in 0..groups_per_row {
+            let base = row_offset + g * GROUP_SIZE;
+            let mut vals = [0.0f32; GROUP_SIZE];
+            let mut vmin = f32::INFINITY;
+            let mut vmax = f32::NEG_INFINITY;
+            for i in 0..GROUP_SIZE {
+                let idx = (base + i) * 2;
+                let bits = u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]]);
+                let v = bf16_to_f32(bits);
+                vals[i] = v;
+                if v < vmin {
+                    vmin = v;
+                }
+                if v > vmax {
+                    vmax = v;
+                }
+            }
+
+            // Asymmetric 2-bit (levels 0..3) with mild MSE-optimal range clipping (Unsloth-style)
+            // Find optimal [min, max] via 1-step least-squares refinement to suppress single-outlier distortion
+            let mut lo = vmin;
+            let mut hi = vmax;
+            for _ in 0..2 {
+                let sc = if hi > lo { (hi - lo) / 3.0 } else { 0.0 };
+                let inv = if sc > 0.0 { 1.0 / sc } else { 0.0 };
+                let mut sum_q = 0.0f32;
+                let mut sum_q2 = 0.0f32;
+                let mut sum_v = 0.0f32;
+                let mut sum_qv = 0.0f32;
+                for &v in &vals {
+                    let q = ((v - lo) * inv).round().clamp(0.0, 3.0);
+                    sum_q += q;
+                    sum_q2 += q * q;
+                    sum_v += v;
+                    sum_qv += q * v;
+                }
+                let denom = (GROUP_SIZE as f32) * sum_q2 - sum_q * sum_q;
+                if denom.abs() > 1e-12 {
+                    let new_sc = ((GROUP_SIZE as f32) * sum_qv - sum_q * sum_v) / denom;
+                    let new_lo = (sum_v - new_sc * sum_q) / (GROUP_SIZE as f32);
+                    if new_sc > 0.0 && new_sc.is_finite() && new_lo.is_finite() {
+                        lo = new_lo;
+                        hi = new_lo + 3.0 * new_sc;
+                    }
+                }
+            }
+
+            let min_h = f16::from_f32(lo);
+            let min_eff = min_h.to_f32();
+            let scale_f32 = if hi > min_eff { (hi - min_eff) / 3.0 } else { 0.0 };
+            let scale_h = f16::from_f32(scale_f32);
+            let scale_eff = scale_h.to_f32();
+            let inv_scale = if scale_eff > 0.0 { 1.0 / scale_eff } else { 0.0 };
+
+            out_scales.extend_from_slice(&scale_h.to_le_bytes());
+            out_scales.extend_from_slice(&min_h.to_le_bytes());
+
+            let qbase = qrow_offset + g * (GROUP_SIZE / 4);
+            for b in 0..(GROUP_SIZE / 4) {
+                let mut byte = 0u8;
+                for j in 0..4 {
+                    let v = vals[b * 4 + j];
+                    let q = ((v - min_eff) * inv_scale).round().clamp(0.0, 3.0) as u8;
+                    byte |= (q & 0x03) << (j * 2);
+                    let dq = (q as f32) * scale_eff + min_eff;
+                    let orig = v as f64;
+                    let rec = dq as f64;
+                    dot += orig * rec;
+                    norm_orig += orig * orig;
+                    norm_quant += rec * rec;
+                    let diff = orig - rec;
+                    err_sq += diff * diff;
+                }
+                out_qdata[qbase + b] = byte;
+            }
+        }
+    }
+
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_scales.len(),
+    }
+}
+
+fn copy_exact_stream<R: Read, W: Write>(reader: &mut R, writer: &mut W, mut remaining: usize) -> std::io::Result<()> {
+    let mut buf = vec![0u8; 4 * 1024 * 1024];
+    while remaining > 0 {
+        let to_read = remaining.min(buf.len());
+        reader.read_exact(&mut buf[..to_read])?;
+        writer.write_all(&buf[..to_read])?;
+        remaining -= to_read;
+    }
+    Ok(())
+}
+
+fn read_ncnn_tagged_weight_size<R: Read>(reader: &mut R, elem_count: usize) -> std::io::Result<(u32, usize)> {
+    let mut tag_bytes = [0u8; 4];
+    reader.read_exact(&mut tag_bytes)?;
+    let tag = u32::from_le_bytes(tag_bytes);
+    let bytes = match tag {
+        NCNN_TAG_BF16 | NCNN_TAG_FP16 => elem_count * 2,
+        NCNN_TAG_RAW_FP32 => elem_count * 4,
+        other => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unsupported ncnn weight tag 0x{other:08X}"),
+            ));
+        }
+    };
+    Ok((tag, bytes))
+}
+
+fn convert_pair(
+    in_param: &Path,
+    in_bin: &Path,
+    out_param: &Path,
+    out_bin: &Path,
+    mode: QuantMode,
+    min_cosine: f64,
+    lora: Option<&SafeTensorsLora>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    let in_bin_size = fs::metadata(in_bin)?.len();
+    let param_file = File::open(in_param)?;
+    let param_lines: Vec<String> = BufReader::new(param_file).lines().collect::<Result<_, _>>()?;
+    if param_lines.len() < 2 {
+        return Err("invalid .ncnn.param file".into());
+    }
+
+    if let Some(parent) = out_param.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if let Some(parent) = out_bin.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut bin_reader = BufReader::with_capacity(8 * 1024 * 1024, File::open(in_bin)?);
+    let mut bin_writer = BufWriter::with_capacity(8 * 1024 * 1024, File::create(out_bin)?);
+    let mut out_param_lines = Vec::with_capacity(param_lines.len());
+    out_param_lines.push(param_lines[0].clone());
+    out_param_lines.push(param_lines[1].clone());
+
+    let mut bytes_read: u64 = 0;
+    let mut bytes_written: u64 = 0;
+    let mut q8_count = 0usize;
+    let mut q4_count = 0usize;
+    let mut q2_count = 0usize;
+    let mut bf16_fallback_count = 0usize;
+    let mut lora_fused_count = 0usize;
+    let mut worst_cosine = 1.0f64;
+    let mut worst_sqnr = 99.9f64;
+    let mut worst_layer = String::new();
+
+    let mut raw_buf = Vec::new();
+    let mut qdata_buf = Vec::new();
+    let mut scales_buf = Vec::new();
+
+    for line in &param_lines[2..] {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            out_param_lines.push(line.clone());
+            continue;
+        }
+        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+        let layer_type = tokens[0];
+        let layer_name = tokens[1];
+
+        match layer_type {
+            "Gemm" => {
+                let const_b = parse_kv_i64(&tokens, "5=").unwrap_or(0);
+                let const_c = parse_kv_i64(&tokens, "6=").unwrap_or(0);
+                let trans_b = parse_kv_i64(&tokens, "3=").unwrap_or(0);
+                let n = parse_kv_usize(&tokens, "8=").unwrap_or(0);
+                let k = parse_kv_usize(&tokens, "9=").unwrap_or(0);
+                let broadcast_c = parse_kv_i64(&tokens, "11=").unwrap_or(-1);
+
+                if const_b == 1 && trans_b == 1 && n > 0 && k > 0 {
+                    let elem_count = n * k;
+                    let (tag, payload_bytes) = read_ncnn_tagged_weight_size(&mut bin_reader, elem_count)?;
+                    bytes_read += 4 + payload_bytes as u64;
+                    raw_buf.resize(payload_bytes, 0);
+                    bin_reader.read_exact(&mut raw_buf)?;
+
+                    if tag == NCNN_TAG_BF16 {
+                        if let Some(l) = lora {
+                            if l.fuse_into_bf16(layer_name, &mut raw_buf, n, k)? {
+                                lora_fused_count += 1;
+                            }
+                        }
+                    }
+
+                    let mut target_qtype = if tag == NCNN_TAG_BF16 {
+                        decide_layer_qtype(mode, layer_name, n, k)
+                    } else {
+                        LayerQType::KeepBf16
+                    };
+
+                    // Optional bias C handling (rare; Qwen-Image-2.1 blocks/text_encoder have none)
+                    let has_bias = const_c == 1 && broadcast_c >= 0;
+                    let mut bias_buf = Vec::new();
+                    if has_bias {
+                        let bias_bytes = n * 4;
+                        bias_buf.resize(bias_bytes, 0);
+                        bin_reader.read_exact(&mut bias_buf)?;
+                        bytes_read += bias_bytes as u64;
+                    }
+
+                    if target_qtype != LayerQType::KeepBf16 && !has_bias {
+                        let mut metrics = match target_qtype {
+                            LayerQType::Q8_0 => quantize_q8_0(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
+                            LayerQType::Q4_1 => quantize_q4_1(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
+                            LayerQType::Q2_1 => quantize_q2_1(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
+                            LayerQType::KeepBf16 => unreachable!(),
+                        };
+
+                        // Automatic quality gate: upgrade outlier layers one tier up
+                        if target_qtype == LayerQType::Q2_1 && metrics.cosine < min_cosine {
+                            target_qtype = LayerQType::Q4_1;
+                            metrics = quantize_q4_1(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf);
+                        }
+                        if target_qtype == LayerQType::Q4_1 && mode != QuantMode::DynamicQ2 && metrics.cosine < min_cosine {
+                            target_qtype = LayerQType::Q8_0;
+                            metrics = quantize_q8_0(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf);
+                        }
+
+                        if metrics.cosine < worst_cosine {
+                            worst_cosine = metrics.cosine;
+                            worst_sqnr = metrics.sqnr_db;
+                            worst_layer = layer_name.to_string();
+                        }
+
+                        match target_qtype {
+                            LayerQType::Q8_0 => q8_count += 1,
+                            LayerQType::Q4_1 => q4_count += 1,
+                            LayerQType::Q2_1 => q2_count += 1,
+                            LayerQType::KeepBf16 => {}
+                        }
+
+                        // Write raw quantized payloads (no 4-byte tag: loaded with ModelBin::load(len, 1))
+                        bin_writer.write_all(&qdata_buf)?;
+                        bin_writer.write_all(&scales_buf)?;
+                        bytes_written += metrics.out_bytes as u64;
+
+                        // Rewrite param line: QuantGemm <name> 1 1 <in> <out> 0=<qtype> 1=<N> 2=<K> 3=<group_size>
+                        let in_blob = tokens[4];
+                        let out_blob = tokens[5];
+                        out_param_lines.push(format!(
+                            "QuantGemm                {:<24} 1 1 {} {} 0={} 1={} 2={} 3={}",
+                            layer_name,
+                            in_blob,
+                            out_blob,
+                            target_qtype as u32,
+                            n,
+                            k,
+                            GROUP_SIZE
+                        ));
+                    } else {
+                        bf16_fallback_count += 1;
+                        bin_writer.write_all(&tag.to_le_bytes())?;
+                        bin_writer.write_all(&raw_buf)?;
+                        bytes_written += 4 + raw_buf.len() as u64;
+                        if has_bias {
+                            bin_writer.write_all(&bias_buf)?;
+                            bytes_written += bias_buf.len() as u64;
+                        }
+                        out_param_lines.push(line.clone());
+                    }
+                } else {
+                    out_param_lines.push(line.clone());
+                }
+            }
+            "RMSNorm" => {
+                // RMSNorm has affine=1 by default unless 2=0; weight is affine_size * fp32 (no tag)
+                let affine = parse_kv_i64(&tokens, "2=").unwrap_or(1);
+                if affine != 0 {
+                    let affine_size = parse_kv_usize(&tokens, "0=").unwrap_or(0);
+                    let wbytes = affine_size * 4;
+                    copy_exact_stream(&mut bin_reader, &mut bin_writer, wbytes)?;
+                    bytes_read += wbytes as u64;
+                    bytes_written += wbytes as u64;
+                }
+                out_param_lines.push(line.clone());
+            }
+            "LayerNorm" => {
+                let affine = parse_kv_i64(&tokens, "2=").unwrap_or(1);
+                if affine != 0 {
+                    let affine_size = parse_kv_usize(&tokens, "0=").unwrap_or(0);
+                    let wbytes = affine_size * 4 * 2; // gamma + beta
+                    copy_exact_stream(&mut bin_reader, &mut bin_writer, wbytes)?;
+                    bytes_read += wbytes as u64;
+                    bytes_written += wbytes as u64;
+                }
+                out_param_lines.push(line.clone());
+            }
+            "Embed" => {
+                let weight_data_size = parse_kv_usize(&tokens, "3=").unwrap_or(0);
+                let bias_term = parse_kv_i64(&tokens, "2=").unwrap_or(0);
+                let num_output = parse_kv_usize(&tokens, "0=").unwrap_or(0);
+                let (tag, payload_bytes) = read_ncnn_tagged_weight_size(&mut bin_reader, weight_data_size)?;
+                bin_writer.write_all(&tag.to_le_bytes())?;
+                copy_exact_stream(&mut bin_reader, &mut bin_writer, payload_bytes)?;
+                bytes_read += 4 + payload_bytes as u64;
+                bytes_written += 4 + payload_bytes as u64;
+                if bias_term != 0 {
+                    let bbytes = num_output * 4;
+                    copy_exact_stream(&mut bin_reader, &mut bin_writer, bbytes)?;
+                    bytes_read += bbytes as u64;
+                    bytes_written += bbytes as u64;
+                }
+                out_param_lines.push(line.clone());
+            }
+            _ => {
+                out_param_lines.push(line.clone());
+            }
+        }
+    }
+
+    bin_writer.flush()?;
+    if bytes_read != in_bin_size {
+        return Err(format!(
+            "byte-alignment mismatch for {}: read {} bytes, file size is {} bytes",
+            in_bin.display(),
+            bytes_read,
+            in_bin_size
+        )
+        .into());
+    }
+
+    let mut pf = BufWriter::new(File::create(out_param)?);
+    for l in &out_param_lines {
+        writeln!(pf, "{l}")?;
+    }
+    pf.flush()?;
+
+    let elapsed = started.elapsed().as_secs_f64();
+    println!(
+        "[OK] {} -> {} | {:.2} GB -> {:.2} GB ({:.2}x) | Q8={}, Q4_1={}, Q2_1={}, BF16={}, LoRA_fused={} | min_cos={:.6} (SQNR={:.2} dB, {}) | {:.1}s",
+        in_bin.file_name().unwrap().to_string_lossy(),
+        out_bin.display(),
+        in_bin_size as f64 / (1024.0 * 1024.0 * 1024.0),
+        bytes_written as f64 / (1024.0 * 1024.0 * 1024.0),
+        in_bin_size as f64 / bytes_written.max(1) as f64,
+        q8_count,
+        q4_count,
+        q2_count,
+        bf16_fallback_count,
+        lora_fused_count,
+        worst_cosine,
+        worst_sqnr,
+        worst_layer,
+        elapsed
+    );
+
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 6 {
+        eprintln!(
+            "Usage: qwenimage-quantize <q8|dynamic-q4|dynamic-q2> <in.param> <in.bin> <out.param> <out.bin> [min_cosine] [--lora <path>] [--lora-scale <f32>]"
+        );
+        std::process::exit(1);
+    }
+
+    let mode = match args[1].as_str() {
+        "q8" | "q8_0" => QuantMode::Q8_0,
+        "q4" | "dynamic-q4" => QuantMode::DynamicQ4,
+        "q2" | "dynamic-q2" => QuantMode::DynamicQ2,
+        other => return Err(format!("unknown mode '{other}', expected 'q8', 'dynamic-q4', or 'dynamic-q2'").into()),
+    };
+
+    let in_param = PathBuf::from(&args[2]);
+    let in_bin = PathBuf::from(&args[3]);
+    let out_param = PathBuf::from(&args[4]);
+    let out_bin = PathBuf::from(&args[5]);
+    let default_min_cos = if mode == QuantMode::DynamicQ2 { 0.94 } else { 0.995 };
+    let mut min_cosine: f64 = default_min_cos;
+    let mut lora_path: Option<PathBuf> = None;
+    let mut lora_scale: f32 = 1.0;
+
+    let mut i = 6usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--lora" => {
+                i += 1;
+                if i < args.len() {
+                    lora_path = Some(PathBuf::from(&args[i]));
+                }
+            }
+            "--lora-scale" => {
+                i += 1;
+                if i < args.len() {
+                    lora_scale = args[i].parse()?;
+                }
+            }
+            other => {
+                if let Ok(v) = other.parse::<f64>() {
+                    min_cosine = v;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let lora = match lora_path {
+        Some(ref p) => Some(SafeTensorsLora::load(p, lora_scale)?),
+        None => None,
+    };
+
+    convert_pair(&in_param, &in_bin, &out_param, &out_bin, mode, min_cosine, lora.as_ref())
+}

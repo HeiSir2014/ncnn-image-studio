@@ -1,0 +1,11 @@
+[package]
+name = "qwenimage-quantize"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+half = "2.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"

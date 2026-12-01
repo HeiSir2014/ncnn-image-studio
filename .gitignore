@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Heavy model weights, outputs, prebuilt binaries & companion C++ engine fork
+models/
+outputs/
+bin/
+qwenimage-ncnn-vulkan/
+scratch/
+
+# Build artifacts & dependencies
+node_modules/
+**/node_modules/
+target/
+**/target/
+*.node
+*.dll
+*.exe
+*.so
+*.dylib
+*.lib
+*.exp
+*.pdb
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log

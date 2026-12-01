@@ -1,0 +1,14 @@
+{
+  "name": "qwenimage-ncnn-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:native": "cargo build --release --manifest-path native/Cargo.toml && bun -e \"const fs=require('fs'); fs.copyFileSync('native/target/release/qwenimage_native.dll', 'native/qwenimage_native.node');\"",
+    "dev": "bun run src/index.ts",
+    "start": "bun run src/index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
