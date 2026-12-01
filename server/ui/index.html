@@ -982,6 +982,28 @@
       background: rgba(0,0,0,0.6); color: #facc15; display: flex; align-items: center; justify-content: center;
       font-size: 13px; border: none; cursor: pointer;
     }
+    .viewer-zoom-hud {
+      position: absolute; bottom: 14px; right: 16px; z-index: 6;
+      display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px;
+      background: rgba(15, 17, 21, 0.78); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.16); color: #fff; font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .viewer-zoom-hud.hidden { display: none; }
+    .viewer-zoom-hud button {
+      background: transparent; border: none; color: #e5e7eb; cursor: pointer;
+      padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .viewer-zoom-hud button:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    #viewer-img {
+      transform-origin: center center;
+      user-select: none;
+      -webkit-user-drag: none;
+      will-change: transform;
+      cursor: zoom-in;
+    }
+    #viewer-img.is-zoomed { cursor: grab; }
+    #viewer-img.is-panning { cursor: grabbing; }
   </style>
 </head>
 <body>
@@ -1176,6 +1198,11 @@
         </div>
         <button type="button" class="stage-nav next" id="viewer-next" title="下一张 (→)">›</button>
         <div class="stage-counter" id="viewer-counter">1 / 1</div>
+        <div class="viewer-zoom-hud" id="viewer-zoom-hud">
+          <button type="button" id="zoom-out-btn" title="缩小 (-)">−</button>
+          <button type="button" id="zoom-reset-btn" title="还原 100% (0 / 双击)">100%</button>
+          <button type="button" id="zoom-in-btn" title="以中心放大 (+)">+</button>
+        </div>
       </div>
       <div class="modal-side">
         <div class="modal-head">
@@ -1532,6 +1559,7 @@
       $("compare-toggle-btn").classList.toggle("active", state.compareActive);
       $("viewer-img").classList.toggle("hidden", state.compareActive);
       $("compare-wrap").classList.toggle("hidden", !state.compareActive);
+      $("viewer-zoom-hud").classList.toggle("hidden", state.compareActive);
 
       const pillsEl = $("compare-ref-pills");
       pillsEl.innerHTML = "";
@@ -1565,7 +1593,7 @@
       const { item, file } = state.flatGallery[index];
       const imgUrl = `/files/${encodeURIComponent(file)}`;
       const imgEl = $("viewer-img");
-      imgEl.classList.remove("zoomed");
+      resetViewerZoom(false);
       imgEl.src = imgUrl;
       $("viewer-download").href = imgUrl;
       $("viewer-download").download = file;
@@ -1643,10 +1671,96 @@
       state.viewerIndex = -1;
     }
 
+    // Pro Lightbox Zoom & Pan (Cursor-anchored wheel zoom, center zoom, double-click toggle, drag pan)
+    const viewerZoom = { scale: 1, tx: 0, ty: 0, panning: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
+
+    function applyViewerTransform(smooth = false) {
+      const img = $("viewer-img");
+      img.style.transition = smooth ? "transform 160ms cubic-bezier(0.2, 0, 0, 1)" : "none";
+      img.style.transform = `translate(${viewerZoom.tx}px, ${viewerZoom.ty}px) scale(${viewerZoom.scale})`;
+      img.classList.toggle("is-zoomed", viewerZoom.scale > 1.01);
+      img.classList.toggle("is-panning", viewerZoom.panning);
+      $("zoom-reset-btn").textContent = `${Math.round(viewerZoom.scale * 100)}%`;
+    }
+
+    function resetViewerZoom(smooth = false) {
+      viewerZoom.scale = 1;
+      viewerZoom.tx = 0;
+      viewerZoom.ty = 0;
+      viewerZoom.panning = false;
+      applyViewerTransform(smooth);
+    }
+
+    function zoomViewerAt(newScale, clientX, clientY, smooth = false) {
+      const clamped = Math.max(1, Math.min(8, newScale));
+      if (clamped <= 1.01) {
+        resetViewerZoom(smooth);
+        return;
+      }
+      const rect = $("viewer-stage").getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const mx = clientX !== undefined ? clientX - cx : 0;
+      const my = clientY !== undefined ? clientY - cy : 0;
+      const ratio = clamped / viewerZoom.scale;
+      viewerZoom.tx = mx - ratio * (mx - viewerZoom.tx);
+      viewerZoom.ty = my - ratio * (my - viewerZoom.ty);
+      viewerZoom.scale = clamped;
+      applyViewerTransform(smooth);
+    }
+
+    $("viewer-stage").addEventListener("wheel", (e) => {
+      if (state.compareActive || !$("viewer-modal").classList.contains("open")) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      zoomViewerAt(viewerZoom.scale * factor, e.clientX, e.clientY, false);
+    }, { passive: false });
+
+    $("viewer-img").addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      if (viewerZoom.scale > 1.05) {
+        resetViewerZoom(true);
+      } else {
+        // Double-click center zoom to 2.5x
+        viewerZoom.tx = 0;
+        viewerZoom.ty = 0;
+        viewerZoom.scale = 2.5;
+        applyViewerTransform(true);
+      }
+    });
+
+    $("viewer-img").addEventListener("pointerdown", (e) => {
+      if (viewerZoom.scale <= 1.01 || e.button !== 0) return;
+      e.preventDefault();
+      viewerZoom.panning = true;
+      viewerZoom.startX = e.clientX;
+      viewerZoom.startY = e.clientY;
+      viewerZoom.origTx = viewerZoom.tx;
+      viewerZoom.origTy = viewerZoom.ty;
+      $("viewer-img").setPointerCapture(e.pointerId);
+      applyViewerTransform(false);
+    });
+    $("viewer-img").addEventListener("pointermove", (e) => {
+      if (!viewerZoom.panning) return;
+      viewerZoom.tx = viewerZoom.origTx + (e.clientX - viewerZoom.startX);
+      viewerZoom.ty = viewerZoom.origTy + (e.clientY - viewerZoom.startY);
+      applyViewerTransform(false);
+    });
+    const endPan = () => {
+      if (!viewerZoom.panning) return;
+      viewerZoom.panning = false;
+      applyViewerTransform(false);
+    };
+    $("viewer-img").addEventListener("pointerup", endPan);
+    $("viewer-img").addEventListener("pointercancel", endPan);
+
+    $("zoom-in-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale * 1.35, undefined, undefined, true); };
+    $("zoom-out-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale / 1.35, undefined, undefined, true); };
+    $("zoom-reset-btn").onclick = (e) => { e.stopPropagation(); resetViewerZoom(true); };
+
     $("viewer-prev").onclick = (e) => { e.stopPropagation(); stepViewer(-1); };
     $("viewer-next").onclick = (e) => { e.stopPropagation(); stepViewer(1); };
     $("viewer-close").onclick = closeViewer;
-    $("viewer-img").onclick = () => $("viewer-img").classList.toggle("zoomed");
     $("viewer-modal").onclick = (e) => { if (e.target === $("viewer-modal")) closeViewer(); };
 
     window.addEventListener("keydown", (e) => {
@@ -1656,6 +1770,9 @@
         if (e.key === "Escape") closeViewer();
         else if (e.key === "ArrowLeft") stepViewer(-1);
         else if (e.key === "ArrowRight") stepViewer(1);
+        else if (!state.compareActive && (e.key === "+" || e.key === "=")) zoomViewerAt(viewerZoom.scale * 1.35, undefined, undefined, true);
+        else if (!state.compareActive && e.key === "-") zoomViewerAt(viewerZoom.scale / 1.35, undefined, undefined, true);
+        else if (!state.compareActive && e.key === "0") resetViewerZoom(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && state.view === "create") {
         $("generate-btn").click();
       }
