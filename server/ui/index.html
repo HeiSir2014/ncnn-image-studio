@@ -440,15 +440,18 @@
     }
     .ref-thumb {
       position: relative;
-      width: 56px;
-      height: 56px;
+      width: 72px;
+      height: 72px;
       border-radius: var(--radius-sm);
       overflow: hidden;
       border: 1px solid var(--border-strong);
       flex-shrink: 0;
+      cursor: pointer;
+      transition: border-color 150ms var(--ease), transform 150ms var(--ease);
     }
+    .ref-thumb:hover { border-color: var(--accent); transform: translateY(-1px); }
     .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .ref-thumb button {
+    .ref-thumb .ref-remove-btn {
       position: absolute;
       top: 3px;
       right: 3px;
@@ -463,6 +466,98 @@
       display: grid;
       place-items: center;
       padding: 0;
+      z-index: 2;
+    }
+    .ref-thumb .ref-remove-btn:hover { background: var(--danger); }
+    .ref-tag-badge {
+      position: absolute;
+      left: 3px;
+      bottom: 3px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(15, 17, 21, 0.86);
+      border: 1px solid rgba(99, 102, 241, 0.55);
+      color: #e0e7ff;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      z-index: 2;
+      line-height: 1.3;
+    }
+    .ref-tag-badge:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* Ref Image Review & Canvas Annotator Modal */
+    .canvas-modal {
+      width: min(1160px, 95vw);
+      height: min(90vh, 880px);
+      background: var(--surface-1);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .canvas-toolbar {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .canvas-tool-btn {
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .canvas-tool-btn:hover { border-color: var(--accent); color: var(--text); }
+    .canvas-tool-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .color-dot {
+      width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent;
+      cursor: pointer; padding: 0; transition: transform 120ms;
+    }
+    .color-dot:hover { transform: scale(1.12); }
+    .color-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    .canvas-stage {
+      flex: 1;
+      min-height: 0;
+      background: #090a0d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      padding: 16px;
+      position: relative;
+    }
+    .canvas-stage canvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 6px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+      touch-action: none;
+    }
+    .canvas-stage canvas.zoomed {
+      max-width: none;
+      max-height: none;
+    }
+    .canvas-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-1);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
     /* Ratio Preset Chips */
@@ -1119,6 +1214,47 @@
     </div>
   </div>
 
+  <!-- REF IMAGE REVIEW & CANVAS ANNOTATOR MODAL -->
+  <div class="modal-bg" id="ref-editor-modal">
+    <div class="canvas-modal">
+      <div class="canvas-toolbar">
+        <strong id="ref-editor-title" style="font-size:13.5px;margin-right:4px;">&lt;image1&gt; 预览与标注</strong>
+        <span id="ref-editor-dim" style="font-size:11.5px;color:var(--text-3);margin-right:6px;"></span>
+        <button type="button" class="canvas-tool-btn active" data-tool="view">👁️ 预览/缩放</button>
+        <button type="button" class="canvas-tool-btn" data-tool="brush">🖌️ 画笔</button>
+        <button type="button" class="canvas-tool-btn" data-tool="rect">⬜ 矩形框</button>
+        <button type="button" class="canvas-tool-btn" data-tool="arrow">➡️ 箭头</button>
+        <button type="button" class="canvas-tool-btn" data-tool="text">🔤 文字</button>
+        <div style="width:1px;height:18px;background:var(--border);margin:0 2px;"></div>
+        <div id="canvas-colors" style="display:flex;align-items:center;gap:5px;">
+          <button type="button" class="color-dot active" data-color="#ef4444" style="background:#ef4444;" title="红"></button>
+          <button type="button" class="color-dot" data-color="#facc15" style="background:#facc15;" title="黄"></button>
+          <button type="button" class="color-dot" data-color="#22c55e" style="background:#22c55e;" title="绿"></button>
+          <button type="button" class="color-dot" data-color="#3b82f6" style="background:#3b82f6;" title="蓝"></button>
+          <button type="button" class="color-dot" data-color="#ffffff" style="background:#ffffff;" title="白"></button>
+        </div>
+        <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);margin-left:4px;">
+          <span>粗细</span>
+          <input type="range" id="canvas-width" min="2" max="24" value="6" style="width:72px;" />
+        </label>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost sm" id="canvas-undo-btn">↩️ 撤销</button>
+        <button type="button" class="btn ghost sm" id="canvas-clear-btn">🗑️ 清空标注</button>
+        <button type="button" class="btn ghost sm" id="ref-editor-close">✕ 关闭</button>
+      </div>
+      <div class="canvas-stage" id="canvas-stage">
+        <canvas id="ref-canvas"></canvas>
+      </div>
+      <div class="canvas-foot">
+        <span style="font-size:12px;color:var(--text-3);">💡 提示：用红框/箭头标出要修改的部位，再在 Prompt 中写“把 &lt;image1&gt; 红框内的物体换成…”即可精准视觉引导编辑！</span>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost sm" id="canvas-insert-tag-btn">插入标签到 Prompt</button>
+        <button type="button" class="btn ghost sm" id="canvas-save-new-btn">➕ 另存为新参考图</button>
+        <button type="button" class="btn sm" id="canvas-save-replace-btn">💾 保存标注覆盖原图</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toasts" id="toasts"></div>
 
   <script>
@@ -1511,7 +1647,9 @@
     $("viewer-modal").onclick = (e) => { if (e.target === $("viewer-modal")) closeViewer(); };
 
     window.addEventListener("keydown", (e) => {
-      if ($("viewer-modal").classList.contains("open")) {
+      if ($("ref-editor-modal").classList.contains("open")) {
+        if (e.key === "Escape") closeRefEditor();
+      } else if ($("viewer-modal").classList.contains("open")) {
         if (e.key === "Escape") closeViewer();
         else if (e.key === "ArrowLeft") stepViewer(-1);
         else if (e.key === "ArrowRight") stepViewer(1);
@@ -1700,23 +1838,260 @@
       toast("已删除记录");
     };
 
-    // Reference Images (Click / Drag-and-Drop / Clipboard Paste)
+    // Reference Images (Click to Review/Annotate, Click Tag to Insert <imageN>, Chronological Order)
+    let refObjectUrls = [];
+    function insertTagToPrompt(tag) {
+      const el = $("prompt-input");
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      el.value = el.value.slice(0, start) + tag + el.value.slice(end);
+      el.focus();
+      el.selectionStart = el.selectionEnd = start + tag.length;
+      toast(`已插入 ${tag}`);
+    }
+
     function renderRefs() {
+      refObjectUrls.forEach((u) => URL.revokeObjectURL(u));
+      refObjectUrls = [];
       const strip = $("ref-strip");
       strip.querySelectorAll(".ref-thumb").forEach((n) => n.remove());
       $("ref-hint").classList.toggle("hidden", state.refs.length > 0);
+      const addLabel = strip.querySelector("label");
       state.refs.forEach((file, idx) => {
+        const tag = `<image${idx + 1}>`;
         const div = document.createElement("div");
         div.className = "ref-thumb";
+        div.title = `${tag} · 点击放大预览或画布标注`;
         const url = URL.createObjectURL(file);
-        div.innerHTML = `<img src="${url}" /><button type="button" title="移除">×</button>`;
-        div.querySelector("button").onclick = () => {
+        refObjectUrls.push(url);
+        div.innerHTML = `
+          <img src="${url}" alt="${esc(tag)}" />
+          <span class="ref-tag-badge" title="点击插入 ${esc(tag)} 到 Prompt">${esc(tag)}</span>
+          <button type="button" class="ref-remove-btn" title="移除">×</button>
+        `;
+        div.onclick = () => openRefEditor(idx);
+        div.querySelector(".ref-tag-badge").onclick = (e) => {
+          e.stopPropagation();
+          insertTagToPrompt(tag);
+        };
+        div.querySelector(".ref-remove-btn").onclick = (e) => {
+          e.stopPropagation();
           state.refs.splice(idx, 1);
           renderRefs();
         };
-        strip.insertBefore(div, strip.firstChild);
+        strip.insertBefore(div, addLabel);
       });
     }
+
+    // Ref Image Review & HTML5 Canvas Annotator
+    const canvasState = {
+      refIdx: -1,
+      img: null,
+      tool: "view",
+      color: "#ef4444",
+      lineWidth: 6,
+      ops: [],
+      drawing: false,
+      activeOp: null,
+    };
+
+    function redrawRefCanvas() {
+      const cvs = $("ref-canvas");
+      const ctx = cvs.getContext("2d");
+      if (!canvasState.img) return;
+      ctx.clearRect(0, 0, cvs.width, cvs.height);
+      ctx.drawImage(canvasState.img, 0, 0, cvs.width, cvs.height);
+
+      const drawOp = (op) => {
+        ctx.save();
+        ctx.strokeStyle = op.color;
+        ctx.fillStyle = op.color;
+        ctx.lineWidth = op.width;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        if (op.type === "brush" && op.points.length > 0) {
+          ctx.beginPath();
+          ctx.moveTo(op.points[0].x, op.points[0].y);
+          for (let i = 1; i < op.points.length; i++) ctx.lineTo(op.points[i].x, op.points[i].y);
+          ctx.stroke();
+        } else if (op.type === "rect") {
+          ctx.strokeRect(op.x0, op.y0, op.x1 - op.x0, op.y1 - op.y0);
+        } else if (op.type === "arrow") {
+          const dx = op.x1 - op.x0;
+          const dy = op.y1 - op.y0;
+          const angle = Math.atan2(dy, dx);
+          const headLen = Math.max(18, op.width * 4.2);
+          ctx.beginPath();
+          ctx.moveTo(op.x0, op.y0);
+          ctx.lineTo(op.x1, op.y1);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(op.x1, op.y1);
+          ctx.lineTo(op.x1 - headLen * Math.cos(angle - Math.PI / 6), op.y1 - headLen * Math.sin(angle - Math.PI / 6));
+          ctx.lineTo(op.x1 - headLen * Math.cos(angle + Math.PI / 6), op.y1 - headLen * Math.sin(angle + Math.PI / 6));
+          ctx.closePath();
+          ctx.fill();
+        } else if (op.type === "text" && op.text) {
+          const fontSize = Math.max(20, op.width * 5);
+          ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif`;
+          ctx.lineWidth = Math.max(3, fontSize * 0.14);
+          ctx.strokeStyle = "rgba(0,0,0,0.85)";
+          ctx.strokeText(op.text, op.x, op.y);
+          ctx.fillText(op.text, op.x, op.y);
+        }
+        ctx.restore();
+      };
+
+      canvasState.ops.forEach(drawOp);
+      if (canvasState.activeOp) drawOp(canvasState.activeOp);
+    }
+
+    function openRefEditor(idx) {
+      const file = state.refs[idx];
+      if (!file) return;
+      canvasState.refIdx = idx;
+      canvasState.ops = [];
+      canvasState.activeOp = null;
+      canvasState.drawing = false;
+      const tag = `<image${idx + 1}>`;
+      $("ref-editor-title").textContent = `${tag} 预览与画布标注`;
+      $("canvas-insert-tag-btn").textContent = `插入 ${tag} 到 Prompt`;
+      $("canvas-save-replace-btn").textContent = `💾 保存标注覆盖 ${tag}`;
+
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        canvasState.img = img;
+        const cvs = $("ref-canvas");
+        cvs.width = img.naturalWidth;
+        cvs.height = img.naturalHeight;
+        cvs.classList.remove("zoomed");
+        $("ref-editor-dim").textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+        redrawRefCanvas();
+        $("ref-editor-modal").classList.add("open");
+      };
+      img.src = url;
+    }
+
+    function closeRefEditor() {
+      $("ref-editor-modal").classList.remove("open");
+      canvasState.refIdx = -1;
+      canvasState.drawing = false;
+      canvasState.activeOp = null;
+    }
+
+    function getCanvasPoint(e) {
+      const cvs = $("ref-canvas");
+      const rect = cvs.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * cvs.width,
+        y: ((e.clientY - rect.top) / rect.height) * cvs.height,
+      };
+    }
+
+    document.querySelectorAll(".canvas-tool-btn").forEach((b) => {
+      b.onclick = () => {
+        canvasState.tool = b.dataset.tool;
+        document.querySelectorAll(".canvas-tool-btn").forEach((x) => x.classList.toggle("active", x === b));
+        $("ref-canvas").style.cursor = canvasState.tool === "view" ? "zoom-in" : "crosshair";
+      };
+    });
+
+    document.querySelectorAll("#canvas-colors .color-dot").forEach((b) => {
+      b.onclick = () => {
+        canvasState.color = b.dataset.color;
+        document.querySelectorAll("#canvas-colors .color-dot").forEach((x) => x.classList.toggle("active", x === b));
+      };
+    });
+
+    $("canvas-width").oninput = (e) => { canvasState.lineWidth = Number(e.target.value || 6); };
+
+    $("ref-canvas").addEventListener("pointerdown", (e) => {
+      if (canvasState.tool === "view") {
+        $("ref-canvas").classList.toggle("zoomed");
+        return;
+      }
+      const pt = getCanvasPoint(e);
+      const scaleFactor = Math.max(1, ($("ref-canvas").width || 1024) / 720);
+      const lw = canvasState.lineWidth * scaleFactor;
+      if (canvasState.tool === "text") {
+        const text = window.prompt("输入要标注在图片上的文字：");
+        if (text && text.trim()) {
+          canvasState.ops.push({ type: "text", x: pt.x, y: pt.y, text: text.trim(), color: canvasState.color, width: lw });
+          redrawRefCanvas();
+        }
+        return;
+      }
+      canvasState.drawing = true;
+      $("ref-canvas").setPointerCapture(e.pointerId);
+      if (canvasState.tool === "brush") {
+        canvasState.activeOp = { type: "brush", points: [pt], color: canvasState.color, width: lw };
+      } else {
+        canvasState.activeOp = { type: canvasState.tool, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, color: canvasState.color, width: lw };
+      }
+      redrawRefCanvas();
+    });
+
+    $("ref-canvas").addEventListener("pointermove", (e) => {
+      if (!canvasState.drawing || !canvasState.activeOp) return;
+      const pt = getCanvasPoint(e);
+      if (canvasState.activeOp.type === "brush") {
+        canvasState.activeOp.points.push(pt);
+      } else {
+        canvasState.activeOp.x1 = pt.x;
+        canvasState.activeOp.y1 = pt.y;
+      }
+      redrawRefCanvas();
+    });
+
+    const finishStroke = () => {
+      if (!canvasState.drawing) return;
+      canvasState.drawing = false;
+      if (canvasState.activeOp) {
+        canvasState.ops.push(canvasState.activeOp);
+        canvasState.activeOp = null;
+        redrawRefCanvas();
+      }
+    };
+    $("ref-canvas").addEventListener("pointerup", finishStroke);
+    $("ref-canvas").addEventListener("pointercancel", finishStroke);
+
+    $("canvas-undo-btn").onclick = () => {
+      if (canvasState.ops.length === 0) return;
+      canvasState.ops.pop();
+      redrawRefCanvas();
+    };
+    $("canvas-clear-btn").onclick = () => {
+      canvasState.ops = [];
+      redrawRefCanvas();
+    };
+    $("ref-editor-close").onclick = closeRefEditor;
+    $("ref-editor-modal").onclick = (e) => { if (e.target === $("ref-editor-modal")) closeRefEditor(); };
+    $("canvas-insert-tag-btn").onclick = () => {
+      if (canvasState.refIdx < 0) return;
+      insertTagToPrompt(`<image${canvasState.refIdx + 1}>`);
+    };
+
+    function exportAnnotatedFile(replaceExisting) {
+      if (canvasState.refIdx < 0) return;
+      $("ref-canvas").toBlob((blob) => {
+        if (!blob) { toast("导出标注图失败", "err"); return; }
+        const file = new File([blob], `annotated-image${canvasState.refIdx + 1}-${Date.now()}.png`, { type: "image/png" });
+        if (replaceExisting) {
+          state.refs[canvasState.refIdx] = file;
+          toast(`已保存标注并覆盖 <image${canvasState.refIdx + 1}>`);
+        } else {
+          if (state.refs.length >= 10) { toast("最多支持 10 张参考图", "err"); return; }
+          state.refs.push(file);
+          toast(`已另存为 <image${state.refs.length}>`);
+        }
+        renderRefs();
+        closeRefEditor();
+      }, "image/png");
+    }
+    $("canvas-save-replace-btn").onclick = () => exportAnnotatedFile(true);
+    $("canvas-save-new-btn").onclick = () => exportAnnotatedFile(false);
     function addRefFiles(files) {
       const imgs = files.filter((f) => f.type.startsWith("image/"));
       if (imgs.length === 0) return;
