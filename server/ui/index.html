@@ -1266,6 +1266,7 @@
       size: "1024x1024",
       view: "create",
       favoritesOnly: false,
+      comparePref: localStorage.getItem("studio_compare_pref") === "1",
       compareActive: false,
       compareRefIdx: 0,
       comparePos: 50,
@@ -1572,9 +1573,9 @@
       $("viewer-prev").classList.toggle("hidden", state.flatGallery.length <= 1);
       $("viewer-next").classList.toggle("hidden", state.flatGallery.length <= 1);
 
-      // Default open split comparison automatically when viewing an edited image!
+      // Respect persisted user preference for Before/After split comparison
       const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
-      state.compareActive = hasRefs;
+      state.compareActive = hasRefs && state.comparePref;
       state.compareRefIdx = 0;
       state.comparePos = 50;
       updateCompareView();
@@ -1607,6 +1608,8 @@
     $("compare-toggle-btn").onclick = (e) => {
       e.stopPropagation();
       state.compareActive = !state.compareActive;
+      state.comparePref = state.compareActive;
+      localStorage.setItem("studio_compare_pref", state.comparePref ? "1" : "0");
       updateCompareView();
     };
 
