@@ -197,11 +197,38 @@
       flex: 1;
       min-width: 0;
       overflow-y: auto;
-      padding: 24px 24px 40px 28px;
+      padding: 20px 24px 20px 28px;
+      display: flex;
+      flex-direction: column;
     }
     .create-left-inner {
-      max-width: 900px;
+      width: 100%;
+      max-width: 960px;
       margin: 0 auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .create-left-inner .composer {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .create-left-inner .prompt-field-grow {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 180px;
+    }
+    .create-left-inner .prompt-field-grow textarea {
+      flex: 1;
+      min-height: 130px;
+      resize: none;
+    }
+    .create-left-inner .controls-row {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
     }
     .create-right {
       width: 396px;
@@ -898,7 +925,7 @@
             <span class="composer-hint">支持拖拽或 Ctrl+V 粘贴参考图（最多 10 张） · 所有 OpenAI API 调用自动同步归档</span>
           </div>
 
-          <div class="field-group">
+          <div class="field-group prompt-field-grow">
             <div class="field-label">
               <span>正向提示词 Prompt</span>
               <div style="display:flex;align-items:center;gap:6px;">
