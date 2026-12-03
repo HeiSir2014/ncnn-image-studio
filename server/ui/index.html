@@ -3155,6 +3155,7 @@
         <button type="button" class="stage-close-btn" id="viewer-stage-close" title="关闭">✕</button>
         <div class="compare-toolbar hidden" id="compare-toolbar">
           <button type="button" class="compare-btn" id="compare-toggle-btn">⚖️ 编辑前后对比</button>
+          <button type="button" class="compare-btn" id="viewer-orig-toggle-btn">🖼️ 看原图</button>
           <span id="compare-ref-pills" style="display:flex;gap:4px;"></span>
         </div>
         <button type="button" class="stage-nav prev" id="viewer-prev" title="上一张 (←)">‹</button>
@@ -3199,6 +3200,10 @@
           <div class="meta-box" id="viewer-neg-prompt"></div>
         </div>
 
+        <div class="meta-section hidden" id="viewer-refs-wrap">
+          <div class="meta-label">参考原图（点击查看大图）</div>
+          <div id="viewer-refs-grid" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+        </div>
         <div class="kv-grid" id="viewer-kv"></div>
 
         <div class="meta-section">
@@ -3210,6 +3215,7 @@
           <button type="button" class="btn sm" id="viewer-reuse">🔁 复现参数</button>
           <button type="button" class="btn ghost sm" id="viewer-fav-btn">☆ 收藏</button>
           <button type="button" class="btn ghost sm" id="viewer-send-edit">发送到编辑</button>
+          <button type="button" class="btn ghost sm" id="viewer-send-cutout">✂️ 去抠图</button>
           <a class="btn ghost sm" id="viewer-download" download style="text-decoration:none;">下载原图</a>
           <button type="button" class="btn danger sm" id="viewer-delete">删除记录</button>
         </div>
@@ -3704,6 +3710,12 @@
       $("compare-toolbar").classList.toggle("hidden", !hasRefs);
       if (!hasRefs) {
         state.compareActive = false;
+        state.viewingOriginal = false;
+      }
+      const origBtn = $("viewer-orig-toggle-btn");
+      if (origBtn) {
+        origBtn.classList.toggle("active", Boolean(state.viewingOriginal && !state.compareActive));
+        origBtn.textContent = state.viewingOriginal && !state.compareActive ? "✨ 看成图" : "🖼️ 看原图";
       }
       $("compare-toggle-btn").classList.toggle("active", state.compareActive);
       $("viewer-img").classList.toggle("hidden", state.compareActive);
@@ -3721,19 +3733,31 @@
           b.onclick = (e) => {
             e.stopPropagation();
             state.compareRefIdx = idx;
-            state.compareActive = true;
             updateCompareView();
           };
           pillsEl.appendChild(b);
         });
       }
 
-      if (state.compareActive && hasRefs) {
-        const refFile = refs[Math.min(state.compareRefIdx, refs.length - 1)];
-        $("compare-after-img").src = `/files/${encodeURIComponent(cur.file)}`;
-        $("compare-before-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
-        setCompareSplit(state.comparePos);
+      if (cur) {
+        const refFile = hasRefs ? refs[Math.min(state.compareRefIdx, refs.length - 1)] : null;
+        if (state.compareActive && refFile) {
+          $("compare-after-img").src = `/files/${encodeURIComponent(cur.file)}`;
+          $("compare-before-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
+          setCompareSplit(state.comparePos);
+        } else if (state.viewingOriginal && refFile) {
+          $("viewer-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
+        } else {
+          $("viewer-img").src = `/files/${encodeURIComponent(cur.file)}`;
+        }
       }
+
+      document.querySelectorAll("#viewer-refs-grid .viewer-ref-thumb").forEach((el, idx) => {
+        el.style.borderColor =
+          state.viewingOriginal && !state.compareActive && idx === state.compareRefIdx
+            ? "var(--accent)"
+            : "var(--border)";
+      });
     }
 
     function openViewerAt(index) {
@@ -3793,8 +3817,37 @@
       // Respect persisted user preference for Before/After split comparison
       const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
       state.compareActive = hasRefs && state.comparePref;
+      state.viewingOriginal = false;
       state.compareRefIdx = 0;
       state.comparePos = 50;
+
+      // Render reference/original thumbnails in sidebar so users can always inspect full unclipped originals
+      const refsWrap = $("viewer-refs-wrap");
+      const refsGrid = $("viewer-refs-grid");
+      refsGrid.innerHTML = "";
+      if (hasRefs) {
+        refsWrap.classList.remove("hidden");
+        item.refFiles.forEach((rf, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "viewer-ref-thumb";
+          btn.title = `点击查看原图 ${idx + 1}`;
+          btn.style.cssText = "position:relative;width:62px;height:62px;padding:0;border-radius:8px;overflow:hidden;border:2px solid var(--border);background:var(--surface-2);cursor:pointer;";
+          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="原图 ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">原图${idx + 1}</span>`;
+          btn.onclick = () => {
+            const same = state.viewingOriginal && !state.compareActive && state.compareRefIdx === idx;
+            state.compareActive = false;
+            state.compareRefIdx = idx;
+            state.viewingOriginal = !same;
+            resetViewerZoom(false);
+            updateCompareView();
+          };
+          refsGrid.appendChild(btn);
+        });
+      } else {
+        refsWrap.classList.add("hidden");
+      }
+
       updateCompareView();
 
       $("viewer-fav-btn").textContent = item.favorite ? "⭐ 已收藏" : "☆ 收藏";
@@ -3851,9 +3904,32 @@
     $("compare-toggle-btn").onclick = (e) => {
       e.stopPropagation();
       state.compareActive = !state.compareActive;
+      if (state.compareActive) state.viewingOriginal = false;
       state.comparePref = state.compareActive;
       localStorage.setItem("studio_compare_pref", state.comparePref ? "1" : "0");
       updateCompareView();
+    };
+    $("viewer-orig-toggle-btn").onclick = (e) => {
+      e.stopPropagation();
+      state.compareActive = false;
+      state.viewingOriginal = !state.viewingOriginal;
+      resetViewerZoom(false);
+      updateCompareView();
+    };
+    $("viewer-send-cutout").onclick = async () => {
+      const cur = state.flatGallery[state.viewerIndex];
+      if (!cur) return;
+      try {
+        const res = await fetch(`/files/${encodeURIComponent(cur.file)}`);
+        const blob = await res.blob();
+        const file = new File([blob], cur.file, { type: blob.type || "image/png" });
+        closeViewer();
+        setView("cutout");
+        setCutoutSourceFile(file);
+        toast("已载入智能抠图 Studio");
+      } catch (err) {
+        toast("载入抠图失败: " + (err.message || err), "err");
+      }
     };
 
     // Smooth pointer drag for Before/After split slider
@@ -5856,16 +5932,39 @@ console.log(await res.json());`,
       return new Blob([bytes], { type: contentType });
     }
 
+    // Rock-solid image loader using HTMLImageElement (handles mobile JPG/EXIF/Display-P3/HEIC
+    // where createImageBitmap throws "The source image could not be decoded" on iOS/Android).
+    async function loadImageElement(fileOrBlob) {
+      const url = URL.createObjectURL(fileOrBlob);
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+        if (typeof img.decode === "function") {
+          await img.decode();
+        } else {
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = () => reject(new Error("图片解码失败，请确认文件未损坏"));
+          });
+        }
+        return { img, width: img.naturalWidth, height: img.naturalHeight, cleanup: () => URL.revokeObjectURL(url) };
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        throw new Error("浏览器无法解码该图片格式（如非标准 JPG/HEIC），请尝试截图或转存为 PNG/JPG 后重试");
+      }
+    }
+
     // BiRefNet_dynamic runs internally at 768x512; for large photos (>1024px),
     // send a lightweight 1024px proxy JPEG (~60KB), receive a tiny transparent WebP matte (~40KB),
     // and composite the upscaled alpha onto the ORIGINAL full-resolution image locally in ~30ms!
     async function buildCutoutProxy(file, maxSide = 1024) {
-      const origBmp = await createImageBitmap(file);
-      const origW = origBmp.width;
-      const origH = origBmp.height;
+      const loaded = await loadImageElement(file);
+      const origW = loaded.width;
+      const origH = loaded.height;
       const longest = Math.max(origW, origH);
       if (longest <= maxSide) {
-        return { uploadFile: file, isProxy: false, origBmp, origW, origH };
+        return { uploadFile: file, isProxy: false, origImg: loaded.img, cleanupOrig: loaded.cleanup, origW, origH };
       }
       const scale = maxSide / longest;
       const pw = Math.max(16, Math.round(origW * scale));
@@ -5876,45 +5975,65 @@ console.log(await res.json());`,
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(origBmp, 0, 0, pw, ph);
+      ctx.drawImage(loaded.img, 0, 0, pw, ph);
       const proxyBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      if (!proxyBlob) {
+        loaded.cleanup();
+        throw new Error("本地缩放代理图失败");
+      }
       const uploadFile = new File([proxyBlob], "proxy.jpg", { type: "image/jpeg" });
-      return { uploadFile, isProxy: true, origBmp, origW, origH };
+      return { uploadFile, isProxy: true, origImg: loaded.img, cleanupOrig: loaded.cleanup, origW, origH };
     }
 
-    async function compositeProxyAlphaToOriginal(origBmp, proxyCutoutBlob, bg, outputFormat) {
-      const origW = origBmp.width;
-      const origH = origBmp.height;
-      const matteBmp = await createImageBitmap(proxyCutoutBlob);
-
-      // Step 1: Apply upscaled alpha matte onto original full-resolution RGB
-      const fgCanvas = document.createElement("canvas");
-      fgCanvas.width = origW;
-      fgCanvas.height = origH;
-      const fgCtx = fgCanvas.getContext("2d");
-      fgCtx.imageSmoothingEnabled = true;
-      fgCtx.imageSmoothingQuality = "high";
-      fgCtx.drawImage(origBmp, 0, 0, origW, origH);
-      fgCtx.globalCompositeOperation = "destination-in";
-      fgCtx.drawImage(matteBmp, 0, 0, origW, origH);
-      matteBmp.close();
-
-      let outCanvas = fgCanvas;
-      if (bg === "white") {
-        const bgCanvas = document.createElement("canvas");
-        bgCanvas.width = origW;
-        bgCanvas.height = origH;
-        const bgCtx = bgCanvas.getContext("2d");
-        bgCtx.fillStyle = "#ffffff";
-        bgCtx.fillRect(0, 0, origW, origH);
-        bgCtx.drawImage(fgCanvas, 0, 0);
-        outCanvas = bgCanvas;
+    async function compositeProxyAlphaToOriginal(origImg, origW, origH, proxyCutoutBlob, bg, outputFormat) {
+      // Respect iOS Safari's ~16.7M pixel canvas hard limit so high-MP mobile photos never fail toBlob()
+      const MAX_PIXELS = 15_500_000;
+      let outW = origW;
+      let outH = origH;
+      if (outW * outH > MAX_PIXELS) {
+        const s = Math.sqrt(MAX_PIXELS / (outW * outH));
+        outW = Math.max(16, Math.floor(outW * s));
+        outH = Math.max(16, Math.floor(outH * s));
       }
 
-      const mime = outputFormat === "jpeg" ? "image/jpeg" : outputFormat === "png" ? "image/png" : "image/webp";
-      const quality = outputFormat === "jpeg" ? 0.95 : outputFormat === "webp" ? 0.94 : undefined;
-      const fullBlob = await new Promise((resolve) => outCanvas.toBlob(resolve, mime, quality));
-      return { blob: fullBlob, contentType: mime };
+      const matte = await loadImageElement(proxyCutoutBlob);
+      try {
+        const fgCanvas = document.createElement("canvas");
+        fgCanvas.width = outW;
+        fgCanvas.height = outH;
+        const fgCtx = fgCanvas.getContext("2d");
+        fgCtx.imageSmoothingEnabled = true;
+        fgCtx.imageSmoothingQuality = "high";
+        fgCtx.drawImage(origImg, 0, 0, outW, outH);
+        fgCtx.globalCompositeOperation = "destination-in";
+        fgCtx.drawImage(matte.img, 0, 0, outW, outH);
+
+        let outCanvas = fgCanvas;
+        if (bg === "white") {
+          const bgCanvas = document.createElement("canvas");
+          bgCanvas.width = outW;
+          bgCanvas.height = outH;
+          const bgCtx = bgCanvas.getContext("2d");
+          bgCtx.fillStyle = "#ffffff";
+          bgCtx.fillRect(0, 0, outW, outH);
+          bgCtx.drawImage(fgCanvas, 0, 0);
+          outCanvas = bgCanvas;
+        }
+
+        const mime = outputFormat === "jpeg" ? "image/jpeg" : outputFormat === "png" ? "image/png" : "image/webp";
+        const quality = outputFormat === "jpeg" ? 0.95 : outputFormat === "webp" ? 0.94 : undefined;
+        let fullBlob = await new Promise((resolve) => outCanvas.toBlob(resolve, mime, quality));
+        // Safari fallback if WebP encoding unsupported
+        let finalMime = mime;
+        if (!fullBlob && mime === "image/webp") {
+          finalMime = "image/png";
+          fullBlob = await new Promise((resolve) => outCanvas.toBlob(resolve, "image/png"));
+        }
+        if (!fullBlob) throw new Error("浏览器 Canvas 导出图片失败（图片分辨率可能超出设备内存限制）");
+        return { blob: fullBlob, contentType: finalMime, outW, outH };
+      } finally {
+        matte.cleanup();
+      }
     }
 
     let cutoutWasmWorker = null;
@@ -5925,16 +6044,17 @@ console.log(await res.json());`,
       return cutoutWasmWorker;
     }
 
-    async function runWasmCutoutOn512(origBmp, onStatus) {
+    async function runWasmCutoutOn512(origImg, onStatus) {
       const c = document.createElement("canvas");
       c.width = 512;
       c.height = 512;
       const ctx = c.getContext("2d");
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(origBmp, 0, 0, 512, 512);
+      ctx.drawImage(origImg, 0, 0, 512, 512);
       const rgba = ctx.getImageData(0, 0, 512, 512).data;
       const copy = new Uint8ClampedArray(rgba);
+      const preferSingleThread = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
       const worker = getCutoutWasmWorker();
       return await new Promise((resolve, reject) => {
@@ -5953,7 +6073,8 @@ console.log(await res.json());`,
         };
         const onErr = (err) => {
           cleanup();
-          reject(new Error(err.message || "WASM worker crashed"));
+          cutoutWasmWorker = null;
+          reject(new Error(err.message || "本地 WASM 内存不足或浏览器不支持，请切换「⚡ 云端 GPU」"));
         };
         const cleanup = () => {
           worker.removeEventListener("message", onMsg);
@@ -5961,7 +6082,7 @@ console.log(await res.json());`,
         };
         worker.addEventListener("message", onMsg);
         worker.addEventListener("error", onErr);
-        worker.postMessage({ type: "run", rgbaBuffer: copy.buffer }, [copy.buffer]);
+        worker.postMessage({ type: "run", rgbaBuffer: copy.buffer, preferSingleThread }, [copy.buffer]);
       });
     }
 
@@ -6018,25 +6139,28 @@ console.log(await res.json());`,
       }, 100);
       renderCutoutStage();
 
-      let origBmp = null;
+      let cleanupOrig = null;
       try {
         const wantMask = $("cutout-return-mask").checked;
 
         if (cutoutState.engine === "wasm") {
-          origBmp = await createImageBitmap(cutoutState.sourceFile);
-          const origW = origBmp.width;
-          const origH = origBmp.height;
+          const loaded = await loadImageElement(cutoutState.sourceFile);
+          cleanupOrig = loaded.cleanup;
+          const origW = loaded.width;
+          const origH = loaded.height;
           customStatus = "准备本地 ncnn WASM 推理...";
           $("cutout-loading-text").textContent = customStatus;
 
-          const wasmRes = await runWasmCutoutOn512(origBmp, (txt) => {
+          const wasmRes = await runWasmCutoutOn512(loaded.img, (txt) => {
             customStatus = txt;
             $("cutout-loading-text").textContent = txt;
           });
           const alphaBytes = new Uint8Array(wasmRes.alphaBuffer);
           const { matteBlob, maskBlob } = await alpha512ToMatteAndMask(alphaBytes, wantMask);
           const composited = await compositeProxyAlphaToOriginal(
-            origBmp,
+            loaded.img,
+            origW,
+            origH,
             matteBlob,
             cutoutState.bg,
             cutoutState.outputFormat
@@ -6086,7 +6210,7 @@ console.log(await res.json());`,
         }
 
         const proxy = await buildCutoutProxy(cutoutState.sourceFile, 1024);
-        origBmp = proxy.origBmp;
+        cleanupOrig = proxy.cleanupOrig;
 
         const form = new FormData();
         form.append("image", proxy.uploadFile);
@@ -6132,7 +6256,9 @@ console.log(await res.json());`,
 
         if (proxy.isProxy) {
           const composited = await compositeProxyAlphaToOriginal(
-            origBmp,
+            proxy.origImg,
+            proxy.origW,
+            proxy.origH,
             returnedBlob,
             cutoutState.bg,
             cutoutState.outputFormat
@@ -6175,7 +6301,7 @@ console.log(await res.json());`,
       } catch (err) {
         toast(`抠图失败: ${err.message || err}`, "err");
       } finally {
-        if (origBmp) origBmp.close();
+        if (cleanupOrig) cleanupOrig();
         clearInterval(timer);
         cutoutState.busy = false;
         $("cutout-loading").classList.add("hidden");

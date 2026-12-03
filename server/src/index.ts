@@ -534,6 +534,7 @@ if (cfg.role === "worker") {
           return new Response(file, {
             headers: {
               "Cache-Control": "private, max-age=604800, immutable",
+              "Cross-Origin-Resource-Policy": "same-origin",
               "X-Content-Type-Options": "nosniff",
             },
           });
@@ -551,6 +552,7 @@ if (cfg.role === "worker") {
           return new Response(file, {
             headers: {
               "Cache-Control": "private, max-age=604800, immutable",
+              "Cross-Origin-Resource-Policy": "same-origin",
               "X-Content-Type-Options": "nosniff",
             },
           });

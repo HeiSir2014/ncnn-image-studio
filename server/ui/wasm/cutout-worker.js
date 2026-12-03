@@ -67,23 +67,45 @@ async function fetchWithCacheAndProgress(url, onChunk) {
   return merged.buffer;
 }
 
-async function ensureInitialized() {
+async function ensureInitialized(preferSingleThread) {
   if (initialized && wasmMod) return;
 
-  const canThreads = Boolean(self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined");
-  usedThreads = canThreads ? Math.min(4, Math.max(2, self.navigator?.hardwareConcurrency || 4)) : 1;
+  const canThreads =
+    !preferSingleThread &&
+    Boolean(self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined");
 
-  self.postMessage({
-    type: "status",
-    stage: "wasm",
-    text: canThreads ? `加载 ncnn WASM 多线程引擎 (${usedThreads} 核)...` : "加载 ncnn WASM SIMD128 引擎...",
-  });
+  let loadedMulti = false;
+  if (canThreads) {
+    try {
+      usedThreads = Math.min(4, Math.max(2, self.navigator?.hardwareConcurrency || 4));
+      self.postMessage({
+        type: "status",
+        stage: "wasm",
+        text: `加载 ncnn WASM 多线程引擎 (${usedThreads} 核)...`,
+      });
+      importScripts("/wasm/birefnet-simd-threads.js");
+      wasmMod = await self.createBiRefNetWasm({
+        locateFile: (path) => `/wasm/${path}`,
+      });
+      loadedMulti = true;
+    } catch {
+      wasmMod = null;
+      loadedMulti = false;
+    }
+  }
 
-  const scriptName = canThreads ? "/wasm/birefnet-simd-threads.js" : "/wasm/birefnet-simd.js";
-  importScripts(scriptName);
-  wasmMod = await self.createBiRefNetWasm({
-    locateFile: (path) => `/wasm/${path}`,
-  });
+  if (!loadedMulti) {
+    usedThreads = 1;
+    self.postMessage({
+      type: "status",
+      stage: "wasm",
+      text: "加载 ncnn WASM SIMD128 引擎（单线程兼容模式）...",
+    });
+    importScripts("/wasm/birefnet-simd.js");
+    wasmMod = await self.createBiRefNetWasm({
+      locateFile: (path) => `/wasm/${path}`,
+    });
+  }
 
   // Download or load from Cache Storage (total ~95 MB)
   const expectedTotal = 99_600_000;
@@ -133,17 +155,21 @@ async function ensureInitialized() {
   const pFull = allocStr(loadedFiles.bbFullParam);
   const pHalf = allocStr(loadedFiles.bbHalfParam);
   const pDec = allocStr(loadedFiles.decParam);
+  const bbLen = loadedFiles.bbBin.byteLength;
+  const decLen = loadedFiles.decBin.byteLength;
   const pBbBin = allocBytes(loadedFiles.bbBin);
+  loadedFiles.bbBin = null; // Release JS copy immediately to lower mobile peak RAM
   const pDecBin = allocBytes(loadedFiles.decBin);
+  loadedFiles.decBin = null;
 
   const rc = wasmMod._birefnet_init(
     pFull,
     pHalf,
     pBbBin,
-    loadedFiles.bbBin.byteLength,
+    bbLen,
     pDec,
     pDecBin,
-    loadedFiles.decBin.byteLength,
+    decLen,
     usedThreads
   );
 
@@ -163,7 +189,7 @@ self.onmessage = async (e) => {
   const msg = e.data;
   if (!msg || msg.type !== "run") return;
   try {
-    await ensureInitialized();
+    await ensureInitialized(Boolean(msg.preferSingleThread));
     self.postMessage({
       type: "status",
       stage: "infer",
