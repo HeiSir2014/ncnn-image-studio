@@ -1,0 +1,15 @@
+{
+  "name": "ncnn-image-studio",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "setup": "bun run server/src/setup.ts",
+    "setup:4step": "bun run server/src/setup.ts --preset 4step",
+    "setup:gateway": "bun run server/src/setup.ts --role gateway",
+    "start": "bun run server/src/start.ts",
+    "dev": "bun run server/src/start.ts",
+    "worker": "bun run server/src/start.ts --role worker",
+    "gateway": "bun run server/src/start.ts --role gateway",
+    "build:native": "bun --cwd server run build:native"
+  }
+}

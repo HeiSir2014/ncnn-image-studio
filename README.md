@@ -1,112 +1,286 @@
 # ncnn-image-studio
 
-A **zero-Python**, high-performance local AI Image Generation & Multi-Reference Editing Studio built with **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)**.
+**简体中文** | [English](README.en.md)
 
-Designed with a **pluggable multi-engine driver architecture** and optional **Gateway + GPU Worker Cluster** mode, allowing you to seamlessly run locally on a single GPU or connect multiple heterogeneous GPU nodes over reverse WebSocket.
+**零 Python、零本地编译**的高性能本地 AI 文生图与多图参考编辑工作台，基于 **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)** 构建。
 
----
-
-## Highlights
-
-- **Zero Python Stack**: Pure `Bun.serve` HTTP server + Rust `napi-rs` native addon + persistent C ABI shared library (`qwenimage_c.{dll,so,dylib}`).
-- **Prebuilt Releases + Quantized Model Pack**: No local C++ / Rust compilation required—`bun run setup` downloads prebuilt native binaries from GitHub Releases and pre-quantized Dynamic-Q4 weights from [`heisir/qwen-image-2.1-ncnn-q4`](https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4) with resumable downloads and zero-copy shared component linking.
-- **Fast on 16 GB Consumer Vulkan GPUs**:
-  - **Dynamic Q4 Quantization + 4-Step LoRA** (`tools/qwenimage-quantize`): 29.04 GB BF16 → **11.56 GB** (`min_cos ≥ 0.995`), keeping Text Encoder, Transformer, ControlNet, and VAE resident simultaneously.
-  - **Autotuned `64×128×32` `VK_KHR_cooperative_matrix` Tensor Core Shader** (in submodule [`HeiSir2014/qwenimage-ncnn-vulkan`](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan/tree/develop)):
-    - `512×512` T2I (Hot): **~2.9 s** end-to-end HTTP
-    - `1024×1024` T2I (Hot): **~12.3 s** end-to-end HTTP
-    - `1024×1024` Image Edit (Hot): **~28.2 s** end-to-end HTTP
-    - `1920×1080` 16:9 Wide: Seamless tiled VAE decode with **0 OOM**
-- **Unified OpenAI-Standard API**:
-  - `POST /v1/images/generations` — Text-to-Image, JSON Multi-Reference Editing (`images: string[]`, 1–10 images), ControlNet, Native RGBA Transparent Output, & SSE Streaming
-  - `POST /v1/images/edits` — Multipart Multi-Reference Editing (1–10 images)
-  - `GET /v1/models`, `GET /openapi.json`, `GET /health`, `POST /api/unload`, `POST /api/optimize-prompt`
-- **Modern Studio WebUI** (`server/ui/index.html`):
-  - Before / After Split Comparison Slider, Zoom/Pan Lightbox & Filmstrip
-  - DeepSeek Vision Prompt Optimizer (`deepseek-flash`) with 1-click Undo
-  - Style Presets, 1-Click Remix, Favorites, Cluster Monitor, & Interactive API Docs
+支持 **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** 跨平台 Vulkan GPU 推理，内置 **OpenAI 标准兼容接口**、**原生 RGBA 透明图生成**、**Unified ControlNet（白模/深度/线稿/姿态等）**、**DeepSeek 视觉提示词优化**，以及 **Gateway + 异构多 GPU Worker 反向 WebSocket 集群调度**。
 
 ---
 
-## Quick Start (Zero Compile, Zero Python)
+## 核心亮点
 
-### 1. Install Bun
-Install [Bun](https://bun.sh/) `>= 1.1` (the only runtime dependency).
+- **真正零 Python 栈**：唯一运行依赖仅为 [Bun](https://bun.sh/) `>= 1.1`——无需 Python、PyTorch、CUDA 或 Conda。
+- **开箱即用（预编译 Release + 预量化模型包）**：
+  - GitHub Release 自动提供 Windows (x64) / Linux (x64) / macOS (Apple Silicon arm64) 三端预编译原生库（`qwenimage_c.{dll,so,dylib}` + `qwenimage_native.node`）；
+  - 配套官方预量化模型包 [`heisir/qwen-image-2.1-ncnn-q4`](https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4)，一条 `bun run setup` 即可断点续传下载并自动建立共享组件零拷贝软链/Junction（支持国内 `HF_ENDPOINT=https://hf-mirror.com` 镜像加速）。
+- **16 GB 消费级 Vulkan 显卡全链路常驻**：
+  - **Dynamic Q4 混合精度量化**（`tools/qwenimage-quantize`）：BF16 29.04 GB → **11.56 GB**（`min_cos ≥ 0.995`），Text Encoder、Transformer、ControlNet、VAE 可同时常驻显存，空闲超时（`QI_IDLE_UNLOAD_SEC`）自动释放显存。
+  - **深度调优 `64×128×32` `VK_KHR_cooperative_matrix` Tensor Core Shader**（位于 submodule [`HeiSir2014/qwenimage-ncnn-vulkan`](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan/tree/develop)）：
+    - `512×512` 文生图（热态 4-Step）：**~2.9 s** 端到端 HTTP
+    - `1024×1024` 文生图（热态 4-Step）：**~12.3 s** 端到端 HTTP
+    - `1024×1024` 图像编辑（热态 4-Step）：**~28.2 s** 端到端 HTTP（KV Cache 100% 驻留显存）
+    - `1920×1080` 16:9 宽屏：常驻模式自动无缝分块 VAE 解码，**0 OOM**
+- **完整 OpenAI Images API 兼容 + 高级扩展**：
+  - `POST /v1/images/generations`：文生图、JSON 多图参考编辑（`images: string[]`，1–10 张）、ControlNet（`control_image` + `control_scale`）、原生 RGBA 透明背景图、SSE 实时进度流式输出与实时取消；
+  - `POST /v1/images/edits`：标准 Multipart 多参考图编辑（1–10 张）；
+  - `GET /v1/models`、`GET /openapi.json`、`GET /health`、`POST /api/unload`、`POST /api/optimize-prompt`。
+- **现代 Studio WebUI**（`server/ui/index.html`）：
+  - 原图 / 成图分屏对比滑块（Before / After Slider）、滚轮缩放拖拽 Lightbox、底部胶片预览条；
+  - DeepSeek 视觉提示词优化（支持参考图理解 + 一键撤回）、风格预设、一键同款（Remix）、收藏筛选、暗黑/浅色主题；
+  - 内置交互式 API 文档、集群节点监控面板与 API Key 登录鉴权。
+- **可插拔多引擎 + 分布式异构集群**：
+  - 抽象 `EngineDriver` + `EngineRegistry`（`server/src/engines/`），便于扩展更多 `ncnn-vulkan` 模型引擎；
+  - 支持 **Standalone（单机）**、**Gateway（公网轻量网关，无需 GPU）**、**Worker（多台异构 GPU 节点通过出站 WSS 自动注册，基于 ETA 感知调度）**。
 
-### 2. Clone & Auto-Setup
+---
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    UI["Studio WebUI<br/>(对比滑块 · 预设 · 集群监控 · API 文档)"] --> API["Bun HTTP Server<br/>(OpenAI /v1/images/* · Auth · SQLite · SSE)"]
+    Client["OpenAI SDK / curl"] --> API
+    API -->|"Standalone 本地模式"| Reg["EngineRegistry<br/>(单卡常驻 & 空闲自动卸载)"]
+    API -.->|"Gateway 集群模式 (WSS)"| Hub["WorkerHub<br/>(ETA 异构调度)"]
+    Hub -.-> W1["GPU Worker 节点 1..N"]
+    Reg --> Qwen["QwenDriver<br/>(qwenimage_native.node -> qwenimage_c)"]
+```
+
+---
+
+## 极速上手（零编译 · 零 Python）
+
+全平台（Windows / macOS / Linux）命令完全一致，只需安装 [Bun](https://bun.sh/) `>= 1.1`：
+
 ```bash
+# 1. 克隆仓库（无需 --recursive，不拉取 C++ 源码）
 git clone https://github.com/HeiSir2014/ncnn-image-studio.git
-cd ncnn-image-studio/server
-bun install
+cd ncnn-image-studio
 
-# Download prebuilt native binaries (GitHub Release) + Dynamic-Q4 models (~19.1 GB)
+# 2. 自动下载当前平台预编译二进制 + 预量化 Dynamic-Q4 模型包（~19.1 GB，支持断点续传）
 bun run setup
 
-# Or download the lighter 4-Step + ControlNet pack (~14.4 GB):
+# （可选）仅下载 4-Step + ControlNet 精简包（~14.4 GB，跳过 8-Step Turbo）：
 # bun run setup:4step
 
-# Optional: use HuggingFace mirror for faster downloads
+# （可选）国内加速：使用 HuggingFace 镜像
 # HF_ENDPOINT=https://hf-mirror.com bun run setup
+
+# 3. 启动 Studio（默认监听 http://127.0.0.1:8787）
+bun start
 ```
 
-### 3. Start Studio
-```bash
-# macOS / Linux
-./start.sh
+> **提示**：直接运行 `bun start` 时，启动器也会自动检查 `server/node_modules`、预编译原生库与模型权重，如有缺失会自动引导执行 `bun run setup`。
 
-# Windows (PowerShell)
-.\start.ps1
-```
-Open **http://127.0.0.1:8787** in your browser.
+浏览器打开 **http://127.0.0.1:8787** 即可开始创作。
 
 ---
 
-## Deployment Modes (Standalone / Gateway / Worker)
+## 预量化模型包说明（`heisir/qwen-image-2.1-ncnn-q4`）
 
-- **Standalone (default)**: Single machine running both WebUI/API and local GPU inference (`QI_ROLE=standalone`).
-- **Gateway (CPU VPS)**: Lightweight public entrypoint with API Key auth & WebUI, no GPU/models needed:
-  ```bash
-  cd server && bun install && bun run setup:gateway
-  # Configure QI_ROLE=gateway, QI_API_KEYS, QI_WORKER_TOKENS in .env, then run ./start.sh
-  ```
-- **GPU Worker**: Connects outbound via WebSocket (`wss://`) to a Gateway node:
-  ```bash
-  # Configure QI_GATEWAY_URL, QI_WORKER_ID, QI_WORKER_TOKEN in server/.env.worker
-  ./start-worker.sh      # or .\start-worker.ps1 on Windows
-  ```
+模型托管在 HuggingFace：[`https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4`](https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4)
+
+| 组件路径 | 精度 | 体积 | 说明 |
+| :--- | :---: | ---: | :--- |
+| `qwenimage21/processor/` | — | 3 MB | BPE 分词器（`vocab.txt`, `merges.txt`） |
+| `qwenimage21/vae/` | BF16 | 0.62 GB | 原生 4 通道 RGBA VAE（支持透明背景 PNG/WebP） |
+| `qwenimage21/vision/` | BF16 | 1.08 GB | 多参考图视觉编码器（最多支持 10 张参考图） |
+| `qwenimage21/text_encoder/` | Dynamic-Q4 | 5.20 GB | 量化 Qwen 文本编码器 |
+| `qwenimage21/controlnet/` | Dynamic-Q4 | 2.56 GB | Unified ControlNet（白模/灰度、Depth、Canny、Lineart、HED、MLSD、Pose、Scribble） |
+| `qwenimage21-q4-base-4step/transformer/` | Dynamic-Q4 | 4.67 GB | Base 4-Step 极速模型（搭配下方 4-Step LoRA，默认推荐） |
+| `qwenimage21-q4-turbo/transformer/` | Dynamic-Q4 | 4.67 GB | 8-Step Turbo 模型（推荐用于高质量原生 RGBA 透明图生成） |
+| `loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors` | BF16 | 0.32 GB | 官方 4 步加速 LoRA |
+
+- **全量包（`bun run setup`）**：约 **19.1 GB**（同时包含 4-Step Base、8-Step Turbo 与 ControlNet）。
+- **精简包（`bun run setup:4step`）**：约 **14.4 GB**（跳过 8-Step Turbo，完整保留 4-Step 文生图、多图编辑与 ControlNet）。
+- **零拷贝共享链接**：`bun run setup` 下载完成后会自动为各模型预设创建指向 `models/qwenimage21/{processor,vae,vision,text_encoder,controlnet}` 的软链接（Windows 下使用无需管理员权限的 Junction）。
+
+### `bun run setup` 常用参数
+
+```bash
+bun run setup -- --help                        # 查看全部选项
+bun run setup -- --preset 4step                # 仅下载 14.4 GB 精简包
+bun run setup -- --role gateway                # 网关模式（跳过二进制与模型下载）
+bun run setup -- --release v0.1.0              # 指定 GitHub Release 版本号
+bun run setup -- --skip-models                 # 仅更新预编译原生二进制
+bun run setup -- --skip-binaries               # 仅下载/校验模型权重
+bun run setup -- --hf-endpoint https://hf-mirror.com
+```
 
 ---
 
-## Build from Source (Optional)
+## 三种部署模式（单机 / 网关 / GPU 集群）
 
-If you want to compile the C++ engine and Rust N-API addon yourself:
+### 1. Standalone 单机模式（默认）
+单台装有 Vulkan GPU 的机器同时提供 WebUI、OpenAI API 与本地推理：
+```bash
+bun run setup
+bun start
+```
+
+### 2. Gateway 公网网关模式（轻量 CPU 服务器，无需 GPU）
+将公网入口部署在普通 CPU VPS 上，开启 API Key 鉴权与 WebUI，由后端内网/家用 GPU 节点通过出站 WebSocket 接入算力：
+```bash
+bun run setup:gateway
+```
+编辑根目录 `.env`：
+```env
+QI_ROLE=gateway
+HOST=0.0.0.0
+PORT=8787
+QI_AUTH_REQUIRED=1
+QI_API_KEYS=sk-your-api-key-1,sk-your-api-key-2
+QI_WORKER_TOKENS=wk-your-worker-token
+QI_PUBLIC_BASE_URL=https://your-studio.example.com
+```
+启动网关：
+```bash
+bun run gateway
+```
+
+### 3. GPU Worker 算力节点模式（支持多台异构 GPU）
+在任意装有 GPU 的主机（无需公网 IP / 端口映射）上运行：
+```bash
+bun run setup -- --role worker
+```
+创建 `server/.env.worker`：
+```env
+QI_ROLE=worker
+QI_GATEWAY_URL=wss://your-studio.example.com/ws/worker
+QI_WORKER_ID=gpu-node-01
+QI_WORKER_TOKEN=wk-your-worker-token
+QI_IDLE_UNLOAD_SEC=300
+```
+启动 Worker（自动重连 + 断线宽限续传）：
+```bash
+bun run worker
+```
+
+---
+
+## 环境变量说明（`.env.example`）
+
+| 变量名 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `QI_ROLE` | `standalone` | 运行角色：`standalone` / `gateway` / `worker` |
+| `HOST` / `PORT` | `127.0.0.1` / `8787` | HTTP 服务监听地址与端口 |
+| `QI_BACKEND` | `c_api` | 推理后端：`c_api`（常驻动态库，推荐）或 `cli` |
+| `QI_IDLE_UNLOAD_SEC` | `300` | 空闲自动释放显存秒数（`0` 表示永不卸载） |
+| `QI_GPU_ID` | 自动选择 | 指定 Vulkan GPU 设备索引（`-1` 为 CPU） |
+| `QI_DLL_PATH` | 自动查找 | 手动指定 `qwenimage_c.{dll,so,dylib}` 路径（默认依次查找 `bin/` → `server/native/` → 源码构建目录） |
+| `QI_MODEL_DIR` | 自动探测 | 手动指定自定义模型目录 |
+| `HF_ENDPOINT` | `https://huggingface.co` | 模型下载镜像源（如 `https://hf-mirror.com`） |
+| `HF_TOKEN` | 空 | HuggingFace Access Token（可选） |
+| `DEEPSEEK_API_KEY` | 空 | 填入后开启 Studio AI 提示词优化（支持视觉理解） |
+| `DEEPSEEK_API_BASEURL` | `https://api.deepseek.com` | DeepSeek API Base URL |
+| `DEEPSEEK_MODEL` | `deepseek-flash` | 提示词优化模型名称 |
+| `QI_AUTH_REQUIRED` | `0`（gateway 默认 `1`） | 是否强制 API Key / Session Cookie 鉴权 |
+| `QI_API_KEYS` | 空 | 逗号分隔的客户端 API Key 列表 |
+| `QI_WORKER_TOKENS` | 空 | 逗号分隔的 Worker 接入 Token 列表 |
+| `QI_PUBLIC_BASE_URL` | `http://$HOST:$PORT` | 对外返回的 `response_format=url` 图片地址前缀 |
+| `QI_GATEWAY_URL` | `ws://127.0.0.1:8787/ws/worker` | Worker 连接 Gateway 的 WebSocket 地址 |
+| `QI_WORKER_ID` | 主机名 | Worker 在集群监控中显示的节点 ID |
+| `QI_WORKER_TOKEN` | 空 | Worker 鉴权 Token（需匹配 Gateway 的 `QI_WORKER_TOKENS`） |
+
+---
+
+## API 速查与调用示例
+
+服务内置完整 OpenAPI 3.1 规范（`GET /openapi.json`）及 WebUI 在线调试文档。
+
+| 端点 | 方法 | 用途 |
+| :--- | :---: | :--- |
+| `/v1/images/generations` | `POST` | 文生图 / JSON 多参考图编辑（`images: string[]`） / ControlNet / SSE 流式进度 |
+| `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图进行编辑 |
+| `/v1/models` | `GET` | 查询当前已就绪的模型预设列表 |
+| `/api/optimize-prompt` | `POST` | DeepSeek 视觉提示词润色 |
+| `/api/unload` | `POST` | 手动立即释放 GPU 显存 |
+| `/health` | `GET` | 健康检查、队列深度与节点状态 |
+| `/openapi.json` | `GET` | 导出 OpenAPI 3.1 JSON 规范 |
+
+### cURL 快速调用示例
 
 ```bash
+curl -X POST http://127.0.0.1:8787/v1/images/generations \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen-image-2.1-4step",
+    "prompt": "A cozy sunlit ceramic studio with handmade pottery on a wooden table, 35mm film photography",
+    "size": "1024x1024",
+    "response_format": "url"
+  }'
+```
+
+---
+
+## 从源码编译（开发者可选）
+
+如需修改 C++ 引擎（`qwenimage-ncnn-vulkan`）或 Rust N-API 绑定（`server/native`），需要先拉取 submodule：
+
+- 编译前提：[Bun](https://bun.sh/) `>= 1.1`、[Rust](https://rustup.rs/) `>= 1.80`、CMake `>= 3.18`、C++17 编译器（macOS 需 Vulkan SDK / MoltenVK）。
+
+```bash
+# 1. 拉取 C++ 引擎 submodule 及嵌套依赖（ncnn、libpng、libjpeg-turbo、libwebp 等）
 git submodule update --init --recursive
 
-# 1. Build C++ engine (qwenimage_c.{dll,so,dylib})
+# 2. 编译 C++ C ABI 动态库（qwenimage_c.dll / libqwenimage_c.so / libqwenimage_c.dylib）
 cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build -DCMAKE_BUILD_TYPE=Release
 cmake --build qwenimage-ncnn-vulkan/build --config Release -j
 
-# 2. Build Rust napi-rs addon
-cd server
+# 3. 编译 Rust napi-rs 插件并生成 server/native/qwenimage_native.node
 bun run build:native
-bun run start
+
+# 4. 启动服务
+bun start
+```
+
+> **自动发版 CI**：仓库已配置 [.github/workflows/release.yml](.github/workflows/release.yml)，推送 `v*` tag（如 `git tag v0.1.0 && git push origin v0.1.0`）会自动编译 Windows / Linux / macOS arm64 三端原生库并发布到 GitHub Release。
+
+---
+
+## 仓库目录结构
+
+```text
+ncnn-image-studio/
+├── package.json                    # 根目录统一命令入口（bun run setup / start / worker / gateway）
+├── .env.example                    # 环境变量配置模板
+├── .github/workflows/release.yml   # Windows / Linux / macOS arm64 三端自动编译发布 CI
+├── qwenimage-ncnn-vulkan/          # Git Submodule：伴生 C++ Vulkan 引擎（develop 分支）
+├── server/
+│   ├── src/
+│   │   ├── start.ts                # 跨平台 Bun 启动器（自动加载 env & 缺件引导安装）
+│   │   ├── setup.ts                # 零 Python 安装器（GitHub Release 二进制 + HF 模型断点续传 + 软链）
+│   │   ├── index.ts                # Bun.serve HTTP / WebSocket 入口
+│   │   ├── config.ts               # 模型预设、原生库自动定位与运行配置
+│   │   ├── auth.ts                 # API Key / Session Cookie / Worker Token 鉴权
+│   │   ├── openapi.ts              # OpenAI 兼容 OpenAPI 3.1 规范生成
+│   │   ├── optimizer.ts            # DeepSeek 视觉提示词优化器
+│   │   ├── history.ts              # SQLite 历史记录、参考图持久化与收藏
+│   │   ├── engines/                # 可插拔 EngineDriver / QwenDriver / EngineRegistry
+│   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent 反向 WSS 集群协议
+│   │   └── routes/openai.ts        # /v1/images/generations & /v1/images/edits（含 SSE 流式）
+│   ├── native/                     # Rust napi-rs 原生插件（封装 C ABI 动态库）
+│   └── ui/                         # 零构建 Studio WebUI（index.html, logo.png, favicon.png）
+├── tools/
+│   └── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+└── docs/                           # 量化方案、基准测试与工程技术文档
 ```
 
 ---
 
-## Pre-Quantized Models
+## 技术文档与评测报告
 
-Official pre-quantized Dynamic-Q4 ncnn-vulkan model pack:
-- **HuggingFace**: [`heisir/qwen-image-2.1-ncnn-q4`](https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4)
-- `bun run setup` automatically downloads all required files with Range resume and creates zero-copy symlinks/junctions for shared components (`processor`, `vae`, `vision`, `text_encoder`, `controlnet`).
+- [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader 调优基准报告](docs/bf16-profiling-report.md)
+- [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
+- [量化加速与零 Python API 架构设计计划](docs/quantization-and-api-plan.md)
+- [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan 深度对比调研](docs/sdcpp-vs-ncnn-research.md)
+- [HuggingFace 量化模型包说明（Model Card）](docs/huggingface-model-card.md)
 
 ---
 
-## Documentation & Benchmarks
+## 致谢与许可
 
-- [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader Autotuning Report](docs/bf16-profiling-report.md)
-- [10-Case SOTA Studio Evaluation Report (T2I & Multi-Ref Editing)](docs/sota-evaluation-report.md)
-- [Quantization & Zero-Python API Design Plan](docs/quantization-and-api-plan.md)
-- [sd.cpp vs ncnn-vulkan Deep Dive](docs/sdcpp-vs-ncnn-research.md)
+- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）
+- 推理引擎上游：[nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
+- 4-Step 加速 LoRA：[alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs)

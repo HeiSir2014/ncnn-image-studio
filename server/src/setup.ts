@@ -440,8 +440,8 @@ async function main(): Promise<void> {
     await downloadModels(opts);
   }
 
-  console.log("\n[setup] All ready! Start the studio with:");
-  console.log(process.platform === "win32" ? "  .\\start.ps1" : "  ./start.sh");
+  console.log("\n[setup] All ready! Start the studio from the project root with:");
+  console.log(opts.role === "worker" ? "  bun run worker" : "  bun start");
 }
 
 main().catch((err) => {
