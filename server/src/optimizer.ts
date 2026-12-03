@@ -25,9 +25,10 @@ const QWEN21_GUIDE = `# 目标模型：Qwen-Image-2.1（文生图与最多 10 �
 const RULES = `# 规则
 1. 忠实：保留用户要求的每个要点（人物、数量、动作、服装、场景、时间光线、风格、画面文字）。不加入与要求冲突的新元素；可以补充让画面更清晰的细节（光线、镜头、材质），但不能改变用户的意图。用户要求保持不变的东西一律保持。
 2. 看图：有参考图时先仔细看每张图（人物长相、服装、姿势、站位、场景、光线、构图）。提示词里对参考图内容的描述必须与图一致，指代参考图一律用 <image1>、<image2>……参考图与用户要求矛盾时以用户要求为准，并在 notes 里说明。
-3. 先分清意图再决定写多少：
-   - 改这张图（局部修改、换背景或光线、重绘清晰、换视角）：只写要改的属性，改得明显、到位；其余内容用一句话概括为与原图保持一致。
-   - 用参考拍一张新画面（多人合成、放进新场景、新机位）：主动设计场景布局、站位、光线和构图，写完整。
+3. 先分清意图与空间可行性，再决定写多少：
+   - 改这张图（局部修改、换背景或光线、重绘清晰）：只有当目标位置在原图当前机位中清晰可见且无物理冲突时，才把 <image1> 作为锁定画布；只写要改的属性，其余概括为与原图保持一致。
+   - 跨视角/空间重构或合成（多人合成、放进新场景、或目标位置在参考图中被遮挡/不可见，例如参考图是车尾视角但用户要求坐进副驾）：**必须明确解除原图构图锁定**，把 <image1> 降级为“主体外观/材质/环境参考”，主动重新设计合理机位（如车侧45度中景、打开车门露出清晰可见的座椅内部），绝不强行拼接矛盾的前后视角。
+   - 空间定位与遮挡防错位（关键）：将 <image2> 放入 <image1> 时，必须写清**具体接触面**（如“坐在黑色真皮副驾座椅垫上、背部靠在椅背上”）、**真实物理比例**（如“约30厘米高的盲盒公仔，占副驾座椅宽度的三分之一”而非随意放大）以及**前后遮挡关系**（如“车门框、A柱与中控台在前景部分遮挡身体，明确身处车舱内部而非车顶或车外”）；若参考图上带有红框/箭头等手绘标注，明确说明按标注位置放置并在成图中彻底移除标注线条。
    - 文生图：从无到有写完整画面。
 4. 结构：先写主体（画面里共有几个主要人物、各自是谁、在做什么、朝向和视线），再写外貌服装、场景与时间、光线、镜头景别与机位、画面质感。
 5. 只做用户要求的事：不添加用户没要求的改动，不顺手“清理”用户没提的东西；移除或移动某物时，写清露出来的地方是什么。
@@ -55,6 +56,8 @@ export interface OptimizePromptInput {
   negativePrompt?: string;
   aspect?: string;
   modelLabel?: string;
+  /** Output prompt language: "zh" (default) or "en" */
+  language?: "zh" | "en";
   /** Data URLs (`data:image/...;base64,...`) */
   refImageDataUrls?: string[];
 }
@@ -199,6 +202,7 @@ async function callDeepSeek(settings: DeepSeekSettings, body: Record<string, unk
       Authorization: `Bearer ${settings.apiKey}`,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
   });
   const text = await res.text();
   let data: any;
@@ -222,9 +226,18 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
     throw new Error("未配置 DEEPSEEK_API_KEY（请在项目根目录 .env 中设置 DEEPSEEK_API_KEY）");
   }
   const hasRefs = (input.refImageDataUrls?.length ?? 0) > 0;
+  const lang = input.language === "en" ? "en" : "zh";
+  const langInstruction =
+    lang === "en"
+      ? "\n\n# Output Language Override\nWrite both `prompt` and `negative_prompt` in crisp, natural English (around 80-180 words, single paragraph). Preserve any exact Chinese or English in-image quoted text verbatim."
+      : "";
+  const msgs = buildMessages(input);
+  if (langInstruction && msgs.length > 0 && msgs[0].role === "system") {
+    msgs[0] = { role: "system", content: String(msgs[0].content) + langInstruction };
+  }
   const baseBody = {
     model: settings.model,
-    messages: buildMessages(input),
+    messages: msgs,
     tools: [buildToolSpec(hasRefs)],
     max_tokens: MAX_TOKENS,
     stream: false,

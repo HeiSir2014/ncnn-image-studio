@@ -1,6 +1,87 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
+
+let defaultCorsOrigin = "http://127.0.0.1:8787";
+
+export function setDefaultCorsOrigin(origin: string): void {
+  defaultCorsOrigin = origin;
+}
+
+export function getDefaultCorsOrigin(): string {
+  return defaultCorsOrigin;
+}
+
+const VALID_OUTPUT_FORMATS = new Set(["png", "jpeg", "webp"]);
+const VALID_RESPONSE_FORMATS = new Set(["b64_json", "url"]);
+const MAX_REF_IMAGE_BYTES = 20 * 1024 * 1024;
+
+export function validateOutputFormat(val: unknown): "png" | "jpeg" | "webp" {
+  if (val === undefined || val === null || val === "") return "png";
+  const s = String(val).trim().toLowerCase();
+  if (!VALID_OUTPUT_FORMATS.has(s)) {
+    throw new Error("output_format must be one of 'png', 'jpeg', or 'webp'");
+  }
+  return s as "png" | "jpeg" | "webp";
+}
+
+export function validateResponseFormat(val: unknown): "b64_json" | "url" {
+  if (val === undefined || val === null || val === "") return "b64_json";
+  const s = String(val).trim().toLowerCase();
+  if (!VALID_RESPONSE_FORMATS.has(s)) {
+    throw new Error("response_format must be 'b64_json' or 'url'");
+  }
+  return s as "b64_json" | "url";
+}
+
+export function parseOptionalFiniteNumber(val: unknown, fieldName: string): number | undefined {
+  if (val === undefined || val === null || val === "") return undefined;
+  const n = Number(val);
+  if (!Number.isFinite(n)) {
+    throw new Error(`${fieldName} must be a finite number`);
+  }
+  return n;
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === "::1" || lower === "::" || lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) {
+      return true;
+    }
+    if (lower.startsWith("::ffff:")) {
+      const mapped = lower.slice(7);
+      if (net.isIPv4(mapped)) return isPrivateOrReservedIp(mapped);
+    }
+    return false;
+  }
+  return true;
+}
+
+export function hasValidImageMagic(buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  // PNG
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // JPEG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // WebP
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return true;
+  // BMP
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return true;
+  return false;
+}
 
 const ASPECT_RATIO_MAP: Record<string, [number, number]> = {
   "1:1": [1024, 1024],
@@ -80,12 +161,18 @@ export function resolveSafeLoraPath(
   const resolved = path.resolve(allowedRoot, trimmed);
   const rel = path.relative(allowedRoot, resolved);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`LoRA path must reside inside configured QI_LORA_DIR (${allowedRoot})`);
+    throw new Error("LoRA path must reside inside the configured LoRA directory");
   }
   if (!fs.existsSync(resolved)) {
-    throw new Error(`LoRA file not found: ${trimmed}`);
+    throw new Error(`LoRA file not found: ${path.basename(trimmed)}`);
   }
-  return resolved;
+  const realRoot = fs.realpathSync(allowedRoot);
+  const realResolved = fs.realpathSync(resolved);
+  const realRel = path.relative(realRoot, realResolved);
+  if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+    throw new Error("LoRA symlink escapes the configured LoRA directory");
+  }
+  return realResolved;
 }
 
 export function validateSteps(steps: number | undefined, isTurboModel: boolean): number | undefined {
@@ -115,31 +202,89 @@ export function saveGeneratedImage(
 
 export async function resolveImageInputToBuffer(
   input: string,
-  opts: { allowLocalFiles: boolean; allowRemoteUrls: boolean }
+  opts: { allowLocalFiles: boolean; localRefRoot?: string; allowRemoteUrls: boolean }
 ): Promise<Buffer> {
   const trimmed = input.trim();
   if (trimmed.startsWith("data:")) {
     const commaIdx = trimmed.indexOf(",");
     if (commaIdx < 0) throw new Error("Invalid data URL image");
-    return Buffer.from(trimmed.slice(commaIdx + 1), "base64");
+    const buf = Buffer.from(trimmed.slice(commaIdx + 1), "base64");
+    if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES || !hasValidImageMagic(buf)) {
+      throw new Error("Invalid or oversized data URL reference image");
+    }
+    return buf;
   }
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     if (!opts.allowRemoteUrls) {
       throw new Error("Remote reference image URLs are disabled by server policy");
     }
-    const res = await fetch(trimmed);
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("Only http/https reference URLs are allowed");
+    }
+    const host = parsed.hostname;
+    if (net.isIP(host)) {
+      if (isPrivateOrReservedIp(host)) {
+        throw new Error("Remote reference URL resolves to a blocked private/internal IP");
+      }
+    } else {
+      const addrs = await dns.lookup(host, { all: true });
+      if (addrs.length === 0 || addrs.some((a) => isPrivateOrReservedIp(a.address))) {
+        throw new Error("Remote reference URL resolves to a blocked private/internal IP");
+      }
+    }
+    const res = await fetch(trimmed, {
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) {
       throw new Error(`Failed to fetch reference image URL (${res.status})`);
     }
-    return Buffer.from(await res.arrayBuffer());
+    const contentLen = Number(res.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLen) && contentLen > MAX_REF_IMAGE_BYTES) {
+      throw new Error("Remote reference image exceeds 20 MB limit");
+    }
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error("Empty remote reference image response");
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_REF_IMAGE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error("Remote reference image exceeds 20 MB limit");
+      }
+      chunks.push(value);
+    }
+    const buf = Buffer.concat(chunks, total);
+    if (!hasValidImageMagic(buf)) {
+      throw new Error("Remote URL did not return a valid PNG/JPEG/WebP/BMP image");
+    }
+    return buf;
   }
-  if (opts.allowLocalFiles && fs.existsSync(trimmed)) {
-    return fs.readFileSync(trimmed);
+  if (opts.allowLocalFiles && opts.localRefRoot) {
+    const allowedRoot = path.resolve(opts.localRefRoot);
+    const resolved = path.resolve(allowedRoot, trimmed);
+    const rel = path.relative(allowedRoot, resolved);
+    if (!rel.startsWith("..") && !path.isAbsolute(rel) && fs.existsSync(resolved)) {
+      const realRoot = fs.realpathSync(allowedRoot);
+      const realResolved = fs.realpathSync(resolved);
+      const realRel = path.relative(realRoot, realResolved);
+      if (!realRel.startsWith("..") && !path.isAbsolute(realRel)) {
+        const buf = fs.readFileSync(realResolved);
+        if (buf.length > MAX_REF_IMAGE_BYTES || !hasValidImageMagic(buf)) {
+          throw new Error("Invalid or oversized local reference image");
+        }
+        return buf;
+      }
+    }
   }
   // Treat as raw base64
   const buf = Buffer.from(trimmed, "base64");
-  if (buf.length === 0) {
-    throw new Error("Empty or invalid base64 reference image");
+  if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES || !hasValidImageMagic(buf)) {
+    throw new Error("Empty, oversized, or invalid base64 reference image");
   }
   return buf;
 }
@@ -149,7 +294,7 @@ export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": defaultCorsOrigin,
       ...extraHeaders,
     },
   });

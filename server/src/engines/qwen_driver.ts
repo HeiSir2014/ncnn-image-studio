@@ -22,6 +22,7 @@ export function createQwenDriverFactory(baseConfig: Omit<EngineConfig, "modelDir
       capabilities: QWEN_CAPABILITIES,
       status: () => native.status(),
       unload: () => native.unload(),
+      cancelCurrent: () => native.cancelCurrent?.(),
       generate: (opts) => native.generate(opts),
     };
   };

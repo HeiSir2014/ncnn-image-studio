@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:native": "cargo build --release --manifest-path native/Cargo.toml && bun -e \"const fs=require('fs'); fs.copyFileSync('native/target/release/qwenimage_native.dll', 'native/qwenimage_native.node');\"",
+    "setup": "bun run src/setup.ts",
+    "setup:4step": "bun run src/setup.ts --preset 4step",
+    "setup:gateway": "bun run src/setup.ts --role gateway",
+    "build:native": "cargo build --release --manifest-path native/Cargo.toml && bun -e \"const fs=require('fs'),p=process.platform;const src=p==='win32'?'native/target/release/qwenimage_native.dll':p==='darwin'?'native/target/release/libqwenimage_native.dylib':'native/target/release/libqwenimage_native.so';fs.copyFileSync(src,'native/qwenimage_native.node');\"",
     "dev": "bun run src/index.ts",
     "start": "bun run src/index.ts"
   },

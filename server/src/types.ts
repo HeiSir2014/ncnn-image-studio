@@ -21,10 +21,19 @@ export interface GenerateOptions {
   loraPath?: string;
   loraScale?: number;
   controlImagePath?: string;
+  controlImageBuffer?: Buffer;
   controlnetPath?: string;
   controlScale?: number;
   refImagePaths?: string[];
   refImageBuffers?: Buffer[];
+  /** Optional cluster job ID propagated from Gateway to Worker for dual-side persistence. */
+  jobId?: string;
+  /** Optional AbortSignal for real-time step-level cancellation (local or remote). */
+  signal?: AbortSignal;
+  /** Optional request source tag for Worker local DB record. */
+  source?: "openai_gen" | "openai_edit" | "studio";
+  /** Optional logical model preset ID for Worker routing & local DB record. */
+  modelId?: string;
 }
 
 export interface StageTimings {
@@ -58,8 +67,17 @@ export interface EngineStatus {
   idleUnloadSec: number;
 }
 
+export interface NativeLogEntry {
+  timestampMs: number;
+  level: string;
+  source: string;
+  tag: string;
+  message: string;
+}
+
 export interface NativeQwenEngine {
   status(): EngineStatus;
   unload(): void;
+  cancelCurrent?(): void;
   generate(options: GenerateOptions): Promise<GenerateResult>;
 }

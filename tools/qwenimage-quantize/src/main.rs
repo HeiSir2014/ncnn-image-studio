@@ -816,12 +816,21 @@ fn convert_pair(
 
         match layer_type {
             "Gemm" => {
+                let trans_a = parse_kv_i64(&tokens, "2=").unwrap_or(0);
+                let trans_b = parse_kv_i64(&tokens, "3=").unwrap_or(0);
+                let const_a = parse_kv_i64(&tokens, "4=").unwrap_or(0);
                 let const_b = parse_kv_i64(&tokens, "5=").unwrap_or(0);
                 let const_c = parse_kv_i64(&tokens, "6=").unwrap_or(0);
-                let trans_b = parse_kv_i64(&tokens, "3=").unwrap_or(0);
+                let const_m = parse_kv_usize(&tokens, "7=").unwrap_or(0);
                 let n = parse_kv_usize(&tokens, "8=").unwrap_or(0);
                 let k = parse_kv_usize(&tokens, "9=").unwrap_or(0);
-                let broadcast_c = parse_kv_i64(&tokens, "11=").unwrap_or(-1);
+                let broadcast_c = parse_kv_i64(&tokens, "10=").unwrap_or(0);
+                let output_n1m = parse_kv_i64(&tokens, "11=").unwrap_or(0);
+                let output_transpose = parse_kv_i64(&tokens, "14=").unwrap_or(0);
+                let alpha = tokens
+                    .iter()
+                    .find_map(|t| t.strip_prefix("0=").and_then(|v| v.parse::<f32>().ok()))
+                    .unwrap_or(1.0);
 
                 if const_b == 1 && trans_b == 1 && n > 0 && k > 0 {
                     let elem_count = n * k;
@@ -838,20 +847,34 @@ fn convert_pair(
                         }
                     }
 
-                    let mut target_qtype = if tag == NCNN_TAG_BF16 {
+                    let gemm_eligible = (alpha - 1.0).abs() < 1e-6
+                        && trans_a == 0
+                        && const_a == 0
+                        && output_n1m == 0
+                        && output_transpose == 0;
+                    let mut target_qtype = if tag == NCNN_TAG_BF16 && gemm_eligible {
                         decide_layer_qtype(mode, layer_name, n, k)
                     } else {
                         LayerQType::KeepBf16
                     };
 
-                    // Optional bias C handling (rare; Qwen-Image-2.1 blocks/text_encoder have none)
+                    // Optional bias C handling (ncnn Gemm: 10=constant_broadcast_type_C; -1 means no C tensor in bin)
                     let has_bias = const_c == 1 && broadcast_c >= 0;
+                    let mut bias_tag: u32 = 0;
                     let mut bias_buf = Vec::new();
                     if has_bias {
-                        let bias_bytes = n * 4;
-                        bias_buf.resize(bias_bytes, 0);
+                        let c_elems = match broadcast_c {
+                            0 => 1,
+                            1 | 2 => const_m.max(1),
+                            3 => n * const_m.max(1),
+                            4 => n,
+                            _ => n,
+                        };
+                        let (ctag, cpayload) = read_ncnn_tagged_weight_size(&mut bin_reader, c_elems)?;
+                        bias_tag = ctag;
+                        bias_buf.resize(cpayload, 0);
                         bin_reader.read_exact(&mut bias_buf)?;
-                        bytes_read += bias_bytes as u64;
+                        bytes_read += 4 + cpayload as u64;
                     }
 
                     if target_qtype != LayerQType::KeepBf16 && !has_bias {
@@ -909,8 +932,9 @@ fn convert_pair(
                         bin_writer.write_all(&raw_buf)?;
                         bytes_written += 4 + raw_buf.len() as u64;
                         if has_bias {
+                            bin_writer.write_all(&bias_tag.to_le_bytes())?;
                             bin_writer.write_all(&bias_buf)?;
-                            bytes_written += bias_buf.len() as u64;
+                            bytes_written += 4 + bias_buf.len() as u64;
                         }
                         out_param_lines.push(line.clone());
                     }

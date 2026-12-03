@@ -1,0 +1,4 @@
+[submodule "qwenimage-ncnn-vulkan"]
+	path = qwenimage-ncnn-vulkan
+	url = https://github.com/HeiSir2014/qwenimage-ncnn-vulkan.git
+	branch = develop

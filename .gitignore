@@ -3,11 +3,10 @@
 .env.*
 !.env.example
 
-# Heavy model weights, outputs, prebuilt binaries & companion C++ engine fork
+# Heavy model weights, outputs & prebuilt binaries
 models/
 outputs/
 bin/
-qwenimage-ncnn-vulkan/
 scratch/
 
 # Build artifacts & dependencies

@@ -3,17 +3,17 @@
 > **测试日期**：2026-12-01  
 > **测试版本**：`qwenimage-ncnn-vulkan-20261010-windows`（官方预编译 Release）  
 > **测试模型**：`models/qwenimage21-turbo`（8 步 Turbo + `models/qwenimage21` 共享组件，全 BF16，共 29.04 GB）  
-> **硬件环境**：NVIDIA GeForce RTX 4070 Ti SUPER（16,376 MiB VRAM，驱动 `617.42`）+ 24 GB RAM（Windows）
+> **硬件环境**：16 GB VRAM 消费级 Vulkan GPU（支持 `VK_KHR_cooperative_matrix`）+ 24 GB RAM
 
 ---
 
 ## 1. GPU Vulkan 底层能力探测（ncnn 实测输出）
 
 ```text
-[0 NVIDIA GeForce RTX 4070 Ti SUPER]  queueC=2[8]  queueT=1[2]  prefer-slm=1  rebar=0  r-score=84
-[0 NVIDIA GeForce RTX 4070 Ti SUPER]  fp16-p/s/u/a=1/1/1/1  int8-p/s/u/a=1/1/1/1  bf16-p/s=1/1
-[0 NVIDIA GeForce RTX 4070 Ti SUPER]  subgroup=32(32~32)  ops=1/1/1/1/1/1/1/1/1/1
-[0 NVIDIA GeForce RTX 4070 Ti SUPER]  fp16-cm=16x16x16/16x8x16/16x8x8  int8-cm=16x16x32/16x8x32  bf16-cm=16x16x16  fp8-cm=16x16x32  fp6-cm=0  fp4-cm=0
+[0 16GB-Vulkan-GPU]  queueC=2[8]  queueT=1[2]  prefer-slm=1  rebar=0  r-score=84
+[0 16GB-Vulkan-GPU]  fp16-p/s/u/a=1/1/1/1  int8-p/s/u/a=1/1/1/1  bf16-p/s=1/1
+[0 16GB-Vulkan-GPU]  subgroup=32(32~32)  ops=1/1/1/1/1/1/1/1/1/1
+[0 16GB-Vulkan-GPU]  fp16-cm=16x16x16/16x8x16/16x8x8  int8-cm=16x16x32/16x8x32  bf16-cm=16x16x16  fp8-cm=16x16x32  fp6-cm=0  fp4-cm=0
 ```
 
 **关键硬件发现**：
@@ -33,16 +33,16 @@
 *(注：测试期间后台存在 `SrTasks.exe` 抢占部分磁盘 IO，加剧了纯磁盘加载耗时；纯 GPU 计算阶段 GPU 利用率持续 98%–100%，不受磁盘 IO 影响。)*
 
 ### 生成样本文件
-- [t2i_1024_cold.png](file:///D:/project/qwen-image-ncnn/outputs/t2i_1024_cold.png)（1.73 MB）
-- [t2i_1024_warm.png](file:///D:/project/qwen-image-ncnn/outputs/t2i_1024_warm.png)（1.65 MB）
-- [t2i_512.png](file:///D:/project/qwen-image-ncnn/outputs/t2i_512.png)（0.47 MB）
-- [edit_1024.png](file:///D:/project/qwen-image-ncnn/outputs/edit_1024.png)（1.62 MB）
+- `outputs/t2i_1024_cold.png`（1.73 MB）
+- `outputs/t2i_1024_warm.png`（1.65 MB）
+- `outputs/t2i_512.png`（0.47 MB）
+- `outputs/edit_1024.png`（1.62 MB）
 
 ---
 
 ## 3. ComfyUI 现有 LoRA 兼容性实测
 
-测试文件：`D:\project\comfyui\data\models\loras\Qwen-Image-2.1-Consistency-LoRA\qwen-image-2.1-consistency.safetensors`
+测试文件：`loras/Qwen-Image-2.1-Consistency-LoRA/qwen-image-2.1-consistency.safetensors`
 
 - **实测结果**：加载失败（`ExitCode: 2`，耗时 0.56 s）
 - **报错信息**：`LoRA file has no supported Qwen-Image projection targets`
@@ -68,7 +68,7 @@
      - 叠加本卡支持的 **`int8-cm=16x16x32` Tensor Core 2× 算力**，预计 **1024×1024 文生图可压至 ~12–18 s、512×512 压至 ~5–7 s、1024×1024 图像编辑压至 ~20–25 s**（显著超越 ComfyUI ~40s）！
 ## 5. 自研 Dynamic Q4（Stage 1 Shared-Memory Shader）同 Seed 实测对比
 
-使用自研 Rust 离线量化工具（[tools/qwenimage-quantize](file:///D:/project/qwen-image-ncnn/tools/qwenimage-quantize/src/main.rs)）将本地 BF16 权重零下载转换至 `models/qwenimage21-q4-turbo`（**总权重 29.04 GB → 11.56 GB**）：
+使用自研 Rust 离线量化工具（[tools/qwenimage-quantize](../tools/qwenimage-quantize/src/main.rs)）将本地 BF16 权重零下载转换至 `models/qwenimage21-q4-turbo`（**总权重 29.04 GB → 11.56 GB**）：
 - `blocks.ncnn.bin`：13.00 GB → **4.42 GB（2.94×）**（`b00/b01/b30/b31` 28 层 `Q8_0` + 中间 196 层 `Q4_1`，`min_cos = 0.995889`）
 - `text_encoder.ncnn.bin`：14.10 GB → **5.20 GB（2.71×）**（252 层 `Q4_1`，`min_cos = 0.995041`）
 
@@ -79,8 +79,8 @@
 | **`edit_1024`** (`1024×1024`) | 185.52 s | **89.95 s** | **2.06×** | 15,844 MiB *(KV 溢出 Host)* | **9,700 MiB** *(KV 全驻 GPU)* | **-6.1 GB** | 3.35 s → **2.72 s** | 41.25 s → 62.57 s *(待上 CoopMat)* |
 
 ### 视觉画质验收（同 Seed 并排对比）
-- 文生图 1024×1024（[t2i_1024_cold.png](file:///D:/project/qwen-image-ncnn/outputs/t2i_1024_cold.png) vs [q4_t2i_1024.png](file:///D:/project/qwen-image-ncnn/outputs/q4_t2i_1024.png)）：人脸、发丝、毛衣纹理、光影与构图与 BF16 **几乎肉眼无差**。
-- 图像编辑 1024×1024（[edit_1024.png](file:///D:/project/qwen-image-ncnn/outputs/edit_1024.png) vs [q4_edit_1024.png](file:///D:/project/qwen-image-ncnn/outputs/q4_edit_1024.png)）：红皮夹克质感、拉链细节、霓虹冷暖反光与人物一致性与 BF16 **高度一致**。
+- 文生图 1024×1024（`t2i_1024_cold.png` vs `q4_t2i_1024.png`）：人脸、发丝、毛衣纹理、光影与构图与 BF16 **几乎肉眼无差**。
+- 图像编辑 1024×1024（`edit_1024.png` vs `q4_edit_1024.png`）：红皮夹克质感、拉链细节、霓虹冷暖反光与人物一致性与 BF16 **高度一致**。
 
 ## 6. Stage 2：`VK_KHR_cooperative_matrix` (`fp16-cm 16×16×16`) + C ABI 端到端实测
 
@@ -132,7 +132,7 @@
 | **Q4 Turbo + 4Step (`scale=0.5`, `128×128` 优化)** | **4 步** | **12.06 s / 15.36 s** | **18.38 s / 23.23 s** | **7.4 / 9.4 GB** | **最优综合表现：画质逐像素无损，编辑比 ComfyUI (~40s) 快近 2×** |
 | **Q4 Base + 4Step (`scale=1.0`, `128×128` 优化)** | **4 步** | **11.97 s / 15.25 s** | **18.67 s / 23.94 s** | **7.4 / 9.4 GB** | Base 底座构图与胶片质感写实；编辑图同样锁定人脸、皮衣质感极佳 |
 
-### 8.2 `QuantGemm` Vulkan CoopMat Shader 多轮复测调优结论（RTX 4070 Ti SUPER，每组 3 次复测）
+### 8.2 `QuantGemm` Vulkan CoopMat Shader 多轮复测调优结论（16 GB VRAM Vulkan GPU，每组 3 次复测）
 
 | Shader 变体 | Tile 大小 / 线程数 | Shared Memory | `t2i_1024` DiT (min / **avg** / max) | 工程结论 |
 | :--- | :---: | :---: | :---: | :--- |

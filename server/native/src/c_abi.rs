@@ -5,8 +5,11 @@
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use libloading::{Library, Symbol};
+
+static LOG_CB_REFCOUNT: OnceLock<Mutex<usize>> = OnceLock::new();
 
 #[repr(C)]
 pub struct QiEngine {
@@ -92,11 +95,14 @@ impl Default for QiGenerateResult {
 }
 
 pub type QiProgressCb = Option<extern "C" fn(step: i32, total_steps: i32, user_data: *mut c_void)>;
+pub type QiLogCb = Option<unsafe extern "C" fn(level: i32, tag: *const c_char, message: *const c_char, user_data: *mut c_void)>;
 
+type FnSetLogCallback = unsafe extern "C" fn(QiLogCb, *mut c_void);
 type FnEngineCreate = unsafe extern "C" fn(*const QiEngineConfig, *mut c_char, usize) -> *mut QiEngine;
 type FnEngineDestroy = unsafe extern "C" fn(*mut QiEngine);
 type FnEngineUnload = unsafe extern "C" fn(*mut QiEngine);
 type FnEngineIsLoaded = unsafe extern "C" fn(*mut QiEngine) -> i32;
+type FnEngineCancel = unsafe extern "C" fn(*mut QiEngine);
 type FnEngineGenerate = unsafe extern "C" fn(
     *mut QiEngine,
     *const QiGenerateRequest,
@@ -106,14 +112,55 @@ type FnEngineGenerate = unsafe extern "C" fn(
 ) -> i32;
 type FnResultFree = unsafe extern "C" fn(*mut QiGenerateResult);
 
+unsafe extern "C" fn cpp_log_trampoline(
+    level: i32,
+    tag: *const c_char,
+    message: *const c_char,
+    _user_data: *mut c_void,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let tag_str = if tag.is_null() {
+            "cpp"
+        } else {
+            CStr::from_ptr(tag).to_str().unwrap_or("cpp")
+        };
+        let msg_str = if message.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(message).to_str().unwrap_or("")
+        };
+        crate::emit_native_log(level, "cpp", tag_str, msg_str);
+    }));
+}
+
+pub struct CancelHandle {
+    engine: *mut QiEngine,
+    fn_cancel: FnEngineCancel,
+}
+
+unsafe impl Send for CancelHandle {}
+unsafe impl Sync for CancelHandle {}
+
+impl CancelHandle {
+    pub fn cancel(&self) {
+        if !self.engine.is_null() {
+            unsafe {
+                (self.fn_cancel)(self.engine);
+            }
+        }
+    }
+}
+
 pub struct CApiBackend {
     _lib: Library,
     engine: *mut QiEngine,
+    fn_set_log: Option<FnSetLogCallback>,
     fn_destroy: FnEngineDestroy,
     fn_unload: Option<FnEngineUnload>,
     fn_is_loaded: Option<FnEngineIsLoaded>,
     fn_generate: FnEngineGenerate,
     fn_result_free: FnResultFree,
+    cancel_slot: Arc<Mutex<Option<CancelHandle>>>,
 }
 
 // Safety: Engine is exclusively owned and accessed by the single dedicated GPU worker thread.
@@ -124,6 +171,20 @@ impl CApiBackend {
         unsafe {
             let lib = Library::new(dll_path)
                 .map_err(|e| format!("failed to load C ABI library '{}': {e}", dll_path.display()))?;
+
+            let fn_set_log: Option<FnSetLogCallback> = lib
+                .get::<FnSetLogCallback>(b"qi_set_log_callback\0")
+                .ok()
+                .map(|s| *s);
+            if let Some(f) = fn_set_log {
+                let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
+                if let Ok(mut cnt) = mu.lock() {
+                    if *cnt == 0 {
+                        f(Some(cpp_log_trampoline), ptr::null_mut());
+                    }
+                    *cnt += 1;
+                }
+            }
 
             let fn_create: Symbol<FnEngineCreate> = lib
                 .get(b"qi_engine_create\0")
@@ -137,6 +198,10 @@ impl CApiBackend {
                 .map(|s| *s);
             let fn_is_loaded: Option<FnEngineIsLoaded> = lib
                 .get::<FnEngineIsLoaded>(b"qi_engine_is_loaded\0")
+                .ok()
+                .map(|s| *s);
+            let fn_cancel: Option<FnEngineCancel> = lib
+                .get::<FnEngineCancel>(b"qi_engine_cancel\0")
                 .ok()
                 .map(|s| *s);
             let fn_generate: FnEngineGenerate = *lib
@@ -158,6 +223,18 @@ impl CApiBackend {
             let mut err_buf = vec![0u8; 512];
             let engine = fn_create(&cfg, err_buf.as_mut_ptr() as *mut c_char, err_buf.len());
             if engine.is_null() {
+                if let Some(f) = fn_set_log {
+                    let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
+                    if let Ok(mut cnt) = mu.lock() {
+                        *cnt = cnt.saturating_sub(1);
+                        if *cnt == 0 {
+                            f(None, ptr::null_mut());
+                        }
+                    }
+                }
+                if let Some(last) = err_buf.last_mut() {
+                    *last = 0;
+                }
                 let msg = CStr::from_ptr(err_buf.as_ptr() as *const c_char)
                     .to_string_lossy()
                     .into_owned();
@@ -168,16 +245,27 @@ impl CApiBackend {
                 });
             }
 
+            let cancel_slot = Arc::new(Mutex::new(fn_cancel.map(|f| CancelHandle {
+                engine,
+                fn_cancel: f,
+            })));
+
             Ok(Self {
                 _lib: lib,
                 engine,
+                fn_set_log,
                 fn_destroy,
                 fn_unload,
                 fn_is_loaded,
                 fn_generate,
                 fn_result_free,
+                cancel_slot,
             })
         }
+    }
+
+    pub fn cancel_slot(&self) -> Arc<Mutex<Option<CancelHandle>>> {
+        Arc::clone(&self.cancel_slot)
     }
 
     pub fn unload(&mut self) {
@@ -312,11 +400,25 @@ impl CApiBackend {
 
 impl Drop for CApiBackend {
     fn drop(&mut self) {
+        if let Ok(mut slot) = self.cancel_slot.lock() {
+            *slot = None;
+        }
         if !self.engine.is_null() {
             unsafe {
                 (self.fn_destroy)(self.engine);
             }
             self.engine = ptr::null_mut();
+        }
+        if let Some(f) = self.fn_set_log {
+            let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
+            if let Ok(mut cnt) = mu.lock() {
+                *cnt = cnt.saturating_sub(1);
+                if *cnt == 0 {
+                    unsafe {
+                        f(None, ptr::null_mut());
+                    }
+                }
+            }
         }
     }
 }

@@ -5,21 +5,93 @@ mod cli_backend;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use napi::bindgen_prelude::*;
+use napi::threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::JsFunction;
 use napi_derive::napi;
 
 use c_abi::{CApiBackend, QiTimings};
 use cli_backend::CliBackend;
 
 #[napi(object)]
+#[derive(Clone)]
+pub struct NativeLogEntry {
+    pub timestamp_ms: f64,
+    pub level: String,
+    pub source: String,
+    pub tag: String,
+    pub message: String,
+}
+
+static LOG_SINK: OnceLock<Mutex<Option<ThreadsafeFunction<NativeLogEntry, ErrorStrategy::Fatal>>>> =
+    OnceLock::new();
+
+fn level_to_str(level: i32) -> &'static str {
+    match level {
+        0 => "debug",
+        1 => "info",
+        2 => "warn",
+        _ => "error",
+    }
+}
+
+pub(crate) fn emit_native_log(level: i32, source: &str, tag: &str, message: &str) {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0);
+    let entry = NativeLogEntry {
+        timestamp_ms: ts,
+        level: level_to_str(level).to_string(),
+        source: source.to_string(),
+        tag: tag.to_string(),
+        message: message.to_string(),
+    };
+    let cell = LOG_SINK.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cell.lock() {
+        if let Some(tsfn) = guard.as_ref() {
+            let _ = tsfn.call(entry, ThreadsafeFunctionCallMode::NonBlocking);
+            return;
+        }
+    }
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "[{source}:{tag}] {message}");
+}
+
+/// Register (or clear when null/undefined) an application-level log handler.
+/// The native addon remains storage-agnostic and only streams structured log events.
+#[napi]
+pub fn set_log_handler(env: Env, callback: Option<JsFunction>) -> Result<()> {
+    let cell = LOG_SINK.get_or_init(|| Mutex::new(None));
+    let mut guard = cell
+        .lock()
+        .map_err(|_| Error::from_reason("log sink mutex poisoned"))?;
+    match callback {
+        Some(func) => {
+            let mut tsfn: ThreadsafeFunction<NativeLogEntry, ErrorStrategy::Fatal> = func
+                .create_threadsafe_function(4096, |ctx| {
+                    Ok(vec![ctx.value])
+                })?;
+            // Do not keep the Node/Bun event loop alive solely because a log handler is attached.
+            let _ = tsfn.unref(&env);
+            *guard = Some(tsfn);
+        }
+        None => {
+            *guard = None;
+        }
+    }
+    Ok(())
+}
+
+#[napi(object)]
 pub struct EngineConfig {
     /// "cli" (prebuilt executable) or "c_api" (persistent qwenimage_c.dll)
     pub backend: String,
-    /// Path to model folder (e.g. D:/project/qwen-image-ncnn/models/qwenimage21-turbo)
+    /// Path to model folder (e.g. ./models/qwenimage21-q4-base-4step)
     pub model_dir: String,
     /// Path to qwenimage-ncnn-vulkan.exe (required when backend == "cli")
     pub bin_path: Option<String>,
@@ -129,9 +201,18 @@ enum WorkerBackend {
     CApi(CApiBackend),
 }
 
+struct QueueGuard(Arc<AtomicUsize>);
+
+impl Drop for QueueGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 struct WorkerJob {
     req: InternalRequest,
     reply: mpsc::Sender<std::result::Result<InternalResponse, String>>,
+    _guard: QueueGuard,
 }
 
 enum WorkerCommand {
@@ -147,6 +228,7 @@ pub struct QwenEngine {
     queued: Arc<AtomicUsize>,
     models_loaded: Arc<AtomicBool>,
     idle_unload_sec: u32,
+    cancel_slot: Arc<Mutex<Option<c_abi::CancelHandle>>>,
 }
 
 #[napi]
@@ -157,10 +239,9 @@ impl QwenEngine {
         let model_dir = config.model_dir.clone();
         let idle_unload_sec = config.idle_unload_sec.unwrap_or(300);
 
-        let (init_tx, init_rx) = mpsc::channel::<std::result::Result<(), String>>();
+        let (init_tx, init_rx) = mpsc::channel::<std::result::Result<Arc<Mutex<Option<c_abi::CancelHandle>>>, String>>();
         let (job_tx, job_rx) = mpsc::channel::<WorkerCommand>();
         let queued = Arc::new(AtomicUsize::new(0));
-        let queued_worker = Arc::clone(&queued);
         let models_loaded = Arc::new(AtomicBool::new(false));
         let loaded_worker = Arc::clone(&models_loaded);
 
@@ -201,7 +282,11 @@ impl QwenEngine {
 
                 let mut backend = match backend_res {
                     Ok(b) => {
-                        let _ = init_tx.send(Ok(()));
+                        let slot = match &b {
+                            WorkerBackend::CApi(api) => api.cancel_slot(),
+                            WorkerBackend::Cli(_) => Arc::new(Mutex::new(None)),
+                        };
+                        let _ = init_tx.send(Ok(slot));
                         b
                     }
                     Err(e) => {
@@ -217,9 +302,11 @@ impl QwenEngine {
                             Err(mpsc::RecvTimeoutError::Timeout) => {
                                 if let WorkerBackend::CApi(api) = &mut backend {
                                     if api.is_loaded() {
-                                        eprintln!(
-                                            "[qwenimage-worker] idle for {}s, unloading VRAM models",
-                                            idle_unload_sec
+                                        emit_native_log(
+                                            1,
+                                            "rust",
+                                            "worker",
+                                            &format!("idle for {}s, unloading VRAM models", idle_unload_sec),
                                         );
                                         api.unload();
                                     }
@@ -247,7 +334,6 @@ impl QwenEngine {
                                     r
                                 }
                             };
-                            queued_worker.fetch_sub(1, Ordering::SeqCst);
                             let _ = job.reply.send(result);
                         }
                         WorkerCommand::Unload(done_tx) => {
@@ -263,16 +349,26 @@ impl QwenEngine {
             .map_err(|e| Error::from_reason(format!("failed to spawn GPU worker thread: {e}")))?;
 
         match init_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(cancel_slot)) => Ok(Self {
                 backend_name,
                 model_dir,
                 tx: job_tx,
                 queued,
                 models_loaded,
                 idle_unload_sec,
+                cancel_slot,
             }),
             Ok(Err(e)) => Err(Error::from_reason(e)),
             Err(e) => Err(Error::from_reason(format!("worker init channel closed: {e}"))),
+        }
+    }
+
+    #[napi]
+    pub fn cancel_current(&self) {
+        if let Ok(guard) = self.cancel_slot.lock() {
+            if let Some(handle) = guard.as_ref() {
+                handle.cancel();
+            }
         }
     }
 
@@ -325,9 +421,10 @@ impl QwenEngine {
         };
 
         self.queued.fetch_add(1, Ordering::SeqCst);
+        let guard = QueueGuard(Arc::clone(&self.queued));
         AsyncTask::new(GenerateTask {
             tx: self.tx.clone(),
-            queued: Arc::clone(&self.queued),
+            guard: Some(guard),
             backend_name: self.backend_name.clone(),
             req: Some(internal_req),
         })
@@ -336,7 +433,7 @@ impl QwenEngine {
 
 pub struct GenerateTask {
     tx: mpsc::Sender<WorkerCommand>,
-    queued: Arc<AtomicUsize>,
+    guard: Option<QueueGuard>,
     backend_name: String,
     req: Option<InternalRequest>,
 }
@@ -351,12 +448,16 @@ impl Task for GenerateTask {
             .req
             .take()
             .ok_or_else(|| Error::from_reason("internal request already consumed"))?;
+        let guard = self
+            .guard
+            .take()
+            .ok_or_else(|| Error::from_reason("queue guard already consumed"))?;
         let (reply_tx, reply_rx) = mpsc::channel();
         if let Err(e) = self.tx.send(WorkerCommand::Generate(Box::new(WorkerJob {
             req,
             reply: reply_tx,
+            _guard: guard,
         }))) {
-            self.queued.fetch_sub(1, Ordering::SeqCst);
             return Err(Error::from_reason(format!("GPU worker unavailable: {e}")));
         }
 

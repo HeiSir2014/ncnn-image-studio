@@ -1,182 +1,498 @@
 import path from "node:path";
+import { AuthManager } from "./auth";
+import { WorkerAgent } from "./cluster/worker_agent";
+import { WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
 import { loadConfig } from "./config";
-import { createQwenDriverFactory } from "./engines/qwen_driver";
+import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { EngineRegistry } from "./engines/registry";
 import { HistoryStore } from "./history";
+import { RotatingLogger, type LogLevel } from "./logger";
+import { buildOpenApiSpec } from "./openapi";
 import { loadDeepSeekSettings, optimizePromptWithDeepSeek } from "./optimizer";
-import { handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
-import { errorResponse, jsonResponse } from "./utils";
+import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
+import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
 const cfg = loadConfig();
-const dbPath = path.resolve(cfg.staticDir, "..", "studio_history.sqlite");
-const history = new HistoryStore(dbPath, cfg.staticDir);
-const uiIndexPath = path.resolve(import.meta.dir, "..", "ui", "index.html");
+setDefaultCorsOrigin(cfg.corsOrigin);
 
-const registry = new EngineRegistry(cfg.presets, {
-  "qwen-image-2.1": createQwenDriverFactory({
-    backend: cfg.backend,
-    binPath: cfg.binPath,
-    dllPath: cfg.dllPath,
-    gpuId: cfg.gpuId,
-    keepResident: true,
-    idleUnloadSec: cfg.idleUnloadSec,
-  }),
-  // Future pluggable drivers (e.g. h3image-ncnn-vulkan, zimage-ncnn-vulkan):
-  // "h3image": createH3ImageDriverFactory(...),
-  // "zimage": createZImageDriverFactory(...),
+const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/i;
+const logDir = process.env.QI_LOG_DIR ?? path.resolve(cfg.staticDir, "..", "logs");
+const logPrefix = cfg.role === "worker" ? "worker" : cfg.role === "gateway" ? "gateway" : "studio";
+const logger = new RotatingLogger({
+  dir: logDir,
+  prefix: logPrefix,
+  minLevel: (process.env.QI_LOG_LEVEL as LogLevel) ?? "info",
+  maxSizeBytes: Math.max(1, Number(process.env.QI_LOG_MAX_SIZE_MB ?? 20)) * 1024 * 1024,
+  maxDays: Math.max(1, Number(process.env.QI_LOG_MAX_DAYS ?? 14)),
+  maxFiles: Math.max(2, Number(process.env.QI_LOG_MAX_FILES ?? 50)),
 });
 
-const server = Bun.serve({
-  hostname: cfg.host,
-  port: cfg.port,
-  idleTimeout: 255,
-  async fetch(req) {
-    const url = new URL(req.url);
+const dbPath =
+  process.env.QI_DB_PATH ?? path.resolve(cfg.staticDir, "..", "studio_history.sqlite");
+const history = new HistoryStore(dbPath, cfg.staticDir);
 
-    if (req.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        },
-      });
+async function createLocalRegistry(): Promise<EngineRegistry> {
+  // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
+  const [{ setNativeLogHandler }, { createQwenDriverFactory }] = await Promise.all([
+    import("./native"),
+    import("./engines/qwen_driver"),
+  ]);
+  setNativeLogHandler((entry) => logger.ingestNative(entry));
+
+  return new EngineRegistry(cfg.presets, {
+    "qwen-image-2.1": createQwenDriverFactory({
+      backend: cfg.backend,
+      binPath: cfg.binPath,
+      dllPath: cfg.dllPath,
+      gpuId: cfg.gpuId,
+      keepResident: true,
+      idleUnloadSec: cfg.idleUnloadSec,
+    }),
+  });
+}
+
+if (cfg.role === "worker") {
+  const registry = await createLocalRegistry();
+  const agent = new WorkerAgent({ cfg, registry, history, logger });
+  agent.start();
+
+  const shutdown = () => {
+    logger.info("worker", "shutting down worker agent");
+    agent.stop();
+    registry.unloadActive();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  logger.info("worker", "Qwen-Image GPU Worker started", {
+    workerId: cfg.workerId,
+    gatewayUrl: cfg.gatewayUrl,
+    presets: registry.listPresets().map((p) => p.id),
+    dbPath,
+    staticDir: cfg.staticDir,
+    logDir,
+  });
+} else {
+  const auth = new AuthManager(cfg);
+  const uiIndexPath = path.resolve(import.meta.dir, "..", "ui", "index.html");
+
+  const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
+  const hub =
+    cfg.role === "gateway"
+      ? new WorkerHub({ logger, graceMs: cfg.workerResumeGraceMs })
+      : null;
+
+  const listPresets = (): EngineDescriptor[] =>
+    hub ? hub.listPresets(cfg.presets) : localRegistry!.listPresets();
+
+  const getActivePreset = (): EngineDescriptor => {
+    const presets = listPresets();
+    return localRegistry ? localRegistry.getActiveDescriptor() : presets[0];
+  };
+
+  const acquireEngine = (preset: EngineDescriptor): EngineDriver => {
+    if (hub) {
+      return hub.createRemoteDriver(preset);
     }
+    return localRegistry!.acquire(preset);
+  };
 
-    try {
-      // Studio WebUI Dashboard
-      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/studio")) {
-        const htmlFile = Bun.file(uiIndexPath);
-        if (await htmlFile.exists()) {
-          return new Response(htmlFile, {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
+  const server = Bun.serve<WorkerSocketData>({
+    hostname: cfg.host,
+    port: cfg.port,
+    idleTimeout: 255,
+    websocket: {
+      maxPayloadLength: 32 * 1024 * 1024,
+      idleTimeout: 120,
+      open(ws) {
+        hub?.handleOpen(ws);
+      },
+      message(ws, message) {
+        hub?.handleMessage(ws, message);
+      },
+      close(ws, code, reason) {
+        hub?.handleClose(ws, code, reason);
+      },
+    },
+    async fetch(req, srv) {
+      const url = new URL(req.url);
+
+      if (req.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": cfg.corsOrigin,
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, X-API-Key, X-Client-Source",
+            "Access-Control-Allow-Credentials": "true",
+          },
+        });
+      }
+
+      try {
+        // Reverse WebSocket endpoint for GPU Workers (Gateway role)
+        if (url.pathname === "/ws/worker") {
+          if (!hub) {
+            return errorResponse("WebSocket worker endpoint is only enabled in gateway mode", 404);
+          }
+          const authHeader = req.headers.get("authorization");
+          const bearer = authHeader?.toLowerCase().startsWith("bearer ")
+            ? authHeader.slice(7).trim()
+            : "";
+          const queryToken = url.searchParams.get("token")?.trim() ?? "";
+          const token = bearer || queryToken;
+          if (!auth.verifyWorkerToken(token)) {
+            logger.warn("cluster", "rejected unauthorized worker ws upgrade", {
+              workerId: url.searchParams.get("workerId") ?? "unknown",
+            });
+            return errorResponse("Invalid worker token", 401, "authentication_error");
+          }
+          const upgraded = srv.upgrade(req, {
+            data: { authenticated: true },
+          });
+          if (upgraded) return undefined as unknown as Response;
+          return errorResponse("WebSocket upgrade failed", 400);
+        }
+
+        // Public brand assets (logo & favicon accessible on login gate)
+        if (
+          req.method === "GET" &&
+          (url.pathname === "/assets/logo.png" ||
+            url.pathname === "/assets/favicon.png" ||
+            url.pathname === "/favicon.ico")
+        ) {
+          const assetName = url.pathname === "/assets/logo.png" ? "logo.png" : "favicon.png";
+          const assetFile = Bun.file(path.resolve(import.meta.dir, "..", "ui", assetName));
+          if (await assetFile.exists()) {
+            return new Response(assetFile, {
+              headers: {
+                "Content-Type": "image/png",
+                "Cache-Control": "public, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+              },
+            });
+          }
+        }
+
+        // Public Studio HTML shell (contains no user data; immediately checks /api/auth/me)
+        if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/studio")) {
+          const htmlFile = Bun.file(uiIndexPath);
+          if (await htmlFile.exists()) {
+            return new Response(htmlFile, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            });
+          }
+        }
+
+        // Auth endpoints (always reachable before login)
+        if (req.method === "POST" && url.pathname === "/api/auth/login") {
+          return await auth.handleLogin(req);
+        }
+        if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+          return auth.handleLogout(req);
+        }
+        if (req.method === "GET" && url.pathname === "/api/auth/me") {
+          return auth.handleMe(req);
+        }
+
+        // Enforce API Key / Session Cookie auth for all data, files, and inference endpoints
+        const authCtx = auth.authenticateRequest(req);
+        if (!authCtx.authenticated) {
+          return errorResponse("Unauthorized: valid API key or session required", 401, "authentication_error");
+        }
+
+        // Optional debug endpoint for loopback physical-drop resume testing
+        if (
+          process.env.QI_ALLOW_DEBUG_DROP === "1" &&
+          req.method === "POST" &&
+          url.pathname === "/api/debug/drop-workers" &&
+          hub
+        ) {
+          const dropped = hub.forceDropAllPhysicalSockets();
+          return jsonResponse({ ok: true, dropped });
+        }
+
+        if (req.method === "GET" && url.pathname === "/health") {
+          const presets = listPresets();
+          const activePreset = getActivePreset();
+          const activeDriver = acquireEngine(activePreset);
+          const clusterStatus = hub ? hub.getClusterStatus() : undefined;
+          return jsonResponse({
+            ok: true,
+            role: cfg.role,
+            authRequired: auth.enabled,
+            engine: activeDriver.status(),
+            capabilities: activeDriver.capabilities,
+            cluster: clusterStatus,
+            controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
+            availableLoras: clusterStatus ? clusterStatus.availableLoras : undefined,
+            modelName: activePreset.id,
+            isTurboModel: activePreset.isTurboModel,
+            deepseekConfigured: Boolean(loadDeepSeekSettings()),
+            activePreset: {
+              id: activePreset.id,
+              label: activePreset.label,
+              family: activePreset.family,
+              defaultSteps: activePreset.defaultSteps,
+            },
+            presets: presets.map((p) => ({
+              id: p.id,
+              label: p.label,
+              family: p.family,
+              defaultSteps: p.defaultSteps,
+            })),
           });
         }
-      }
 
-      if (req.method === "GET" && url.pathname === "/health") {
-        const activePreset = registry.getActiveDescriptor();
-        const activeDriver = registry.getActiveDriver();
-        return jsonResponse({
-          ok: true,
-          engine: activeDriver.status(),
-          capabilities: activeDriver.capabilities,
-          modelName: activePreset.id,
-          isTurboModel: activePreset.isTurboModel,
-          deepseekConfigured: Boolean(loadDeepSeekSettings()),
-          activePreset: {
-            id: activePreset.id,
-            label: activePreset.label,
-            family: activePreset.family,
-            defaultSteps: activePreset.defaultSteps,
-          },
-          presets: registry.listPresets().map((p) => ({
-            id: p.id,
-            label: p.label,
-            family: p.family,
-            defaultSteps: p.defaultSteps,
-          })),
-        });
-      }
-
-      if (req.method === "GET" && url.pathname === "/v1/models") {
-        return jsonResponse({
-          object: "list",
-          data: registry.listPresets().map((p) => ({
-            id: p.id,
-            object: "model",
-            owned_by: `local-${p.family}`,
-            label: p.label,
-            family: p.family,
-            default_steps: p.defaultSteps,
-          })),
-        });
-      }
-
-      // Studio History & Gallery API
-      if (req.method === "GET" && url.pathname === "/api/history") {
-        const limit = Number(url.searchParams.get("limit") ?? 100);
-        const offset = Number(url.searchParams.get("offset") ?? 0);
-        const q = url.searchParams.get("q") ?? undefined;
-        return jsonResponse({ items: history.list(limit, offset, q) });
-      }
-
-      if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {
-        const id = url.pathname.slice("/api/history/".length, -"/favorite".length);
-        const fav = history.toggleFavorite(id);
-        return fav !== null
-          ? jsonResponse({ ok: true, id, favorite: fav })
-          : errorResponse("History record not found", 404, "not_found_error");
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/optimize-prompt") {
-        const body = (await req.json()) as {
-          prompt?: string;
-          negative_prompt?: string;
-          aspect?: string;
-          model?: string;
-          images?: string[];
-        };
-        const result = await optimizePromptWithDeepSeek({
-          prompt: String(body.prompt ?? ""),
-          negativePrompt: body.negative_prompt,
-          aspect: body.aspect,
-          modelLabel: body.model ?? registry.getActiveDescriptor().label,
-          refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
-        });
-        return jsonResponse(result);
-      }
-
-      if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {
-        const id = url.pathname.slice("/api/history/".length);
-        const deleted = history.delete(id);
-        return deleted
-          ? jsonResponse({ ok: true, id })
-          : errorResponse("History record not found", 404, "not_found_error");
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/unload") {
-        registry.unloadActive();
-        return jsonResponse({ ok: true, engine: registry.getActiveDriver().status() });
-      }
-
-      if (req.method === "GET" && url.pathname.startsWith("/files/refs/")) {
-        const filename = path.basename(url.pathname.slice("/files/refs/".length));
-        const file = Bun.file(path.join(cfg.staticDir, "refs", filename));
-        if (!(await file.exists())) {
-          return errorResponse("Reference file not found", 404, "not_found_error");
+        if (req.method === "GET" && url.pathname === "/api/cluster/workers") {
+          const wsProto = cfg.publicBaseUrl.startsWith("https://") ? "wss://" : "ws://";
+          const wsHost = cfg.publicBaseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+          const gatewayWsUrl = `${wsProto}${wsHost}/ws/worker`;
+          const baseCluster = hub
+            ? hub.getClusterStatus()
+            : {
+                onlineWorkers: 1,
+                activeSchedulableWorkers: 1,
+                reconnectingWorkers: 0,
+                queuedJobs: localRegistry!.getActiveDriver().status().queuedJobs,
+                totalCompletedJobs: 0,
+                totalImages: 0,
+                avgRttMs: 0,
+                graceMs: 0,
+                workers: [
+                  {
+                    workerId: "local-standalone",
+                    sessionId: "local",
+                    state: "online",
+                    draining: false,
+                    gpuName: "Local Vulkan GPU",
+                    vramTotalMb: null,
+                    vramUsedMb: null,
+                    platform: process.platform,
+                    arch: process.arch,
+                    modelsLoaded: localRegistry!.getActiveDriver().status().modelsLoaded,
+                    activeModelId: localRegistry!.getActiveDescriptor().id,
+                    activeJobId: null,
+                    queuedJobs: localRegistry!.getActiveDriver().status().queuedJobs,
+                    pendingJobs: 0,
+                    rttMs: 0,
+                    connectedAt: Date.now(),
+                    uptimeSec: Math.floor(process.uptime()),
+                    lastSeenAgoMs: 0,
+                    completedJobs: 0,
+                    failedJobs: 0,
+                    totalImages: 0,
+                    avgJobMs: null,
+                    resumeCount: 0,
+                    outboxSize: 0,
+                    presets: localRegistry!.listPresets().map((p) => p.id),
+                  },
+                ],
+              };
+          const persisted = history.getClusterStats();
+          const mergedWorkers = baseCluster.workers.map((w) => {
+            const p = persisted.perWorker[w.workerId];
+            if (!p) return w;
+            return {
+              ...w,
+              completedJobs: Math.max(w.completedJobs, p.completedJobs),
+              failedJobs: Math.max(w.failedJobs, p.failedJobs),
+              totalImages: Math.max(w.totalImages, p.totalImages),
+              avgJobMs: w.avgJobMs ?? p.avgJobMs,
+            };
+          });
+          return jsonResponse({
+            role: cfg.role,
+            gatewayWsUrl,
+            maxStorageMb: cfg.maxStorageMb,
+            ...baseCluster,
+            totalCompletedJobs: Math.max(baseCluster.totalCompletedJobs, persisted.totalCompletedJobs),
+            totalImages: Math.max(baseCluster.totalImages, persisted.totalImages),
+            workers: mergedWorkers,
+          });
         }
-        return new Response(file);
-      }
 
-      if (req.method === "GET" && url.pathname.startsWith("/files/")) {
-        const filename = path.basename(url.pathname.slice("/files/".length));
-        const file = Bun.file(path.join(cfg.staticDir, filename));
-        if (!(await file.exists())) {
-          return errorResponse("File not found", 404, "not_found_error");
+        if (req.method === "POST" && url.pathname.startsWith("/api/cluster/workers/")) {
+          if (!hub) {
+            return errorResponse("Per-node actions require gateway mode", 400);
+          }
+          const rest = url.pathname.slice("/api/cluster/workers/".length);
+          const slashIdx = rest.lastIndexOf("/");
+          if (slashIdx <= 0) return errorResponse("Invalid worker action path", 400);
+          const workerId = decodeURIComponent(rest.slice(0, slashIdx));
+          const action = rest.slice(slashIdx + 1);
+
+          if (action === "unload") {
+            const ok = hub.unloadWorker(workerId);
+            return ok
+              ? jsonResponse({ ok: true, workerId, cluster: hub.getClusterStatus() })
+              : errorResponse(`Worker '${workerId}' not found`, 404, "not_found_error");
+          }
+          if (action === "drain") {
+            const body = (await req.json().catch(() => ({}))) as { draining?: boolean };
+            const ok = hub.setWorkerDraining(workerId, Boolean(body.draining));
+            return ok
+              ? jsonResponse({ ok: true, workerId, draining: Boolean(body.draining), cluster: hub.getClusterStatus() })
+              : errorResponse(`Worker '${workerId}' not found`, 404, "not_found_error");
+          }
+          if (action === "reconnect") {
+            const ok = hub.dropWorkerConnection(workerId);
+            return ok
+              ? jsonResponse({ ok: true, workerId, message: "Physical socket dropped; logical session awaiting resume" })
+              : errorResponse(`Worker '${workerId}' not online`, 404, "not_found_error");
+          }
+          return errorResponse(`Unknown worker action: ${action}`, 400);
         }
-        return new Response(file);
-      }
 
-      if (req.method === "POST" && url.pathname === "/v1/images/generations") {
-        return await handleOpenAIGenerations(req, (p) => registry.acquire(p), cfg, history);
-      }
+        if (req.method === "GET" && url.pathname === "/openapi.json") {
+          return jsonResponse(buildOpenApiSpec(cfg.publicBaseUrl, listPresets()));
+        }
 
-      if (req.method === "POST" && url.pathname === "/v1/images/edits") {
-        return await handleOpenAIEdits(req, (p) => registry.acquire(p), cfg, history);
-      }
+        if (req.method === "GET" && url.pathname === "/v1/models") {
+          return jsonResponse({
+            object: "list",
+            data: listPresets().map((p) => ({
+              id: p.id,
+              object: "model",
+              owned_by: hub ? `cluster-${p.family}` : `local-${p.family}`,
+              label: p.label,
+              family: p.family,
+              default_steps: p.defaultSteps,
+            })),
+          });
+        }
 
-      return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[error] ${req.method} ${url.pathname}:`, message);
-      return errorResponse(message, 500, "internal_error");
+        // Studio History & Gallery API
+        if (req.method === "GET" && url.pathname === "/api/history") {
+          const limit = Number(url.searchParams.get("limit") ?? 100);
+          const offset = Number(url.searchParams.get("offset") ?? 0);
+          const q = url.searchParams.get("q") ?? undefined;
+          return jsonResponse({ items: history.list(limit, offset, q) });
+        }
+
+        if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {
+          const id = url.pathname.slice("/api/history/".length, -"/favorite".length);
+          const fav = history.toggleFavorite(id);
+          return fav !== null
+            ? jsonResponse({ ok: true, id, favorite: fav })
+            : errorResponse("History record not found", 404, "not_found_error");
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/optimize-prompt") {
+          const body = (await req.json()) as {
+            prompt?: string;
+            negative_prompt?: string;
+            aspect?: string;
+            model?: string;
+            language?: "zh" | "en";
+            images?: string[];
+          };
+          const result = await optimizePromptWithDeepSeek({
+            prompt: String(body.prompt ?? ""),
+            negativePrompt: body.negative_prompt,
+            aspect: body.aspect,
+            modelLabel: body.model ?? getActivePreset().label,
+            language: body.language === "en" ? "en" : "zh",
+            refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
+          });
+          return jsonResponse(result);
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {
+          const id = url.pathname.slice("/api/history/".length);
+          const deleted = history.delete(id);
+          return deleted
+            ? jsonResponse({ ok: true, id })
+            : errorResponse("History record not found", 404, "not_found_error");
+        }
+
+        if (req.method === "POST" && url.pathname.startsWith("/api/jobs/") && url.pathname.endsWith("/cancel")) {
+          const jobId = decodeURIComponent(url.pathname.slice("/api/jobs/".length, -"/cancel".length));
+          const cancelled = cancelActiveJob(jobId);
+          return jsonResponse({ ok: true, jobId, cancelled });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/unload") {
+          if (hub) {
+            hub.unloadAll();
+            return jsonResponse({ ok: true, cluster: hub.getClusterStatus() });
+          }
+          localRegistry!.unloadActive();
+          return jsonResponse({ ok: true, engine: localRegistry!.getActiveDriver().status() });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/files/refs/")) {
+          const filename = path.basename(url.pathname.slice("/files/refs/".length));
+          if (!SAFE_STATIC_FILE_RE.test(filename)) {
+            return errorResponse("Invalid reference filename", 400, "invalid_request_error");
+          }
+          const file = Bun.file(path.join(cfg.staticDir, "refs", filename));
+          if (!(await file.exists())) {
+            return errorResponse("Reference file not found", 404, "not_found_error");
+          }
+          return new Response(file, {
+            headers: {
+              "Cache-Control": "private, max-age=604800, immutable",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/files/")) {
+          const filename = path.basename(url.pathname.slice("/files/".length));
+          if (!SAFE_STATIC_FILE_RE.test(filename)) {
+            return errorResponse("Invalid filename", 400, "invalid_request_error");
+          }
+          const file = Bun.file(path.join(cfg.staticDir, filename));
+          if (!(await file.exists())) {
+            return errorResponse("File not found", 404, "not_found_error");
+          }
+          return new Response(file, {
+            headers: {
+              "Cache-Control": "private, max-age=604800, immutable",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/logs/recent") {
+          const limit = Number(url.searchParams.get("limit") ?? 200);
+          const level = (url.searchParams.get("level") ?? undefined) as LogLevel | undefined;
+          return jsonResponse(logger.readRecent(limit, level));
+        }
+
+        // Refresh cfg.presets dynamically in gateway mode so resolveModelPreset matches connected workers
+        const effectiveCfg = hub ? { ...cfg, presets: listPresets() } : cfg;
+
+        if (req.method === "POST" && url.pathname === "/v1/images/generations") {
+          return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/images/edits") {
+          return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger);
+        }
+
+        return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error("http", `${req.method} ${url.pathname} failed`, { error: message });
+        return errorResponse(message, 500, "internal_error");
+      }
+    },
+  });
+
+  const initial = getActivePreset();
+  logger.info(
+    "server",
+    `${cfg.role.toUpperCase()} listening on http://${server.hostname}:${server.port}`,
+    {
+      role: cfg.role,
+      authRequired: auth.enabled,
+      maxStorageMb: cfg.maxStorageMb,
+      defaultModel: initial.id,
+      presets: listPresets().map((p) => p.id),
+      logDir,
     }
-  },
-});
-
-const initial = registry.getActiveDescriptor();
-console.log(
-  `[ncnn-image-studio] WebUI & OpenAI API listening on http://${server.hostname}:${server.port} (backend=${cfg.backend}, default=${initial.id} [${initial.family}, ${initial.defaultSteps} steps], presets=${registry.listPresets().map((p) => p.id).join(",")})`
-);
+  );
+}

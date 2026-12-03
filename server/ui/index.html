@@ -2,8 +2,9 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Qwen-Image Studio · Local Vulkan</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Yt.AGI Studio</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <style>
     :root {
       --bg: #0b0d12;
@@ -52,6 +53,9 @@
       font-size: 14px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      touch-action: manipulation;
+      overscroll-behavior: none;
+      -webkit-text-size-adjust: 100%;
     }
 
     /* Thin modern scrollbars */
@@ -63,9 +67,70 @@
     .shell {
       display: flex;
       height: 100vh;
+      height: 100dvh;
       width: 100vw;
       overflow: hidden;
     }
+
+    /* Mobile Topbar (hidden on desktop/tablet, shown on <= 768px) */
+    .mobile-topbar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+      background: var(--surface-1);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .mobile-topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .mobile-topbar-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .mobile-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-2);
+      max-width: 135px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mobile-topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .mobile-icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .mobile-icon-btn:active { transform: scale(0.94); }
 
     /* Sidebar */
     .sidebar {
@@ -88,6 +153,15 @@
       font-size: 15px;
       font-weight: 700;
       letter-spacing: -0.02em;
+    }
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: block;
+      object-fit: contain;
+      flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(29, 99, 237, 0.35);
     }
     .brand-mark {
       width: 24px;
@@ -116,6 +190,16 @@
       cursor: pointer;
       transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
     }
+    .nav-btn-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .nav-ic { font-size: 15px; line-height: 1; }
+    .nav-lb { line-height: 1.2; }
+    .mobile-adv-toggle { display: none; }
+    .mobile-only { display: none; }
     .nav-btn:hover { background: var(--surface-3); color: var(--text); }
     .nav-btn.active {
       background: var(--accent-soft);
@@ -472,7 +556,7 @@
       padding: 0;
       z-index: 2;
     }
-    .ref-thumb .ref-remove-btn:hover { background: var(--danger); }
+    .ref-thumb .ref-remove-btn:hover { background: var(--err); }
     .ref-tag-badge {
       position: absolute;
       left: 3px;
@@ -775,6 +859,25 @@
       min-width: 0;
       min-height: 0;
       user-select: none;
+      touch-action: none;
+      -webkit-user-select: none;
+    }
+    .stage-close-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 8;
+      width: 36px;
+      height: 36px;
+      border-radius: 99px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(11, 13, 18, 0.78);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+      display: none;
+      place-items: center;
+      backdrop-filter: blur(8px);
     }
     .modal-stage img {
       max-width: 100%;
@@ -920,11 +1023,316 @@
       border-radius: var(--radius-md);
     }
 
-    @media (max-width: 900px) {
-      .sidebar { width: 180px; padding: 14px 10px; }
-      .main { padding: 18px 16px; }
-      .modal { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; height: 92vh; }
-      .modal-side { border-left: none; border-top: 1px solid var(--border); }
+    /* iPad & Tablet Responsive (769px - 1080px) */
+    @media (max-width: 1080px) and (min-width: 769px) {
+      .sidebar { width: 196px; padding: 16px 10px; }
+      .view-scroll { padding: 20px 20px 36px; }
+      .create-left { padding: 16px 18px; }
+      .composer { padding: 18px 18px; }
+      .gallery { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
+    }
+    @media (max-width: 960px) {
+      .modal {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(0, 58dvh) minmax(0, 1fr);
+        height: 92dvh;
+      }
+      .modal-side { border-left: none; border-top: 1px solid var(--border); padding: 14px 16px; gap: 10px; }
+      .stage-close-btn { display: grid; }
+      .compare-wrap img { max-height: 56dvh; }
+    }
+
+    /* Mobile Responsive (<= 768px) — Spacious Touch-First Layout */
+    @media (max-width: 768px) {
+      .desktop-only { display: none !important; }
+      .mobile-only { display: inline-flex; }
+      .shell {
+        flex-direction: column;
+        width: 100%;
+        max-width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+      }
+      .mobile-topbar {
+        display: flex;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      }
+      .mobile-topbar-title { font-size: 15.5px; }
+      .mobile-status-pill { font-size: 11.5px; padding: 3px 9px; max-width: 140px; }
+      .mobile-icon-btn { width: 36px; height: 36px; font-size: 16px; border-radius: 10px; }
+
+      .sidebar {
+        order: 2;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        height: calc(64px + env(safe-area-inset-bottom));
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-around;
+        gap: 2px;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        background: var(--surface-1);
+        z-index: 30;
+      }
+      .sidebar .brand,
+      .sidebar .sidebar-footer { display: none; }
+      .sidebar .nav-btn {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        height: 50px;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 3px;
+        padding: 4px 2px;
+        border-radius: 12px;
+        white-space: nowrap;
+      }
+      .sidebar .nav-btn-main {
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+      }
+      .sidebar .nav-ic { font-size: 19px; }
+      .sidebar .nav-lb { font-size: 11px; font-weight: 600; }
+      .sidebar .nav-btn .badge {
+        position: absolute;
+        top: 2px;
+        right: 6px;
+        padding: 0 5px;
+        font-size: 9.5px;
+        line-height: 1.45;
+      }
+      .main { order: 1; flex: 1; min-height: 0; }
+      .view-scroll { padding: 16px 14px 28px; -webkit-overflow-scrolling: touch; }
+      .container { gap: 18px; }
+      .page-head { gap: 10px; }
+      .page-head h1 { font-size: 19px; }
+      #search-input { width: 100% !important; order: 10; min-height: 44px; }
+
+      /* Prevent iOS Safari auto-zoom on input focus & ensure comfortable touch sizing */
+      .input, textarea, select, .auth-input { font-size: 16px; }
+
+      /* Create view: breathable, open mobile layout (strictly 100% width, zero horizontal overflow) */
+      .main { width: 100%; max-width: 100%; min-width: 0; }
+      .create-split {
+        flex-direction: column;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+      .create-left {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        padding: 12px 12px 16px;
+        overflow: visible;
+        flex: none;
+      }
+      .create-left-inner { width: 100%; max-width: 100%; min-width: 0; }
+      .create-left-inner .prompt-field-grow { min-height: 0; flex: none; }
+      .create-left-inner .prompt-field-grow textarea,
+      #prompt-input {
+        min-height: 116px;
+        height: auto;
+        padding: 12px 14px;
+        font-size: 16px;
+        line-height: 1.55;
+        border-radius: 12px;
+      }
+      #neg-prompt-input { min-height: 72px; padding: 10px 12px; border-radius: 10px; }
+      .composer {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        padding: 14px 12px;
+        gap: 14px;
+        border-radius: 16px;
+      }
+      .composer-title { font-size: 15.5px; }
+      .composer-hint { display: none; }
+      .field-group { gap: 8px; min-width: 0; max-width: 100%; }
+      .field-label { font-size: 13px; flex-wrap: wrap; gap: 6px; }
+      #opt-deepseek-btn, #opt-undo-btn {
+        padding: 6px 11px !important;
+        font-size: 12.5px !important;
+        min-height: 34px;
+        border-radius: 99px;
+      }
+      .ratio-pills, .preset-pills {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 2px 0 4px;
+        gap: 8px;
+        scrollbar-width: none;
+      }
+      .ratio-pills::-webkit-scrollbar,
+      .preset-pills::-webkit-scrollbar { display: none; }
+      .ratio-pill, .preset-pill {
+        flex-shrink: 0;
+        padding: 8px 13px;
+        font-size: 13px;
+        min-height: 36px;
+        border-radius: 99px;
+      }
+
+      /* Reference bar: big touch target + large thumbs */
+      .ref-bar { padding: 12px; gap: 10px; border-radius: 12px; }
+      .ref-bar > label.btn {
+        padding: 10px 16px;
+        font-size: 14px;
+        min-height: 44px;
+        border-radius: 10px;
+      }
+      .ref-thumb { width: 78px; height: 78px; border-radius: 10px; }
+      .ref-thumb .ref-remove-btn { width: 22px; height: 22px; font-size: 14px; }
+      .ref-tag-badge { font-size: 11px; padding: 2px 6px; }
+
+      /* Progressive disclosure on mobile: collapse advanced controls by default */
+      .mobile-adv-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: 11px 14px;
+        min-height: 44px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-2);
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mobile-adv-toggle.has-active {
+        border-color: rgba(99, 102, 241, 0.45);
+        color: var(--text);
+      }
+      .composer:not(.adv-open) .mobile-adv-item { display: none !important; }
+
+      /* Spacious 2-column grid for controls-row */
+      .controls-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        padding-top: 14px;
+      }
+      .controls-row .inline-field {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        font-size: 13px;
+      }
+      .controls-row .inline-field.field-model { grid-column: 1 / -1; }
+      .controls-row #custom-size-wrap { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+      .controls-row .inline-field select,
+      .controls-row .inline-field .input {
+        width: 100% !important;
+        min-width: 0 !important;
+        min-height: 46px;
+        padding: 10px 12px;
+        font-size: 15.5px;
+        border-radius: 10px;
+      }
+      .controls-row .spacer { display: none; }
+      #generate-btn {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-height: 52px;
+        padding: 14px 18px;
+        font-size: 16px;
+        font-weight: 700;
+        border-radius: 12px;
+        box-shadow: 0 6px 20px rgba(99, 102, 241, 0.35);
+      }
+
+      /* Recent feed & Works gallery: spacious 2-column mobile grid */
+      .create-right { width: 100%; border-left: none; border-top: 1px solid var(--border); overflow: visible; flex: none; }
+      .recent-head { padding: 14px 14px 12px; }
+      .recent-head h2 { font-size: 15.5px; }
+      .recent-feed {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        padding: 12px 12px 28px;
+        overflow: visible;
+      }
+      .recent-feed > button { grid-column: 1 / -1; min-height: 44px; font-size: 14px; }
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .card { border-radius: 12px; }
+      .card-body { padding: 10px 11px; gap: 6px; }
+      .card-prompt { font-size: 13px; }
+      .card-meta { font-size: 11px; }
+
+      /* Tasks list */
+      .task-row { padding: 12px 14px; gap: 12px; }
+      .task-thumb { width: 52px; height: 52px; }
+      .task-prompt { font-size: 14px; }
+      .task-sub { gap: 8px; font-size: 11.5px; }
+
+      /* Cluster nodes & Docs */
+      .cluster-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+      .kpi-card { padding: 14px 16px; }
+      .kpi-value { font-size: 22px; }
+      .node-grid { grid-template-columns: 1fr; gap: 14px; }
+      .node-card { padding: 16px; }
+      .doc-section { padding: 16px 14px; }
+      .doc-table { display: block; overflow-x: auto; white-space: nowrap; }
+      .try-head { flex-direction: column; align-items: stretch; }
+      #try-opt-input { width: 100% !important; min-height: 42px; }
+
+      /* Fullscreen Mobile Lightbox */
+      .modal-bg { padding: 0; }
+      .modal {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        max-width: none;
+        border-radius: 0;
+        border: none;
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(0, 60dvh) minmax(0, 1fr);
+      }
+      .stage-nav { width: 38px; height: 38px; font-size: 20px; }
+      .stage-nav.prev { left: 10px; }
+      .stage-nav.next { right: 10px; }
+      .compare-toolbar { top: 10px; padding: 4px 10px; font-size: 11.5px; max-width: calc(100% - 110px); overflow-x: auto; }
+      .compare-btn { padding: 4px 9px; font-size: 11.5px; white-space: nowrap; }
+      .viewer-filmstrip { max-width: calc(100% - 124px); bottom: 10px; padding: 5px 8px; }
+      .filmstrip-thumb { width: 42px; height: 42px; }
+      .viewer-zoom-hud { bottom: 10px; right: 10px; padding: 4px 8px; font-size: 12px; }
+      .modal-side { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
+      .modal-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .modal-actions .btn { min-height: 42px; font-size: 13.5px; }
+
+      /* Canvas Annotator Modal */
+      .canvas-modal { width: 100vw; height: 100dvh; border-radius: 0; border: none; }
+      .canvas-toolbar { padding: 10px 12px; gap: 6px; }
+      .canvas-tool-btn { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
+      .canvas-foot { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+
+      /* Toasts above bottom nav */
+      .toasts {
+        left: 14px;
+        right: 14px;
+        bottom: calc(74px + env(safe-area-inset-bottom));
+      }
+      .toast { font-size: 13.5px; padding: 12px 14px; }
     }
     /* SOTA Studio Additions: Style Presets, DeepSeek Notes, Before/After Split Slider */
     .preset-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -1065,18 +1473,628 @@
       object-fit: contain;
       display: block;
     }
+
+    /* API Key Login Gate */
+    .auth-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 30% 20%, rgba(99, 102, 241, 0.18), transparent 55%), var(--bg);
+      padding: 20px;
+    }
+    .auth-gate.hidden { display: none; }
+    .auth-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 28px 26px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .auth-card h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .auth-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .auth-input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    .auth-input:focus { border-color: var(--accent); }
+    .auth-err {
+      font-size: 12.5px;
+      color: var(--err);
+      min-height: 18px;
+    }
+
+    /* Cluster Nodes Management Page */
+    .cluster-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    @media (max-width: 1080px) {
+      .cluster-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .kpi-card {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--kpi-accent, var(--accent)), transparent);
+      opacity: 0.85;
+    }
+    .kpi-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      line-height: 1.15;
+    }
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    .node-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 640px) {
+      .node-grid { grid-template-columns: 1fr; }
+    }
+    .node-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+    }
+    .node-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    }
+    .node-card.draining {
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+    .node-card.reconnecting {
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+    .node-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .node-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .node-name {
+      font-size: 15.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+    }
+    .node-gpu-line {
+      font-size: 12.5px;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .node-state-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .node-state-pill.online {
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      border-color: rgba(34, 197, 94, 0.28);
+    }
+    .node-state-pill.busy {
+      background: rgba(99, 102, 241, 0.18);
+      color: #818cf8;
+      border-color: rgba(99, 102, 241, 0.35);
+    }
+    .node-state-pill.draining {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+    .node-state-pill.reconnecting {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.32);
+    }
+    .node-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08);
+    }
+    .vram-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .vram-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
+    }
+    .vram-track {
+      height: 7px;
+      border-radius: 99px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+    .vram-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #6366f1, #06b6d4);
+      transition: width 300ms var(--ease);
+    }
+    .vram-fill.high {
+      background: linear-gradient(90deg, #f59e0b, #ef4444);
+    }
+    .node-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .node-metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .node-metric-k {
+      font-size: 10.5px;
+      color: var(--text-3);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .node-metric-v {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .node-models {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .model-chip {
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .model-chip.hot {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.45);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .node-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .join-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .join-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .join-code-wrap {
+      position: relative;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-2);
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.6;
+    }
+    .nodes-empty {
+      background: var(--surface-1);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 46px 24px;
+      text-align: center;
+      color: var(--text-2);
+      margin-bottom: 22px;
+    }
+
+    /* Wiki-Style API Docs Page */
+    .docs-layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .docs-layout { grid-template-columns: 1fr; }
+      .docs-toc { position: static !important; }
+    }
+    .docs-toc {
+      position: sticky;
+      top: 16px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .docs-toc-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-3);
+      padding: 4px 10px 8px;
+    }
+    .docs-toc-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      text-align: left;
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+    .docs-toc-link:hover, .docs-toc-link.active {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+    .docs-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 12px 16px;
+      margin-bottom: 20px;
+    }
+    .docs-lang-tabs {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 3px;
+    }
+    .docs-lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .docs-lang-btn.active {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.35);
+    }
+    .doc-section {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .doc-sec-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .doc-sec-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .http-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.04em;
+    }
+    .http-badge.get { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+    .http-badge.post { background: rgba(99, 102, 241, 0.18); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.35); }
+    .doc-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+    .doc-desc {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-2);
+      line-height: 1.65;
+    }
+    .doc-callout {
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .doc-table th {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-strong);
+      color: var(--text-3);
+      font-weight: 600;
+      font-size: 11.5px;
+      text-transform: uppercase;
+    }
+    .doc-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-2);
+      vertical-align: top;
+    }
+    .doc-table code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--surface-2);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .req-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.14);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .opt-tag {
+      font-size: 10.5px;
+      color: var(--text-3);
+      background: var(--surface-2);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .doc-code-box {
+      position: relative;
+      background: #0d1017;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+    [data-theme="light"] .doc-code-box {
+      background: #0f172a;
+    }
+    .doc-code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11.5px;
+      color: #94a3b8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .doc-code-pre {
+      margin: 0;
+      padding: 13px 15px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.2px;
+      line-height: 1.6;
+      color: #e2e8f0;
+      white-space: pre;
+    }
+    .doc-copy-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .doc-copy-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .try-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .try-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .try-out {
+      margin: 0;
+      max-height: 240px;
+      overflow: auto;
+      background: #0d1017;
+      color: #cbd5e1;
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.8px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
   </style>
 </head>
 <body>
+  <div id="auth-gate" class="auth-gate hidden">
+    <form class="auth-card" id="auth-form">
+      <h2><img class="brand-logo" src="/assets/logo.png" alt="Yt.AGI" /><span>Yt.AGI Studio 登录</span></h2>
+      <p>请输入 API Key 以访问 Yt.AGI Studio 控制台与 GPU 集群生图能力。</p>
+      <input id="auth-key-input" class="auth-input" type="password" placeholder="sk-..." autocomplete="current-password" required />
+      <div id="auth-err" class="auth-err"></div>
+      <button type="submit" class="btn primary" id="auth-submit-btn" style="width:100%;justify-content:center;">🔐 登录控制台</button>
+    </form>
+  </div>
   <div class="shell">
+    <header class="mobile-topbar">
+      <div class="mobile-topbar-left">
+        <img class="brand-logo" src="/assets/logo.png" alt="Yt.AGI" style="width:24px;height:24px;" />
+        <span class="mobile-topbar-title">Yt.AGI</span>
+        <span class="mobile-status-pill" id="mobile-status-pill">
+          <span class="dot idle" id="mobile-status-dot"></span>
+          <span id="mobile-status-text">连接中...</span>
+        </span>
+      </div>
+      <div class="mobile-topbar-actions">
+        <button type="button" class="mobile-icon-btn" id="mobile-unload-btn" title="释放 VRAM">🧹</button>
+        <button type="button" class="mobile-icon-btn" id="mobile-theme-btn" title="切换主题">🌓</button>
+        <button type="button" class="mobile-icon-btn hidden" id="mobile-logout-btn" title="退出登录">🚪</button>
+      </div>
+    </header>
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark">Q</span>
-        <span>Qwen Studio</span>
+        <img class="brand-logo" src="/assets/logo.png" alt="Yt.AGI" />
+        <span>Yt.AGI Studio</span>
       </div>
-      <button class="nav-btn active" data-view="create"><span>✨ 创作</span></button>
-      <button class="nav-btn" data-view="works"><span>🖼️ 作品库</span><span class="badge" id="works-count">0</span></button>
-      <button class="nav-btn" data-view="tasks"><span>📋 任务日志</span><span class="badge" id="tasks-count">0</span></button>
+      <button class="nav-btn active" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
+      <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
+      <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb">日志</span></span><span class="badge" id="tasks-count">0</span></button>
+      <button class="nav-btn" data-view="nodes"><span class="nav-btn-main"><span class="nav-ic">🖥️</span><span class="nav-lb">节点</span></span><span class="badge" id="nodes-count">0</span></button>
+      <button class="nav-btn" data-view="docs"><span class="nav-btn-main"><span class="nav-ic">📖</span><span class="nav-lb">API</span></span></button>
 
       <div class="sidebar-footer">
         <div class="status-card">
@@ -1089,6 +2107,7 @@
         <div class="sidebar-actions">
           <button class="btn ghost sm" id="unload-btn" title="手动释放 VRAM">🧹 释显存</button>
           <button class="btn ghost sm" id="theme-btn" title="切换深浅主题">🌓 主题</button>
+          <button class="btn ghost sm hidden" id="logout-btn" title="退出登录">🚪 退出</button>
         </div>
       </div>
     </aside>
@@ -1111,7 +2130,7 @@
               <div style="display:flex;align-items:center;gap:6px;">
                 <button type="button" class="btn ghost sm" id="opt-undo-btn" style="display:none;padding:3px 9px;font-size:11.5px;">↩️ 撤销优化</button>
                 <button type="button" class="btn ghost sm" id="opt-deepseek-btn" style="padding:3px 10px;font-size:11.5px;" title="使用 DeepSeek（看图+思考模式）按 Qwen-Image-2.1 最佳实践优化提示词">✨ DeepSeek 优化</button>
-                <span style="font-weight:400;color:var(--text-3);font-size:11.5px;">Ctrl+Enter 生成</span>
+                <span class="desktop-only" style="font-weight:400;color:var(--text-3);font-size:11.5px;">Ctrl+Enter 生成</span>
               </div>
             </div>
             <textarea id="prompt-input" placeholder="输入中文或英文正向描述，例如：深夜便利店暖光下的半身人像，手拿牛奶，电影级自然光摄影..."></textarea>
@@ -1122,12 +2141,12 @@
             <div class="preset-pills" id="style-presets"></div>
           </div>
 
-          <div class="field-group">
+          <div class="field-group mobile-adv-item">
             <div class="field-label">
               <span>负面提示词 Negative Prompt（可选）</span>
               <span id="cfg-warn" class="cfg-warn hidden">
-                当前 CFG=1.0 会忽略负面词
-                <button type="button" id="fix-cfg-btn">一键设为 3.0</button>
+                <span id="cfg-warn-text">⚡ 4-Step/Turbo 蒸馏模型推荐 CFG=1.0（>1.0 会双倍耗时）</span>
+                <button type="button" id="fix-cfg-btn">恢复 1.0</button>
               </span>
             </div>
             <textarea id="neg-prompt-input" placeholder="不想出现的元素，例如：blurry, low quality, deformed hands, watermark..."></textarea>
@@ -1138,7 +2157,33 @@
               + 添加参考图
               <input type="file" id="ref-file-input" accept="image/*" multiple style="display:none;" />
             </label>
-            <span id="ref-hint" style="font-size:12px;color:var(--text-3);">可拖入或粘贴图片进入多图编辑模式</span>
+            <span id="ref-hint" class="desktop-only" style="font-size:12px;color:var(--text-3);">可拖入或粘贴图片进入多图编辑模式</span>
+          </div>
+
+          <div class="ref-bar mobile-adv-item" id="controlnet-bar" style="justify-content:space-between;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label class="btn ghost sm" style="cursor:pointer;" title="上传 3D 白模渲染图(Clay/Grayscale)、深度图(Depth)、线稿(Canny/Lineart)或姿态图(Pose)">
+                🧱 白模 / ControlNet 控图
+                <input type="file" id="control-file-input" accept="image/*" style="display:none;" />
+              </label>
+              <div id="control-thumb-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:6px;">
+                <div class="ref-thumb" style="width:44px;height:44px;margin:0;">
+                  <img id="control-thumb-img" src="" alt="ControlNet" />
+                  <button type="button" class="ref-remove-btn" id="control-remove-btn" title="移除控图">×</button>
+                </div>
+                <span id="control-file-name" style="font-size:11.5px;color:var(--text-2);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+              </div>
+              <span id="control-status-hint" style="font-size:11.5px;color:var(--text-3);">支持白模 / 深度 / 线稿 / 姿态（可与参考图叠加）</span>
+            </div>
+            <div id="control-scale-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);">
+              <span>控图强度</span>
+              <input type="range" id="control-scale-input" min="0" max="1.5" step="0.05" value="0.85" style="width:88px;accent-color:var(--accent);" />
+              <span id="control-scale-val" style="font-variant-numeric:tabular-nums;min-width:30px;font-weight:600;color:var(--text);">0.85</span>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);cursor:pointer;margin-left:auto;" title="输出原生 32-bit RGBA 透明背景 PNG（对应 OpenAI background=transparent）">
+              <input type="checkbox" id="transparent-bg-toggle" style="accent-color:var(--accent);cursor:pointer;" />
+              <span>🏁 透明背景</span>
+            </label>
           </div>
 
           <div class="field-group">
@@ -1162,8 +2207,13 @@
             </div>
           </div>
 
+          <button type="button" class="mobile-adv-toggle" id="mobile-adv-toggle">
+            <span id="mobile-adv-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⚙️ 高级选项（负面词 · 控图 · 透明 · Seed）</span>
+            <span id="mobile-adv-arrow" style="flex-shrink:0;margin-left:8px;">展开 ▾</span>
+          </button>
+
           <div class="controls-row">
-            <label class="inline-field" title="切换 4-Step 极速 / 8-Step 标准模型（切换时自动释放并重载显存）">
+            <label class="inline-field field-model" title="切换 4-Step 极速 / 8-Step 标准模型（切换时自动释放并重载显存）">
               <span>模型</span>
               <select id="model-select" style="min-width:190px;">
                 <option value="qwen-image-2.1-4step">4-Step Base Q4（默认·官方极速）</option>
@@ -1175,16 +2225,16 @@
               <span>× 高</span>
               <input class="input" id="custom-h" type="number" value="1024" min="256" max="2048" step="16" style="width:78px;" />
             </div>
-            <label class="inline-field" title="Turbo 默认 1.0；填入负面提示词时建议设为 2.5~4.0">
+            <label class="inline-field mobile-adv-item" title="4-Step / Turbo 蒸馏模型推荐保持 1.0（>1.0 会触发正负双分支推理，耗时翻倍）">
               <span>CFG</span>
               <input class="input" id="cfg-input" type="number" step="0.5" min="1" max="15" value="1.0" style="width:70px;" />
             </label>
-            <label class="inline-field">
+            <label class="inline-field mobile-adv-item">
               <span>Seed</span>
               <input class="input" id="seed-input" type="number" placeholder="随机" style="width:110px;" />
             </label>
-            <label class="inline-field">
-              <span>张数</span>
+            <label class="inline-field" style="grid-column:1 / -1;">
+              <span>生成张数</span>
               <select id="batch-select">
                 <option value="1" selected>1 张</option>
                 <option value="2">2 张</option>
@@ -1233,6 +2283,282 @@
           <div class="task-list" id="task-list"></div>
         </div>
       </section>
+
+      <!-- CLUSTER NODES VIEW -->
+      <section id="view-nodes" class="view-scroll hidden">
+        <div class="container">
+          <div class="page-head">
+            <h1>GPU 算力节点管理</h1>
+            <span class="sub-count" id="nodes-mode-label">Gateway 反向 WSS 集群</span>
+            <div class="spacer"></div>
+            <button class="btn ghost sm" id="nodes-unload-all-btn" title="释放全部在线节点显存">🧹 全部释显存</button>
+            <button class="btn ghost sm" id="refresh-nodes-btn">🔄 刷新遥测</button>
+          </div>
+
+          <div class="cluster-kpis" id="cluster-kpis">
+            <div class="kpi-card" style="--kpi-accent:#22c55e;">
+              <div class="kpi-label"><span>在线 GPU 节点</span><span>⚡</span></div>
+              <div class="kpi-value" id="kpi-online">0</div>
+              <div class="kpi-sub" id="kpi-online-sub">等待 Worker 接入</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:#6366f1;">
+              <div class="kpi-label"><span>实时队列 / 延迟</span><span>📡</span></div>
+              <div class="kpi-value" id="kpi-queue">0</div>
+              <div class="kpi-sub" id="kpi-rtt-sub">平均 RTT: -</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:#06b6d4;">
+              <div class="kpi-label"><span>集群累计产出</span><span>🖼️</span></div>
+              <div class="kpi-value" id="kpi-images">0</div>
+              <div class="kpi-sub" id="kpi-jobs-sub">完成任务 0 次</div>
+            </div>
+            <div class="kpi-card" style="--kpi-accent:#f59e0b;">
+              <div class="kpi-label"><span>断线 Resume 宽限</span><span>🛡️</span></div>
+              <div class="kpi-value" id="kpi-grace">90s</div>
+              <div class="kpi-sub" id="kpi-storage-sub">云端缓存配额 2048 MB</div>
+            </div>
+          </div>
+
+          <div id="nodes-container"></div>
+
+          <div class="join-card">
+            <div class="join-head">
+              <div>
+                <div style="font-size:14px;font-weight:700;">🚀 接入新的本地 / 异地 GPU 节点</div>
+                <div style="font-size:12px;color:var(--text-2);margin-top:2px;">无需公网 IP 或 frp，新节点通过出站 WSS 反向注册即可自动加入负载均衡与热态 Sticky 调度。</div>
+              </div>
+              <button type="button" class="btn ghost sm" id="copy-join-cmd-btn">📋 复制接入命令</button>
+            </div>
+            <div class="join-code-wrap" id="join-cmd-box">加载中...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- WIKI API DOCS VIEW -->
+      <section id="view-docs" class="view-scroll hidden">
+        <div class="container">
+          <div class="page-head">
+            <h1>API 开发文档 &amp; Wiki 教程</h1>
+            <span class="sub-count">OpenAI Images 兼容 · OpenAPI 3.1</span>
+            <div class="spacer"></div>
+            <a class="btn ghost sm" href="/openapi.json" target="_blank" rel="noopener">📄 导出 OpenAPI JSON</a>
+          </div>
+
+          <div class="docs-toolbar">
+            <span style="font-size:12.5px;color:var(--text-2);font-weight:600;">Base URL:</span>
+            <code class="doc-path" id="docs-base-url">http://127.0.0.1:8787</code>
+            <div class="spacer"></div>
+            <span style="font-size:12px;color:var(--text-3);">代码示例语言：</span>
+            <div class="docs-lang-tabs" id="docs-lang-tabs">
+              <button type="button" class="docs-lang-btn active" data-lang="curl">cURL</button>
+              <button type="button" class="docs-lang-btn" data-lang="python">Python (OpenAI SDK)</button>
+              <button type="button" class="docs-lang-btn" data-lang="ts">TypeScript / Node</button>
+            </div>
+          </div>
+
+          <div class="docs-layout">
+            <nav class="docs-toc">
+              <div class="docs-toc-title">文档目录</div>
+              <button type="button" class="docs-toc-link active" data-target="doc-quickstart">🚀 快速开始与鉴权</button>
+              <button type="button" class="docs-toc-link" data-target="doc-models">📦 查询模型列表</button>
+              <button type="button" class="docs-toc-link" data-target="doc-generations">✨ 文生图 (Generations)</button>
+              <button type="button" class="docs-toc-link" data-target="doc-stream">⚡ SSE 流式与实时取消</button>
+              <button type="button" class="docs-toc-link" data-target="doc-edits">🖼️ 多图编辑 (Edits)</button>
+              <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
+              <button type="button" class="docs-toc-link" data-target="doc-optimize">🧠 DeepSeek 提示词优化</button>
+              <button type="button" class="docs-toc-link" data-target="doc-cluster">🖥️ 集群管控与错误码</button>
+            </nav>
+
+            <div class="docs-content" id="docs-content">
+              <!-- 1. Quickstart & Auth -->
+              <article class="doc-section" id="doc-quickstart">
+                <div class="doc-sec-head">
+                  <h2>🚀 快速开始与鉴权（Authentication）</h2>
+                </div>
+                <p class="doc-desc">
+                  本服务提供与 <strong>OpenAI Images API</strong> 完全兼容的接口。所有 <code>/v1/*</code>、<code>/api/*</code> 及 <code>/files/*</code> 端点均受 API Key 保护，支持以下两种标准鉴权方式（任选其一）：
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>方式</th><th>Header / 示例</th><th>适用场景</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>Bearer Token</code></td><td><code>Authorization: Bearer sk-your-api-key</code></td><td>OpenAI 官方 Python/Node SDK、curl、服务端调用（推荐）</td></tr>
+                    <tr><td><code>X-API-Key</code></td><td><code>X-API-Key: sk-your-api-key</code></td><td>不支持自定义 Bearer 的 Webhook / 低代码平台</td></tr>
+                    <tr><td><code>Session Cookie</code></td><td>登录 WebUI 后自动写入 <code>HttpOnly; Secure</code> Cookie</td><td>Studio 浏览器控制台与本文档在线调试器</td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-callout">
+                  💡 <strong>最佳实践</strong>：当使用 <code>response_format: "url"</code> 时，返回的图片地址（<code>/files/*.png</code>）同样需要携带 API Key 或已登录 Cookie 访问；如需直接拿到图片字节，推荐使用 <code>response_format: "b64_json"</code>。
+                </div>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>SDK 初始化与连通性测试</span><button type="button" class="doc-copy-btn" data-copy-id="code-quickstart">复制</button></div>
+                  <pre class="doc-code-pre" id="code-quickstart"></pre>
+                </div>
+              </article>
+
+              <!-- 2. Models -->
+              <article class="doc-section" id="doc-models">
+                <div class="doc-sec-head">
+                  <span class="http-badge get">GET</span>
+                  <code class="doc-path">/v1/models</code>
+                  <h2>查询在线可用模型列表</h2>
+                </div>
+                <p class="doc-desc">动态聚合当前集群中所有在线 GPU 节点注册的模型预设（如 <code>qwen-image-2.1-4step</code>、<code>qwen-image-2.1-turbo</code>）。</p>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>请求示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-models">复制</button></div>
+                  <pre class="doc-code-pre" id="code-models"></pre>
+                </div>
+                <div class="try-box">
+                  <div class="try-head">
+                    <span>⚡ 在线调试（复用当前登录态）</span>
+                    <button type="button" class="btn sm" id="try-models-btn">▶ 发送 GET /v1/models</button>
+                  </div>
+                  <pre class="try-out hidden" id="try-models-out"></pre>
+                </div>
+              </article>
+
+              <!-- 3. Generations -->
+              <article class="doc-section" id="doc-generations">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/generations</code>
+                  <h2>文生图（Text-to-Image）</h2>
+                </div>
+                <p class="doc-desc">根据中文或英文 Prompt 生成高画质图像，支持多图批量生成（<code>n=1..8</code>）与指定随机种子复现。</p>
+                <table class="doc-table">
+                  <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>默认值</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>prompt</code></td><td>string</td><td><span class="req-tag">必填</span></td><td>-</td><td>正向描述，支持中英文及精准汉字排版</td></tr>
+                    <tr><td><code>model</code></td><td>string</td><td><span class="opt-tag">可选</span></td><td>默认预设</td><td>如 <code>qwen-image-2.1-4step</code>（4步极速）、<code>qwen-image-2.1-turbo</code>（8步）</td></tr>
+                    <tr><td><code>size</code></td><td>string</td><td><span class="opt-tag">可选</span></td><td><code>1024x1024</code></td><td>任意 <code>WxH</code>（自动对齐 16/32 倍数），常用 <code>1280x720</code>、<code>720x1280</code></td></tr>
+                    <tr><td><code>n</code></td><td>integer</td><td><span class="opt-tag">可选</span></td><td><code>1</code></td><td>单次生成张数（<code>1..8</code>），配合 <code>stream: true</code> 可逐张秒出</td></tr>
+                    <tr><td><code>steps</code></td><td>integer</td><td><span class="opt-tag">可选</span></td><td>按模型自动</td><td>采样步数（4-Step 默认 4，Turbo 默认 8）</td></tr>
+                    <tr><td><code>guidance_scale</code></td><td>number</td><td><span class="opt-tag">可选</span></td><td><code>1.0</code></td><td>蒸馏模型（4-Step / Turbo）强烈推荐 <code>1.0</code>，&gt;1.0 会双倍耗时</td></tr>
+                    <tr><td><code>seed</code></td><td>integer</td><td><span class="opt-tag">可选</span></td><td>随机</td><td>固定种子用于复现结果</td></tr>
+                    <tr><td><code>response_format</code></td><td>string</td><td><span class="opt-tag">可选</span></td><td><code>b64_json</code></td><td><code>url</code> 或 <code>b64_json</code></td></tr>
+                    <tr><td><code>output_format</code></td><td>string</td><td><span class="opt-tag">可选</span></td><td><code>png</code></td><td><code>png</code> / <code>jpeg</code> / <code>webp</code></td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>请求示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-gen">复制</button></div>
+                  <pre class="doc-code-pre" id="code-gen"></pre>
+                </div>
+              </article>
+
+              <!-- 4. Streaming SSE & Abort -->
+              <article class="doc-section" id="doc-stream">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/generations (stream: true)</code>
+                  <h2>SSE 流式出图 &amp; 实时 Abort 中断</h2>
+                </div>
+                <p class="doc-desc">
+                  传入 <code>"stream": true</code> 后，服务端以 <code>text/event-stream</code> 实时逐张推送事件（每 15 秒发送 <code>: keepalive</code> 防公网超时）。客户端随时关闭连接或触发 <code>AbortController.abort()</code> 时，Gateway 会立即向 GPU Worker 下发 <code>job.cancel</code>，在底层 C++ 推理引擎的下一个 Step（约 1 秒内）立刻中止并释放算力。
+                </p>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>SSE 事件流格式示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-sse">复制</button></div>
+                  <pre class="doc-code-pre" id="code-sse"></pre>
+                </div>
+              </article>
+
+              <!-- 5. Multi-Ref Edits -->
+              <article class="doc-section" id="doc-edits">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/edits</code>
+                  <h2>多参考图编辑（1~10 张参考图）</h2>
+                </div>
+                <p class="doc-desc">
+                  使用 <code>multipart/form-data</code> 上传 1 至 10 张参考图（重复使用字段名 <code>image</code>），并在 <code>prompt</code> 中使用 <code>&lt;image1&gt;</code>、<code>&lt;image2&gt;</code> 精准指代每张参考图的主体、服装或场景。
+                </p>
+                <div class="doc-callout">
+                  💡 <strong>热态多图加速</strong>：对同一组参考图和 Prompt 连续生成多张（<code>n &gt; 1</code> 或调整 seed 重绘）时，Worker 端会自动命中 <strong>Condition Cache + VRAM 自适应 Prefix KV Cache</strong>，跳过重复视觉编码与 Prefill。
+                </div>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>多图编辑示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-edit">复制</button></div>
+                  <pre class="doc-code-pre" id="code-edit"></pre>
+                </div>
+              </article>
+
+              <!-- 5.5 ControlNet Clay-Render & Transparent RGBA -->
+              <article class="doc-section" id="doc-controlnet">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/edits &amp; /v1/images/generations</code>
+                  <h2>ControlNet 白模控图 &amp; 原生透明背景（RGBA）</h2>
+                </div>
+                <p class="doc-desc">
+                  内置统一 ControlNet（支持 <strong>3D 白模 Grayscale/Clay、Depth 深度、Canny 线稿、Lineart、HED、MLSD、Pose、Scribble</strong>），可在 <code>/v1/images/edits</code>（Multipart）或 <code>/v1/images/generations</code>（JSON Data URL）中传入 <code>control_image</code>，并可与参考图 <code>image</code> 和 4-Step LoRA 叠加使用。同时原生支持 4 通道 RGBA 透明 PNG/WebP 输出（<code>background: "transparent"</code>）。
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>参数</th><th>类型</th><th>默认值</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>control_image</code></td><td>file / data URL</td><td>-</td><td>白模渲染图、深度图、线稿或姿态图；可单独使用，也可与 <code>image</code> 参考图叠加</td></tr>
+                    <tr><td><code>control_scale</code></td><td>number (0~2)</td><td><code>1.0</code></td><td>控制强度；<strong>白模渲染推荐 <code>0.75 ~ 0.95</code></strong>（既锁住空间结构，又允许丰富材质光影）</td></tr>
+                    <tr><td><code>lora_path</code></td><td>string</td><td>按预设自动</td><td>可选 <code>models/loras/</code> 下的 <code>.safetensors</code> 文件名（如 <code>Qwen-Image-2.1-Fun-Acc-4Step.safetensors</code>）</td></tr>
+                    <tr><td><code>background</code></td><td>string</td><td><code>auto</code></td><td>设为 <code>"transparent"</code> 输出原生 32-bit RGBA 透明背景 PNG/WebP（兼容 OpenAI <code>gpt-image-1</code>）</td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>ControlNet 白模控图 &amp; 透明背景调用示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-controlnet">复制</button></div>
+                  <pre class="doc-code-pre" id="code-controlnet"></pre>
+                </div>
+              </article>
+
+              <!-- 6. Optimize Prompt -->
+              <article class="doc-section" id="doc-optimize">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/api/optimize-prompt</code>
+                  <h2>DeepSeek 提示词优化（独立两步式接口）</h2>
+                </div>
+                <p class="doc-desc">
+                  按 Qwen-Image-2.1 最佳实践将简短想法扩写为高质量中文或英文提示词（支持传入参考图 <code>images</code> 数据 URL 辅助空间构图规划）。与生图接口解耦，方便前端预览确认后再调用生图。
+                </p>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>请求示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-opt">复制</button></div>
+                  <pre class="doc-code-pre" id="code-opt"></pre>
+                </div>
+                <div class="try-box">
+                  <div class="try-head">
+                    <span>⚡ 在线调试 DeepSeek 优化</span>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <input class="input" id="try-opt-input" value="一只戴墨镜的柴犬在海边冲浪" style="width:240px;padding:4px 9px;font-size:12px;" />
+                      <button type="button" class="btn sm" id="try-opt-btn">▶ 优化提示词</button>
+                    </div>
+                  </div>
+                  <pre class="try-out hidden" id="try-opt-out"></pre>
+                </div>
+              </article>
+
+              <!-- 7. Cluster & Errors -->
+              <article class="doc-section" id="doc-cluster">
+                <div class="doc-sec-head">
+                  <span class="http-badge get">GET</span>
+                  <code class="doc-path">/api/cluster/workers</code>
+                  <h2>集群节点管控 &amp; 错误码速查</h2>
+                </div>
+                <table class="doc-table">
+                  <thead><tr><th>端点 / 状态码</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>GET /api/cluster/workers</code></td><td>获取在线 GPU 节点列表、实时 VRAM、心跳 RTT 与队列统计</td></tr>
+                    <tr><td><code>POST /api/cluster/workers/:id/drain</code></td><td>Body <code>{"draining": true|false}</code> 切换维护排空模式（停止派发新单）</td></tr>
+                    <tr><td><code>POST /api/cluster/workers/:id/unload</code></td><td>手动释放指定 GPU 节点常驻 VRAM 显存</td></tr>
+                    <tr><td><code>401 Unauthorized</code></td><td>缺少或提供了无效的 API Key / Session Cookie</td></tr>
+                    <tr><td><code>429 Too Many Requests</code></td><td>单 IP 登录失败超过 10 次/分钟触发限流保护</td></tr>
+                    <tr><td><code>500 No online GPU worker</code></td><td>当前集群无可用（非 Drain）在线 GPU 节点</td></tr>
+                  </tbody>
+                </table>
+                <div class="try-box">
+                  <div class="try-head">
+                    <span>⚡ 在线调试集群遥测</span>
+                    <button type="button" class="btn sm" id="try-cluster-btn">▶ 发送 GET /api/cluster/workers</button>
+                  </div>
+                  <pre class="try-out hidden" id="try-cluster-out"></pre>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1240,6 +2566,7 @@
   <div class="modal-bg" id="viewer-modal">
     <div class="modal">
       <div class="modal-stage" id="viewer-stage">
+        <button type="button" class="stage-close-btn" id="viewer-stage-close" title="关闭">✕</button>
         <div class="compare-toolbar hidden" id="compare-toolbar">
           <button type="button" class="compare-btn" id="compare-toggle-btn">⚖️ 编辑前后对比</button>
           <span id="compare-ref-pills" style="display:flex;gap:4px;"></span>
@@ -1352,6 +2679,8 @@
       flatGallery: [],
       viewerIndex: -1,
       refs: [],
+      controlFile: null,
+      controlObjectUrl: null,
       size: "1024x1024",
       view: "create",
       favoritesOnly: false,
@@ -1399,20 +2728,65 @@
     function setView(v) {
       state.view = v;
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-      ["create", "works", "tasks"].forEach((name) => {
+      ["create", "works", "tasks", "nodes", "docs"].forEach((name) => {
         $("view-" + name).classList.toggle("hidden", name !== v);
       });
+      if (v === "nodes") {
+        fetchClusterNodes();
+      } else if (v === "docs") {
+        renderApiDocs(currentDocsLang);
+      } else if (v === "works" || v === "tasks") {
+        renderAll();
+      }
     }
     document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => setView(b.dataset.view); });
 
-    // Theme
-    $("theme-btn").onclick = () => {
+    // Theme & Mobile Topbar Quick Actions
+    const toggleTheme = () => {
       const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       document.documentElement.dataset.theme = next;
       localStorage.setItem("qi-theme", next);
     };
+    $("theme-btn").onclick = toggleTheme;
+    $("mobile-theme-btn").onclick = toggleTheme;
     const savedTheme = localStorage.getItem("qi-theme");
     if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+
+    // Mobile Advanced Options Accordion Toggle
+    function updateMobileAdvBadge() {
+      const btn = $("mobile-adv-toggle");
+      if (!btn) return;
+      const activeParts = [];
+      if ($("neg-prompt-input")?.value.trim()) activeParts.push("负面词");
+      if (state.controlFile) activeParts.push("白模控图");
+      if ($("transparent-bg-toggle")?.checked) activeParts.push("透明");
+      if (Number($("cfg-input")?.value || 1) > 1.0) activeParts.push(`CFG ${$("cfg-input").value}`);
+      if ($("seed-input")?.value.trim()) activeParts.push("固定Seed");
+      btn.classList.toggle("has-active", activeParts.length > 0);
+      $("mobile-adv-label").textContent = activeParts.length > 0
+        ? `⚙️ 高级选项（已启用：${activeParts.join(" · ")}）`
+        : "⚙️ 高级选项（负面词 · 白模控图 · 透明 · CFG · Seed）";
+    }
+    $("mobile-adv-toggle").onclick = () => {
+      const open = $("composer-dropzone").classList.toggle("adv-open");
+      $("mobile-adv-arrow").textContent = open ? "收起 ▴" : "展开 ▾";
+    };
+    ["neg-prompt-input", "cfg-input", "seed-input", "transparent-bg-toggle"].forEach((id) => {
+      $(id)?.addEventListener("input", updateMobileAdvBadge);
+      $(id)?.addEventListener("change", updateMobileAdvBadge);
+    });
+
+    // Disable browser pinch-zoom on the page (while allowing custom touch gestures inside #viewer-stage)
+    ["gesturestart", "gesturechange", "gestureend"].forEach((evt) => {
+      document.addEventListener(evt, (e) => {
+        if (!e.target?.closest?.("#viewer-stage")) e.preventDefault();
+      }, { passive: false });
+    });
+    document.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length > 1 && !e.target?.closest?.("#viewer-stage")) {
+        e.preventDefault();
+      }
+    }, { passive: false });
 
     // Ratio pills
     function updateSizeLabel() {
@@ -1434,15 +2808,35 @@
     $("custom-w").oninput = updateSizeLabel;
     $("custom-h").oninput = updateSizeLabel;
 
-    // Negative prompt CFG helper
+    // Negative prompt CFG helper (distilled 4-step / turbo models should stay at CFG=1.0)
+    function isDistilledModelSelected() {
+      const sel = $("model-select");
+      const id = (sel?.value || "").toLowerCase();
+      if (!id) return true;
+      return id.includes("4step") || id.includes("turbo");
+    }
     function checkCfgWarn() {
       const hasNeg = $("neg-prompt-input").value.trim().length > 0;
       const cfg = Number($("cfg-input").value || 1.0);
-      $("cfg-warn").classList.toggle("hidden", !(hasNeg && cfg <= 1.0));
+      const distilled = isDistilledModelSelected();
+      if (distilled) {
+        const show = cfg > 1.0;
+        $("cfg-warn-text").textContent = "⚡ 4-Step/Turbo 蒸馏模型推荐 CFG=1.0（>1.0 将触发双分支推理，耗时翻倍）";
+        $("fix-cfg-btn").textContent = "恢复 1.0";
+        $("fix-cfg-btn").onclick = () => { $("cfg-input").value = "1.0"; checkCfgWarn(); };
+        $("cfg-warn").classList.toggle("hidden", !show);
+      } else {
+        const show = hasNeg && cfg <= 1.0;
+        $("cfg-warn-text").textContent = "当前 CFG=1.0 会忽略负面词";
+        $("fix-cfg-btn").textContent = "一键设为 3.0";
+        $("fix-cfg-btn").onclick = () => { $("cfg-input").value = "3.0"; checkCfgWarn(); };
+        $("cfg-warn").classList.toggle("hidden", !show);
+      }
     }
     $("neg-prompt-input").oninput = checkCfgWarn;
     $("cfg-input").oninput = checkCfgWarn;
-    $("fix-cfg-btn").onclick = () => { $("cfg-input").value = "3.0"; checkCfgWarn(); };
+    $("model-select").addEventListener("change", checkCfgWarn);
+    checkCfgWarn();
 
     let presetsInitialized = false;
 
@@ -1450,18 +2844,44 @@
     async function fetchHealth() {
       try {
         const r = await fetch("/health");
+        if (r.status === 401) {
+          showAuthGate();
+          return;
+        }
         const d = await r.json();
-        const q = d.engine?.queuedJobs ?? 0;
-        const loaded = Boolean(d.engine?.modelsLoaded);
-        $("status-dot").className = "dot " + (q > 0 ? "busy" : loaded ? "" : "idle");
-        $("status-text").textContent = q > 0
-          ? `推理中 · 队列 ${q}`
-          : loaded ? "VRAM 常驻 (热态)" : "已休眠 (0 显存)";
-        const idleSec = d.engine?.idleUnloadSec ?? 300;
-        const activeLabel = d.activePreset?.id ? `${d.activePreset.id} · ` : "";
-        $("status-sub").textContent = idleSec > 0
-          ? `${activeLabel}空闲 ${idleSec}s 释显存`
-          : `${activeLabel}常驻不卸载`;
+        if (d.role === "gateway" && d.cluster) {
+          const online = d.cluster.onlineWorkers ?? 0;
+          const reconnecting = d.cluster.reconnectingWorkers ?? 0;
+          const q = d.cluster.queuedJobs ?? 0;
+          const loaded = Boolean(d.engine?.modelsLoaded);
+          $("nodes-count").textContent = String(online);
+          $("status-dot").className = "dot " + (q > 0 ? "busy" : online > 0 ? "" : "idle");
+          $("status-text").textContent = online > 0
+            ? (q > 0 ? `集群推理中 · ${online} 节点 / 队列 ${q}` : `集群在线 · ${online} GPU 节点${loaded ? " (热态)" : ""}`)
+            : (reconnecting > 0 ? `节点重连中 (${reconnecting})...` : "无在线 GPU 节点");
+          const names = Array.isArray(d.cluster.workers)
+            ? d.cluster.workers.map((w) => `${w.workerId}(${w.draining ? "drain" : w.state})`).join(", ")
+            : "";
+          $("status-sub").textContent = names || "等待 Worker 反向接入 /ws/worker";
+          if (!state.controlFile && d.controlnetAvailable !== undefined) {
+            $("control-status-hint").textContent = d.controlnetAvailable
+              ? "✅ ControlNet 已就绪 · 支持白模 / 深度 / 线稿 / 姿态"
+              : "⏳ ControlNet 7GB 模型下载中（完成后自动就绪）";
+          }
+        } else {
+          $("nodes-count").textContent = "1";
+          const q = d.engine?.queuedJobs ?? 0;
+          const loaded = Boolean(d.engine?.modelsLoaded);
+          $("status-dot").className = "dot " + (q > 0 ? "busy" : loaded ? "" : "idle");
+          $("status-text").textContent = q > 0
+            ? `推理中 · 队列 ${q}`
+            : loaded ? "VRAM 常驻 (热态)" : "已休眠 (0 显存)";
+          const idleSec = d.engine?.idleUnloadSec ?? 300;
+          const activeLabel = d.activePreset?.id ? `${d.activePreset.id} · ` : "";
+          $("status-sub").textContent = idleSec > 0
+            ? `${activeLabel}空闲 ${idleSec}s 释显存`
+            : `${activeLabel}常驻不卸载`;
+        }
         if (!presetsInitialized && Array.isArray(d.presets) && d.presets.length > 0) {
           presetsInitialized = true;
           const sel = $("model-select");
@@ -1469,14 +2889,19 @@
             .map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`)
             .join("");
           if (d.activePreset?.id) sel.value = d.activePreset.id;
+          checkCfgWarn();
         }
+        $("mobile-status-dot").className = $("status-dot").className;
+        $("mobile-status-text").textContent = $("status-text").textContent;
       } catch {
         $("status-dot").className = "dot idle";
         $("status-text").textContent = "服务离线";
+        $("mobile-status-dot").className = "dot idle";
+        $("mobile-status-text").textContent = "离线";
       }
     }
 
-    $("unload-btn").onclick = async () => {
+    const doManualUnload = async () => {
       try {
         await fetch("/api/unload", { method: "POST" });
         toast("已释放 VRAM 显存");
@@ -1485,6 +2910,8 @@
         toast("释放显存失败", "err");
       }
     };
+    $("unload-btn").onclick = doManualUnload;
+    $("mobile-unload-btn").onclick = doManualUnload;
 
     function fmtSec(ms) { return ms ? (ms / 1000).toFixed(1) + "s" : "-"; }
     function fmtTime(ts) { return new Date(ts).toLocaleString("zh-CN", { hour12: false }); }
@@ -1492,14 +2919,15 @@
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
       const batchIdx = item.files.indexOf(file);
-      const batchBadge = item.files.length > 1
-        ? `<span class="tag bl">🖼️ ${batchIdx + 1}/${item.files.length}</span>`
+      const totalInBatch = Math.max(item.files.length, item.batch || 1);
+      const batchBadge = totalInBatch > 1
+        ? `<span class="tag bl">${item.status === "running" ? "⏳" : "🖼️"} ${batchIdx + 1}/${totalInBatch}</span>`
         : "";
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
         <div class="card-img-wrap">
-          <img src="/files/${encodeURIComponent(file)}" loading="lazy" />
+          <img src="/files/${encodeURIComponent(file)}" loading="lazy" decoding="async" />
           <span class="tag tl">${esc(item.source)}</span>
           ${batchBadge}
           <span class="tag br">${esc(fmtSec(item.timings?.totalMs))}</span>
@@ -1518,23 +2946,34 @@
     }
 
     function renderAll() {
-      const doneItems = state.items.filter((x) => x.status === "done" && x.files.length > 0);
+      const prevViewerEntry =
+        $("viewer-modal").classList.contains("open") && state.viewerIndex >= 0
+          ? state.flatGallery[state.viewerIndex]
+          : null;
+      const doneItems = state.items.filter((x) => (x.status === "done" || x.status === "running") && x.files.length > 0);
       const flat = [];
       for (const item of doneItems) {
         for (const f of item.files) flat.push({ item, file: f });
       }
       state.flatGallery = flat;
+      if (prevViewerEntry) {
+        const newIdx = flat.findIndex(
+          (e) => e.item.id === prevViewerEntry.item.id && e.file === prevViewerEntry.file
+        );
+        if (newIdx >= 0) state.viewerIndex = newIdx;
+      }
       $("works-count").textContent = String(flat.length);
       $("tasks-count").textContent = String(state.items.length);
       $("works-total-label").textContent = `共 ${flat.length} 张`;
 
       const recent = $("recent-gallery");
       recent.innerHTML = "";
-      $("recent-count").textContent = String(Math.min(flat.length, 24));
+      const RECENT_LIMIT = 12;
+      $("recent-count").textContent = String(Math.min(flat.length, RECENT_LIMIT));
       if (flat.length === 0) {
         recent.innerHTML = `<div class="empty">暂无生成作品，在左侧输入 Prompt 开始创作，最新成图会自动置顶显示在这里。</div>`;
       } else {
-        flat.slice(0, 24).forEach((entry, idx) => {
+        flat.slice(0, RECENT_LIMIT).forEach((entry, idx) => {
           const card = renderCard(entry, idx);
           const wrap = card.querySelector(".card-img-wrap");
           if (wrap && idx === 0) {
@@ -1551,51 +2990,64 @@
           }
           recent.appendChild(card);
         });
+        if (flat.length > RECENT_LIMIT) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "btn ghost sm";
+          moreBtn.style.cssText = "width:100%;justify-content:center;margin-top:4px;";
+          moreBtn.textContent = `查看全部 ${flat.length} 张作品 →`;
+          moreBtn.onclick = () => setView("works");
+          recent.appendChild(moreBtn);
+        }
       }
 
       const works = $("works-gallery");
-      works.innerHTML = "";
       const worksList = state.favoritesOnly ? flat.filter((e) => e.item.favorite) : flat;
       $("works-total-label").textContent = `共 ${worksList.length} 张${state.favoritesOnly ? "（仅收藏）" : ""}`;
-      if (worksList.length === 0) {
-        works.innerHTML = `<div class="empty" style="grid-column:1/-1;">${state.favoritesOnly ? "暂无收藏作品" : "没有匹配的作品"}</div>`;
-      } else {
-        worksList.forEach((entry) => works.appendChild(renderCard(entry, flat.indexOf(entry))));
+      if (state.view === "works") {
+        works.innerHTML = "";
+        if (worksList.length === 0) {
+          works.innerHTML = `<div class="empty" style="grid-column:1/-1;">${state.favoritesOnly ? "暂无收藏作品" : "没有匹配的作品"}</div>`;
+        } else {
+          worksList.forEach((entry) => works.appendChild(renderCard(entry, flat.indexOf(entry))));
+        }
       }
 
       const tlist = $("task-list");
-      tlist.innerHTML = "";
-      if (state.items.length === 0) {
-        tlist.innerHTML = `<div class="empty">暂无任务记录</div>`;
-      } else {
-        for (const item of state.items) {
-          const row = document.createElement("div");
-          row.className = "task-row";
-          const thumbHtml = item.files[0]
-            ? `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" />`
-            : `<div class="task-thumb"></div>`;
-          row.innerHTML = `
-            ${thumbHtml}
-            <div class="task-info">
-              <div class="task-prompt"></div>
-              <div class="task-sub">
-                <span class="pill ${esc(item.status)}">${esc(item.status)}</span>
-                <span>来源: ${esc(item.source)}</span>
-                <span>${Number(item.width)}×${Number(item.height)}</span>
-                <span>总耗时: ${esc(fmtSec(item.timings?.totalMs))}</span>
-                <span>${esc(fmtTime(item.createdAt))}</span>
+      if (state.view === "tasks") {
+        tlist.innerHTML = "";
+        if (state.items.length === 0) {
+          tlist.innerHTML = `<div class="empty">暂无任务记录</div>`;
+        } else {
+          for (const item of state.items) {
+            const row = document.createElement("div");
+            row.className = "task-row";
+            const thumbHtml = item.files[0]
+              ? `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
+              : `<div class="task-thumb"></div>`;
+            row.innerHTML = `
+              ${thumbHtml}
+              <div class="task-info">
+                <div class="task-prompt"></div>
+                <div class="task-sub">
+                  <span class="pill ${esc(item.status)}">${esc(item.status)}</span>
+                  <span>来源: ${esc(item.source)}</span>
+                  <span>${Number(item.width)}×${Number(item.height)}</span>
+                  <span>总耗时: ${esc(fmtSec(item.timings?.totalMs))}</span>
+                  <span>${esc(fmtTime(item.createdAt))}</span>
+                </div>
               </div>
-            </div>
-          `;
-          row.querySelector(".task-prompt").textContent = item.prompt;
-          if (item.files[0]) {
-            const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
-            if (idx >= 0) {
-              row.style.cursor = "pointer";
-              row.onclick = () => openViewerAt(idx);
+            `;
+            row.querySelector(".task-prompt").textContent = item.prompt;
+            if (item.files[0]) {
+              const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
+              if (idx >= 0) {
+                row.style.cursor = "pointer";
+                row.onclick = () => openViewerAt(idx);
+              }
             }
+            tlist.appendChild(row);
           }
-          tlist.appendChild(row);
         }
       }
     }
@@ -1603,6 +3055,10 @@
     async function loadHistory(q = "") {
       const url = q ? `/api/history?q=${encodeURIComponent(q)}` : "/api/history";
       const r = await fetch(url);
+      if (r.status === 401) {
+        showAuthGate();
+        return;
+      }
       const d = await r.json();
       state.items = d.items || [];
       renderAll();
@@ -1781,7 +3237,21 @@
     // Pro Lightbox Zoom & Pan (Cursor-anchored wheel zoom, center zoom, double-click toggle, drag pan)
     const viewerZoom = { scale: 1, tx: 0, ty: 0, panning: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
 
+    function clampViewerTranslation() {
+      if (viewerZoom.scale <= 1.01) {
+        viewerZoom.tx = 0;
+        viewerZoom.ty = 0;
+        return;
+      }
+      const rect = $("viewer-stage").getBoundingClientRect();
+      const maxX = Math.max(80, rect.width * (viewerZoom.scale - 1) * 0.55 + 60);
+      const maxY = Math.max(80, rect.height * (viewerZoom.scale - 1) * 0.55 + 60);
+      viewerZoom.tx = Math.max(-maxX, Math.min(maxX, viewerZoom.tx));
+      viewerZoom.ty = Math.max(-maxY, Math.min(maxY, viewerZoom.ty));
+    }
+
     function applyViewerTransform(smooth = false) {
+      clampViewerTranslation();
       const img = $("viewer-img");
       img.style.transition = smooth ? "transform 160ms cubic-bezier(0.2, 0, 0, 1)" : "none";
       img.style.transform = `translate(${viewerZoom.tx}px, ${viewerZoom.ty}px) scale(${viewerZoom.scale})`;
@@ -1825,18 +3295,17 @@
 
     $("viewer-img").addEventListener("dblclick", (e) => {
       e.stopPropagation();
+      // Ignore synthetic dblclick fired by mobile browsers right after touch double-tap
+      if (Date.now() - touchG.lastTouchTime < 500) return;
       if (viewerZoom.scale > 1.05) {
         resetViewerZoom(true);
       } else {
-        // Double-click center zoom to 2.5x
-        viewerZoom.tx = 0;
-        viewerZoom.ty = 0;
-        viewerZoom.scale = 2.5;
-        applyViewerTransform(true);
+        zoomViewerAt(2.5, e.clientX, e.clientY, true);
       }
     });
 
     $("viewer-img").addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return;
       if (viewerZoom.scale <= 1.01 || e.button !== 0) return;
       e.preventDefault();
       viewerZoom.panning = true;
@@ -1848,7 +3317,7 @@
       applyViewerTransform(false);
     });
     $("viewer-img").addEventListener("pointermove", (e) => {
-      if (!viewerZoom.panning) return;
+      if (e.pointerType === "touch" || !viewerZoom.panning) return;
       viewerZoom.tx = viewerZoom.origTx + (e.clientX - viewerZoom.startX);
       viewerZoom.ty = viewerZoom.origTy + (e.clientY - viewerZoom.startY);
       applyViewerTransform(false);
@@ -1861,6 +3330,168 @@
     $("viewer-img").addEventListener("pointerup", endPan);
     $("viewer-img").addEventListener("pointercancel", endPan);
 
+    // Touch Gestures for Lightbox: Double-Tap Zoom, Two-Finger Pinch-to-Zoom & Pan, Single-Finger Pan & Swipe
+    const touchG = {
+      mode: "none", // "none" | "pan" | "swipe" | "pinch"
+      lastTouchTime: 0,
+      lastTapTime: 0,
+      lastTapX: 0,
+      lastTapY: 0,
+      moved: false,
+      startX: 0,
+      startY: 0,
+      origTx: 0,
+      origTy: 0,
+      pinchDist0: 1,
+      pinchScale0: 1,
+      pinchMidX0: 0,
+      pinchMidY0: 0,
+      pinchTx0: 0,
+      pinchTy0: 0,
+    };
+    const isStageControl = (el) =>
+      Boolean(el?.closest?.("button, .viewer-filmstrip, .viewer-zoom-hud, .compare-toolbar, .compare-wrap"));
+
+    $("viewer-stage").addEventListener("touchstart", (e) => {
+      if (state.compareActive || !$("viewer-modal").classList.contains("open")) return;
+      if (isStageControl(e.target)) return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        touchG.mode = "pinch";
+        touchG.moved = true;
+        touchG.pinchDist0 = Math.max(1, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        touchG.pinchScale0 = viewerZoom.scale;
+        touchG.pinchMidX0 = (t0.clientX + t1.clientX) / 2;
+        touchG.pinchMidY0 = (t0.clientY + t1.clientY) / 2;
+        touchG.pinchTx0 = viewerZoom.tx;
+        touchG.pinchTy0 = viewerZoom.ty;
+        viewerZoom.panning = true;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchG.moved = false;
+        touchG.startX = t.clientX;
+        touchG.startY = t.clientY;
+        touchG.origTx = viewerZoom.tx;
+        touchG.origTy = viewerZoom.ty;
+        if (viewerZoom.scale > 1.01) {
+          e.preventDefault();
+          touchG.mode = "pan";
+          viewerZoom.panning = true;
+        } else {
+          touchG.mode = "swipe";
+        }
+      }
+    }, { passive: false });
+
+    $("viewer-stage").addEventListener("touchmove", (e) => {
+      if (state.compareActive || touchG.mode === "none") return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        if (touchG.mode !== "pinch") {
+          touchG.mode = "pinch";
+          touchG.pinchDist0 = Math.max(1, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+          touchG.pinchScale0 = viewerZoom.scale;
+          touchG.pinchMidX0 = (t0.clientX + t1.clientX) / 2;
+          touchG.pinchMidY0 = (t0.clientY + t1.clientY) / 2;
+          touchG.pinchTx0 = viewerZoom.tx;
+          touchG.pinchTy0 = viewerZoom.ty;
+        }
+        const dist = Math.max(1, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const rect = $("viewer-stage").getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const newScale = Math.max(1, Math.min(8, touchG.pinchScale0 * (dist / touchG.pinchDist0)));
+        const ratio = newScale / touchG.pinchScale0;
+        const m0x = touchG.pinchMidX0 - cx;
+        const m0y = touchG.pinchMidY0 - cy;
+        const m1x = midX - cx;
+        const m1y = midY - cy;
+        viewerZoom.scale = newScale;
+        viewerZoom.tx = m1x - ratio * (m0x - touchG.pinchTx0);
+        viewerZoom.ty = m1y - ratio * (m0y - touchG.pinchTy0);
+        touchG.moved = true;
+        applyViewerTransform(false);
+      } else if (e.touches.length === 1 && touchG.mode === "pan") {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - touchG.startX;
+        const dy = t.clientY - touchG.startY;
+        if (Math.hypot(dx, dy) > 4) touchG.moved = true;
+        viewerZoom.tx = touchG.origTx + dx;
+        viewerZoom.ty = touchG.origTy + dy;
+        applyViewerTransform(false);
+      } else if (e.touches.length === 1 && touchG.mode === "swipe") {
+        const t = e.touches[0];
+        if (Math.hypot(t.clientX - touchG.startX, t.clientY - touchG.startY) > 10) {
+          touchG.moved = true;
+        }
+      }
+    }, { passive: false });
+
+    $("viewer-stage").addEventListener("touchend", (e) => {
+      if (state.compareActive || touchG.mode === "none") return;
+      if (e.touches.length === 1 && touchG.mode === "pinch") {
+        // Transition smoothly from 2-finger pinch to 1-finger pan
+        const t = e.touches[0];
+        touchG.mode = viewerZoom.scale > 1.01 ? "pan" : "none";
+        touchG.startX = t.clientX;
+        touchG.startY = t.clientY;
+        touchG.origTx = viewerZoom.tx;
+        touchG.origTy = viewerZoom.ty;
+        return;
+      }
+      if (e.touches.length === 0) {
+        touchG.lastTouchTime = Date.now();
+        const prevMode = touchG.mode;
+        touchG.mode = "none";
+        viewerZoom.panning = false;
+        if (viewerZoom.scale <= 1.03 && prevMode === "pinch") {
+          resetViewerZoom(true);
+          return;
+        }
+        applyViewerTransform(false);
+        const ct = e.changedTouches?.[0];
+        if (!ct) return;
+        if (prevMode === "swipe" && touchG.moved && viewerZoom.scale <= 1.01) {
+          const dx = ct.clientX - touchG.startX;
+          const dy = ct.clientY - touchG.startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            stepViewer(dx > 0 ? -1 : 1);
+            return;
+          }
+        }
+        if (!touchG.moved) {
+          const now = Date.now();
+          const dt = now - touchG.lastTapTime;
+          const dist = Math.hypot(ct.clientX - touchG.lastTapX, ct.clientY - touchG.lastTapY);
+          if (dt < 300 && dist < 36) {
+            e.preventDefault();
+            touchG.lastTapTime = 0;
+            if (viewerZoom.scale > 1.05) {
+              resetViewerZoom(true);
+            } else {
+              zoomViewerAt(2.5, ct.clientX, ct.clientY, true);
+            }
+          } else {
+            touchG.lastTapTime = now;
+            touchG.lastTapX = ct.clientX;
+            touchG.lastTapY = ct.clientY;
+          }
+        }
+      }
+    }, { passive: false });
+
+    $("viewer-stage").addEventListener("touchcancel", () => {
+      touchG.mode = "none";
+      viewerZoom.panning = false;
+      if (viewerZoom.scale <= 1.03) resetViewerZoom(true);
+      else applyViewerTransform(false);
+    });
+
     $("zoom-in-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale * 1.35, undefined, undefined, true); };
     $("zoom-out-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale / 1.35, undefined, undefined, true); };
     $("zoom-reset-btn").onclick = (e) => { e.stopPropagation(); resetViewerZoom(true); };
@@ -1868,6 +3499,7 @@
     $("viewer-prev").onclick = (e) => { e.stopPropagation(); stepViewer(-1); };
     $("viewer-next").onclick = (e) => { e.stopPropagation(); stepViewer(1); };
     $("viewer-close").onclick = closeViewer;
+    $("viewer-stage-close").onclick = (e) => { e.stopPropagation(); closeViewer(); };
     $("viewer-modal").onclick = (e) => { if (e.target === $("viewer-modal")) closeViewer(); };
 
     window.addEventListener("keydown", (e) => {
@@ -1898,7 +3530,7 @@
       const it = cur.item;
       $("prompt-input").value = it.prompt;
       $("neg-prompt-input").value = it.negativePrompt || "";
-      if (it.seed) $("seed-input").value = String(it.seed);
+      $("seed-input").value = it.seed != null ? String(it.seed) : "";
       const sel = $("model-select");
       if (it.model && [...sel.options].some((o) => o.value === it.model)) {
         sel.value = it.model;
@@ -1914,6 +3546,7 @@
         $("resolved-size-label").textContent = `${it.width} × ${it.height}`;
       }
       checkCfgWarn();
+      updateMobileAdvBadge();
       closeViewer();
       setView("create");
       toast("已复现全部参数（Prompt / 模型 / 尺寸 / Seed）");
@@ -2047,7 +3680,7 @@
         const res = await fetch(`/files/${encodeURIComponent(cur.file)}`);
         const blob = await res.blob();
         const file = new File([blob], cur.file, { type: blob.type || "image/png" });
-        addRefFiles([file]);
+        await addRefFiles([file]);
         closeViewer();
         setView("create");
         toast("已添加为参考图，输入编辑指令即可生成");
@@ -2059,7 +3692,11 @@
     $("viewer-delete").onclick = async () => {
       const cur = state.flatGallery[state.viewerIndex];
       if (!cur) return;
-      await fetch(`/api/history/${cur.item.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/history/${encodeURIComponent(cur.item.id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        toast("删除记录失败", "err");
+        return;
+      }
       closeViewer();
       await loadHistory($("search-input").value);
       toast("已删除记录");
@@ -2173,9 +3810,11 @@
       if (canvasState.activeOp) drawOp(canvasState.activeOp);
     }
 
+    let canvasLoadSeq = 0;
     function openRefEditor(idx) {
       const file = state.refs[idx];
       if (!file) return;
+      const loadId = ++canvasLoadSeq;
       canvasState.refIdx = idx;
       canvasState.ops = [];
       canvasState.activeOp = null;
@@ -2189,6 +3828,7 @@
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(url);
+        if (loadId !== canvasLoadSeq) return;
         canvasState.img = img;
         const cvs = $("ref-canvas");
         cvs.width = img.naturalWidth;
@@ -2197,6 +3837,10 @@
         $("ref-editor-dim").textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
         redrawRefCanvas();
         $("ref-editor-modal").classList.add("open");
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (loadId === canvasLoadSeq) toast("参考图加载失败", "err");
       };
       img.src = url;
     }
@@ -2319,11 +3963,98 @@
     }
     $("canvas-save-replace-btn").onclick = () => exportAnnotatedFile(true);
     $("canvas-save-new-btn").onclick = () => exportAnnotatedFile(false);
-    function addRefFiles(files) {
+    // Proportional frontend image downscaler (<= 2MP, preserves EXIF orientation & alpha transparency)
+    const MAX_UPLOAD_PIXELS = 2_000_000;
+    function fmtBytes(n) {
+      if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + "MB";
+      return Math.max(1, Math.round(n / 1024)) + "KB";
+    }
+    async function decodeImageForResize(file) {
+      if (typeof createImageBitmap === "function") {
+        try {
+          const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+          return { source: bmp, width: bmp.width, height: bmp.height, cleanup: () => bmp.close() };
+        } catch {}
+      }
+      return await new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight, cleanup: () => URL.revokeObjectURL(url) });
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("图片解码失败")); };
+        img.src = url;
+      });
+    }
+    async function resizeImageTo2MP(file) {
+      try {
+        const decoded = await decodeImageForResize(file);
+        const { source, width, height, cleanup } = decoded;
+        try {
+          const pixels = width * height;
+          if (!pixels || pixels <= MAX_UPLOAD_PIXELS) {
+            return { file, resized: false, origW: width, origH: height, newW: width, newH: height };
+          }
+          const scale = Math.sqrt(MAX_UPLOAD_PIXELS / pixels);
+          const newW = Math.max(1, Math.round(width * scale));
+          const newH = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = newW;
+          canvas.height = newH;
+          const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(source, 0, 0, newW, newH);
+
+          // Preserve alpha transparency if PNG/WebP actually has transparent pixels
+          let hasAlpha = false;
+          if (file.type === "image/png" || file.type === "image/webp") {
+            const data = ctx.getImageData(0, 0, newW, newH).data;
+            for (let i = 3; i < data.length; i += 64) {
+              if (data[i] < 255) { hasAlpha = true; break; }
+            }
+          }
+          const outMime = hasAlpha ? "image/png" : "image/jpeg";
+          const outExt = hasAlpha ? ".png" : ".jpg";
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, outMime, hasAlpha ? undefined : 0.92));
+          canvas.width = 0;
+          canvas.height = 0;
+          if (!blob) {
+            return { file, resized: false, origW: width, origH: height, newW: width, newH: height };
+          }
+          const stem = (file.name || "image").replace(/\.[^.]+$/, "");
+          const resizedFile = new File([blob], `${stem}${outExt}`, { type: outMime, lastModified: Date.now() });
+          return { file: resizedFile, resized: true, origW: width, origH: height, newW, newH, origSize: file.size, newSize: resizedFile.size };
+        } finally {
+          cleanup();
+        }
+      } catch {
+        return { file, resized: false };
+      }
+    }
+
+    async function addRefFiles(files) {
       const imgs = files.filter((f) => f.type.startsWith("image/"));
       if (imgs.length === 0) return;
-      state.refs = state.refs.concat(imgs).slice(0, 10);
+      const room = Math.max(0, 10 - state.refs.length);
+      if (room === 0) { toast("最多支持 10 张参考图", "err"); return; }
+      const batch = imgs.slice(0, room);
+      const processed = [];
+      let lastStats = null;
+      let resizedCount = 0;
+      for (const f of batch) {
+        const r = await resizeImageTo2MP(f);
+        processed.push(r.file);
+        if (r.resized) {
+          resizedCount++;
+          lastStats = r;
+        }
+      }
+      state.refs = state.refs.concat(processed).slice(0, 10);
       renderRefs();
+      if (resizedCount === 1 && lastStats) {
+        toast(`📐 已等比缩至 2MP：${lastStats.origW}×${lastStats.origH} → ${lastStats.newW}×${lastStats.newH} (${fmtBytes(lastStats.origSize)} → ${fmtBytes(lastStats.newSize)})`);
+      } else if (resizedCount > 1) {
+        toast(`📐 已将 ${resizedCount} 张超大图等比缩放至 200 万像素以内`);
+      }
     }
     $("ref-file-input").onchange = (e) => {
       addRefFiles(Array.from(e.target.files || []));
@@ -2363,15 +4094,60 @@
       }
     });
 
-    // Generate
+    // Generate (with OpenAI stream=true, explicit cancel API & mobile passive-disconnect recovery)
+    let activeGenController = null;
+    let activeJobId = null;
+    let userExplicitCancel = false;
+    let bgPollTimer = null;
+
+    function startBackgroundJobPoll(jobId) {
+      if (!jobId) return;
+      if (bgPollTimer) clearInterval(bgPollTimer);
+      const startedAt = Date.now();
+      bgPollTimer = setInterval(async () => {
+        try {
+          await loadHistory($("search-input").value);
+          const rec = state.items.find((it) => it.id === jobId);
+          if (rec && rec.status !== "running") {
+            clearInterval(bgPollTimer);
+            bgPollTimer = null;
+            if (rec.status === "done") {
+              const dur = fmtSec(rec.timings?.totalMs);
+              $("create-status").textContent = `✅ 后台任务已完成（${dur}）`;
+              toast(`后台任务已完成，已出图 ${rec.files?.length || 1} 张`);
+              $("recent-gallery").scrollTo({ top: 0, behavior: "smooth" });
+            } else {
+              $("create-status").textContent = `⚠️ 任务已结束 (${rec.status})`;
+            }
+            fetchHealth();
+          } else if (Date.now() - startedAt > 180000) {
+            clearInterval(bgPollTimer);
+            bgPollTimer = null;
+          }
+        } catch {}
+      }, 3000);
+    }
+
     $("generate-btn").onclick = async () => {
+      if (activeGenController) {
+        userExplicitCancel = true;
+        if (activeJobId) {
+          fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/cancel`, { method: "POST" }).catch(() => {});
+        }
+        activeGenController.abort();
+        return;
+      }
       const prompt = $("prompt-input").value.trim();
       if (!prompt) { toast("请输入正向 Prompt", "err"); return; }
       const negPrompt = $("neg-prompt-input").value.trim();
       const cfgVal = Number($("cfg-input").value || 1.0);
       const btn = $("generate-btn");
-      btn.disabled = true;
-      btn.textContent = "⏳ 生成中...";
+      if (bgPollTimer) { clearInterval(bgPollTimer); bgPollTimer = null; }
+      activeGenController = new AbortController();
+      activeJobId = null;
+      userExplicitCancel = false;
+      const signal = activeGenController.signal;
+      btn.textContent = "⏹ 取消生成";
       $("create-status").textContent = "⏳ GPU 队列生成中...";
       try {
         const size = state.size === "custom"
@@ -2380,22 +4156,30 @@
         const n = Number($("batch-select").value);
         const seedStr = $("seed-input").value.trim();
         const selectedModel = $("model-select").value || undefined;
+        const transparentBg = Boolean($("transparent-bg-toggle")?.checked);
         let res;
-        if (state.refs.length > 0) {
+        if (state.refs.length > 0 || state.controlFile) {
           const fd = new FormData();
           if (selectedModel) fd.append("model", selectedModel);
           fd.append("prompt", prompt);
           if (negPrompt) fd.append("negative_prompt", negPrompt);
           if (cfgVal > 1.0) fd.append("guidance_scale", String(cfgVal));
+          if (transparentBg) fd.append("background", "transparent");
           fd.append("size", size);
           fd.append("n", String(n));
+          fd.append("stream", "true");
           fd.append("response_format", "url");
           if (seedStr) fd.append("seed", seedStr);
           state.refs.forEach((f) => fd.append("image", f));
+          if (state.controlFile) {
+            fd.append("control_image", state.controlFile);
+            fd.append("control_scale", String($("control-scale-input").value || "0.85"));
+          }
           res = await fetch("/v1/images/edits", {
             method: "POST",
             headers: { "X-Client-Source": "studio" },
             body: fd,
+            signal,
           });
         } else {
           res = await fetch("/v1/images/generations", {
@@ -2406,25 +4190,117 @@
               prompt,
               negative_prompt: negPrompt || undefined,
               guidance_scale: cfgVal > 1.0 ? cfgVal : undefined,
+              background: transparentBg ? "transparent" : undefined,
               size,
               n,
+              stream: true,
               seed: seedStr ? Number(seedStr) : undefined,
               response_format: "url",
             }),
+            signal,
           });
         }
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || "生成失败");
-        const dur = fmtSec(data.usage?.timings_ms?.totalMs);
-        $("create-status").textContent = `✅ 完成（${dur}）`;
-        toast(`生成完成，耗时 ${dur}`);
-        await loadHistory();
-        $("recent-gallery").scrollTo({ top: 0, behavior: "smooth" });
-        fetchHealth();
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error?.message || "生成失败");
+        }
+        activeJobId = res.headers.get("X-History-Id");
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("text/event-stream") && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
+          let lastDone = null;
+          let completedCount = 0;
+
+          const processEventBlock = async (block) => {
+            let evtName = "message";
+            const dataLines = [];
+            for (const rawLine of block.split("\n")) {
+              const line = rawLine.replace(/\r$/, "");
+              if (line.startsWith("event:")) evtName = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+            }
+            if (dataLines.length === 0) return;
+            let payload;
+            try {
+              payload = JSON.parse(dataLines.join("\n"));
+            } catch {
+              return;
+            }
+            if (evtName === "image_generation.completed" || evtName === "image_edit.completed") {
+              completedCount++;
+              const itemDur = fmtSec(payload.usage?.timings_ms?.totalMs);
+              if (n > 1 && completedCount < n) {
+                $("create-status").textContent = `⏳ 生成中 ${completedCount}/${n}（刚出第 ${completedCount} 张 · ${itemDur}）`;
+                btn.textContent = `⏹ 取消 (${completedCount}/${n})`;
+              }
+              await loadHistory($("search-input").value);
+              $("recent-gallery").scrollTo({ top: 0, behavior: "smooth" });
+            } else if (evtName === "done") {
+              lastDone = payload;
+            } else if (evtName === "error") {
+              throw new Error(payload.error?.message || "流式生成失败");
+            }
+          };
+
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+              let sep;
+              while ((sep = buf.indexOf("\n\n")) !== -1) {
+                const block = buf.slice(0, sep);
+                buf = buf.slice(sep + 2);
+                if (block.trim()) await processEventBlock(block);
+              }
+            }
+            buf += decoder.decode().replace(/\r\n/g, "\n");
+            if (buf.trim()) await processEventBlock(buf);
+          } catch (streamErr) {
+            await reader.cancel().catch(() => {});
+            throw streamErr;
+          }
+          if (!lastDone && completedCount < n && activeJobId) {
+            $("create-status").textContent = "📡 连接已中断，云端仍在继续生成，完成后自动刷新...";
+            toast("连接已中断，任务仍在云端后台生成，完成后会自动刷新");
+            startBackgroundJobPoll(activeJobId);
+          } else {
+            const dur = fmtSec(lastDone?.usage?.timings_ms?.totalMs ?? lastDone?.total_wall_ms);
+            $("create-status").textContent = `✅ 完成 ${completedCount}/${n}（${dur}）`;
+            toast(n > 1 ? `已生成 ${completedCount} 张，总耗时 ${dur}` : `生成完成，耗时 ${dur}`);
+            await loadHistory($("search-input").value);
+            $("recent-gallery").scrollTo({ top: 0, behavior: "smooth" });
+            fetchHealth();
+          }
+        } else {
+          const data = await res.json();
+          const dur = fmtSec(data.usage?.timings_ms?.totalMs);
+          $("create-status").textContent = `✅ 完成（${dur}）`;
+          toast(`生成完成，耗时 ${dur}`);
+          await loadHistory($("search-input").value);
+          $("recent-gallery").scrollTo({ top: 0, behavior: "smooth" });
+          fetchHealth();
+        }
       } catch (err) {
-        $("create-status").textContent = `❌ ${err.message}`;
-        toast(err.message, "err");
+        if (userExplicitCancel || (err && err.name === "AbortError")) {
+          $("create-status").textContent = "⏹ 已取消后续生成";
+          toast("已取消后续生成");
+          await loadHistory($("search-input").value);
+        } else if (activeJobId) {
+          // Passive network hiccup / mobile backgrounding: cloud job continues running!
+          $("create-status").textContent = "📡 网络波动断开，云端仍在继续生成，完成后自动刷新...";
+          toast("网络波动断开，任务仍在云端后台生成，完成后会自动刷新");
+          startBackgroundJobPoll(activeJobId);
+        } else {
+          $("create-status").textContent = `❌ ${err.message}`;
+          toast(err.message, "err");
+        }
       } finally {
+        activeGenController = null;
+        activeJobId = null;
+        userExplicitCancel = false;
         btn.disabled = false;
         btn.textContent = "✨ 生成图像";
       }
@@ -2434,9 +4310,652 @@
     $("refresh-works-btn").onclick = () => loadHistory($("search-input").value);
     $("refresh-tasks-btn").onclick = () => loadHistory($("search-input").value);
 
-    fetchHealth();
-    loadHistory();
-    setInterval(fetchHealth, 4000);
+    // ControlNet clay-render / depth / canny upload handlers
+    function renderControlSlot() {
+      const has = Boolean(state.controlFile);
+      $("control-thumb-wrap").classList.toggle("hidden", !has);
+      $("control-scale-wrap").classList.toggle("hidden", !has);
+      $("control-status-hint").classList.toggle("hidden", has);
+      if (state.controlObjectUrl) {
+        URL.revokeObjectURL(state.controlObjectUrl);
+        state.controlObjectUrl = null;
+      }
+      if (has) {
+        state.controlObjectUrl = URL.createObjectURL(state.controlFile);
+        $("control-thumb-img").src = state.controlObjectUrl;
+        $("control-file-name").textContent = state.controlFile.name || "control.png";
+      } else {
+        $("control-thumb-img").src = "";
+        $("control-file-name").textContent = "";
+      }
+      updateMobileAdvBadge();
+    }
+    $("control-file-input").onchange = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (f) {
+        const r = await resizeImageTo2MP(f);
+        state.controlFile = r.file;
+        renderControlSlot();
+        if (r.resized) {
+          toast(`🧱 控图已等比缩至 2MP：${r.origW}×${r.origH} → ${r.newW}×${r.newH} (${fmtBytes(r.origSize)} → ${fmtBytes(r.newSize)})`);
+        } else {
+          toast("已加载 ControlNet 白模/控图条件图");
+        }
+      }
+    };
+    $("control-remove-btn").onclick = () => {
+      state.controlFile = null;
+      renderControlSlot();
+    };
+    $("control-scale-input").oninput = (e) => {
+      $("control-scale-val").textContent = Number(e.target.value).toFixed(2);
+    };
+    $("transparent-bg-toggle").onchange = (e) => {
+      if (e.target.checked) {
+        const sel = $("model-select");
+        if (sel && [...sel.options].some((o) => o.value === "qwen-image-2.1-turbo") && sel.value !== "qwen-image-2.1-turbo") {
+          sel.value = "qwen-image-2.1-turbo";
+          checkCfgWarn();
+          toast("已自动切换至 8-Step Turbo（透明背景边缘最锐利，避免假棋盘格）");
+        }
+      }
+    };
+
+    function fmtUptime(sec) {
+      const s = Math.max(0, Number(sec || 0));
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (d > 0) return `${d}d ${h}h`;
+      if (h > 0) return `${h}h ${m}m`;
+      return `${m}m ${s % 60}s`;
+    }
+
+    function fmtPlatform(p, arch) {
+      const map = { win32: "🪟 Windows", linux: "🐧 Linux", darwin: "🍎 macOS" };
+      const label = map[p] || (p || "Unknown");
+      return arch ? `${label} (${arch})` : label;
+    }
+
+    async function workerAction(workerId, action, body) {
+      try {
+        const res = await fetch(`/api/cluster/workers/${encodeURIComponent(workerId)}/${action}`, {
+          method: "POST",
+          headers: body ? { "Content-Type": "application/json" } : undefined,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error?.message || "操作失败");
+        if (action === "unload") toast(`已通知 ${workerId} 释放 VRAM 显存`);
+        else if (action === "drain") toast(body?.draining ? `${workerId} 已进入维护排空模式（暂停接单）` : `${workerId} 已恢复接单调度`);
+        else if (action === "reconnect") toast(`已触发 ${workerId} 物理断开，正在观察 Logical Session Resume...`);
+        await fetchClusterNodes();
+        fetchHealth();
+      } catch (err) {
+        toast(err.message || "节点操作失败", "err");
+      }
+    }
+
+    async function fetchClusterNodes() {
+      try {
+        const res = await fetch("/api/cluster/workers");
+        if (res.status === 401) {
+          showAuthGate();
+          return;
+        }
+        const d = await res.json();
+        const workers = Array.isArray(d.workers) ? d.workers : [];
+        const isGateway = d.role === "gateway";
+
+        $("nodes-count").textContent = String(d.onlineWorkers ?? workers.length);
+        $("nodes-mode-label").textContent = isGateway
+          ? `Gateway 反向 WSS 集群 · 节点总数 ${workers.length}`
+          : "Standalone 本机单节点模式";
+
+        $("kpi-online").textContent = `${d.onlineWorkers ?? 0} / ${workers.length}`;
+        $("kpi-online-sub").textContent = d.reconnectingWorkers > 0
+          ? `可调度 ${d.activeSchedulableWorkers ?? 0} 台 · 重连中 ${d.reconnectingWorkers} 台`
+          : `可调度 ${d.activeSchedulableWorkers ?? d.onlineWorkers ?? 0} 台 · 心跳 15s 保活`;
+
+        $("kpi-queue").textContent = String(d.queuedJobs ?? 0);
+        $("kpi-rtt-sub").textContent = d.avgRttMs != null ? `平均心跳 RTT: ${d.avgRttMs} ms` : "平均心跳 RTT: -";
+
+        $("kpi-images").textContent = String(d.totalImages ?? 0);
+        $("kpi-jobs-sub").textContent = `累计完成任务 ${d.totalCompletedJobs ?? 0} 次`;
+
+        $("kpi-grace").textContent = d.graceMs ? `${Math.round(d.graceMs / 1000)}s` : "本机";
+        $("kpi-storage-sub").textContent = d.maxStorageMb > 0
+          ? `云端 LRU 配额 ${d.maxStorageMb} MB · 本地永久归档`
+          : "本地全量持久化";
+
+        const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+        const wsUrl = d.gatewayWsUrl || `${wsProto}//${location.host}/ws/worker`;
+        const joinCmd =
+`# Windows PowerShell (在项目根目录运行)
+$env:QI_ROLE="worker"
+$env:QI_GATEWAY_URL="${wsUrl}"
+$env:QI_WORKER_ID="gpu-node-02"
+$env:QI_WORKER_TOKEN="<你的节点 Token>"
+bun run server/src/index.ts`;
+        $("join-cmd-box").textContent = joinCmd;
+
+        const container = $("nodes-container");
+        if (workers.length === 0) {
+          container.innerHTML = `
+            <div class="nodes-empty">
+              <div style="font-size:32px;margin-bottom:8px;">🖥️</div>
+              <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">当前暂无在线 GPU 节点</div>
+              <div style="font-size:12.5px;">在任意装有 GPU 的主机上运行下方接入命令，节点将通过出站 WSS 自动注册上线。</div>
+            </div>`;
+          return;
+        }
+
+        const grid = document.createElement("div");
+        grid.className = "node-grid";
+        for (const w of workers) {
+          const isReconn = w.state === "reconnecting";
+          const isDrain = Boolean(w.draining);
+          const isBusy = w.queuedJobs > 0 || Boolean(w.activeJobId);
+          const pillClass = isReconn ? "reconnecting" : isDrain ? "draining" : isBusy ? "busy" : "online";
+          const pillText = isReconn
+            ? "断线重连中 (Resume 宽限)"
+            : isDrain
+              ? "维护排空 (暂停接单)"
+              : isBusy
+                ? `推理中 · 队列 ${w.queuedJobs}`
+                : "在线空闲 · 可调度";
+
+          const hasVram = typeof w.vramTotalMb === "number" && w.vramTotalMb > 0;
+          const vramPct = hasVram ? Math.min(100, Math.round(((w.vramUsedMb || 0) / w.vramTotalMb) * 100)) : 0;
+          const vramHtml = hasVram
+            ? `
+              <div class="vram-box">
+                <div class="vram-head">
+                  <span>显存占用 (VRAM) · ${w.modelsLoaded ? "🔥 模型热态常驻" : "❄️ 模型已休眠"}</span>
+                  <span>${((w.vramUsedMb || 0) / 1024).toFixed(1)} / ${(w.vramTotalMb / 1024).toFixed(1)} GB (${vramPct}%)</span>
+                </div>
+                <div class="vram-track">
+                  <div class="vram-fill ${vramPct >= 85 ? "high" : ""}" style="width:${vramPct}%;"></div>
+                </div>
+              </div>`
+            : `
+              <div class="vram-box">
+                <div class="vram-head">
+                  <span>模型状态</span>
+                  <span>${w.modelsLoaded ? "🔥 VRAM 热态常驻" : "❄️ 休眠 (0 显存)"}</span>
+                </div>
+              </div>`;
+
+          const presetsHtml = (w.presets || [])
+            .map((p) => `<span class="model-chip ${p === w.activeModelId ? "hot" : ""}">${p === w.activeModelId ? "⚡ " : ""}${esc(p)}</span>`)
+            .join("");
+
+          const card = document.createElement("div");
+          card.className = `node-card ${isDrain ? "draining" : ""} ${isReconn ? "reconnecting" : ""}`;
+          card.innerHTML = `
+            <div class="node-head">
+              <div class="node-title-wrap">
+                <div class="node-name">
+                  <span>${esc(w.workerId)}</span>
+                  <span style="font-size:11px;font-weight:500;color:var(--text-3);">${esc(fmtPlatform(w.platform, w.arch))}</span>
+                </div>
+                <div class="node-gpu-line">
+                  <span>🎮 ${esc(w.gpuName || "Vulkan GPU Worker")}</span>
+                </div>
+              </div>
+              <span class="node-state-pill ${pillClass}">
+                <span class="node-pulse"></span>
+                <span>${esc(pillText)}</span>
+              </span>
+            </div>
+            ${vramHtml}
+            <div class="node-metrics">
+              <div class="node-metric">
+                <span class="node-metric-k">Session / Resume</span>
+                <span class="node-metric-v">${esc(w.sessionId)} (${w.resumeCount || 0}次)</span>
+              </div>
+              <div class="node-metric">
+                <span class="node-metric-k">网络 RTT</span>
+                <span class="node-metric-v">${w.rttMs != null ? `${w.rttMs} ms` : "-"}</span>
+              </div>
+              <div class="node-metric">
+                <span class="node-metric-k">在线时长</span>
+                <span class="node-metric-v">${esc(fmtUptime(w.uptimeSec))}</span>
+              </div>
+              <div class="node-metric">
+                <span class="node-metric-k">成功 / 平均耗时</span>
+                <span class="node-metric-v">${w.completedJobs || 0}次 · ${w.avgJobMs ? (w.avgJobMs / 1000).toFixed(1) + "s" : "-"}</span>
+              </div>
+            </div>
+            <div class="node-models">${presetsHtml || '<span class="model-chip">默认预设</span>'}</div>
+            ${isGateway ? `
+            <div class="node-actions">
+              <button type="button" class="btn ghost sm" data-act="unload">🧹 释显存</button>
+              <button type="button" class="btn ghost sm" data-act="drain">${isDrain ? "▶️ 恢复接单" : "⏸️ 暂停接单 (Drain)"}</button>
+              <button type="button" class="btn ghost sm" data-act="reconnect" title="断开物理 WS 测试逻辑会话 Resume 续传">🔄 测重连</button>
+              <span style="margin-left:auto;font-size:11px;color:var(--text-3);">Outbox: ${w.outboxSize || 0} · 失败/取消: ${w.failedJobs || 0}</span>
+            </div>` : ""}
+          `;
+          if (isGateway) {
+            card.querySelector('[data-act="unload"]').onclick = () => workerAction(w.workerId, "unload");
+            card.querySelector('[data-act="drain"]').onclick = () => workerAction(w.workerId, "drain", { draining: !isDrain });
+            card.querySelector('[data-act="reconnect"]').onclick = () => workerAction(w.workerId, "reconnect");
+          }
+          grid.appendChild(card);
+        }
+        container.innerHTML = "";
+        container.appendChild(grid);
+      } catch {
+        // ignore transient poll errors
+      }
+    }
+
+    $("refresh-nodes-btn").onclick = () => fetchClusterNodes();
+    $("nodes-unload-all-btn").onclick = async () => {
+      try {
+        await fetch("/api/unload", { method: "POST" });
+        toast("已向所有在线节点发送释显存指令");
+        fetchClusterNodes();
+        fetchHealth();
+      } catch {
+        toast("释显存失败", "err");
+      }
+    };
+    $("copy-join-cmd-btn").onclick = async () => {
+      await navigator.clipboard.writeText($("join-cmd-box").textContent || "");
+      toast("已复制节点接入命令");
+    };
+
+    // Wiki API Docs language switcher, code generator & live Try It Out runner
+    let currentDocsLang = "curl";
+    function renderApiDocs(lang) {
+      currentDocsLang = lang;
+      const origin = window.location.origin;
+      $("docs-base-url").textContent = origin;
+      document.querySelectorAll("#docs-lang-tabs .docs-lang-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.lang === lang);
+      });
+
+      const snippets = {
+        curl: {
+          quickstart:
+`export AGI_API_KEY="sk-your-api-key"
+curl -s ${origin}/health \\
+  -H "Authorization: Bearer $AGI_API_KEY"`,
+          models:
+`curl -s ${origin}/v1/models \\
+  -H "Authorization: Bearer $AGI_API_KEY"`,
+          gen:
+`curl -s ${origin}/v1/images/generations \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "qwen-image-2.1-4step",
+    "prompt": "赛博朋克雨夜东京街头，霓虹招牌写着深夜食堂，电影级写实摄影",
+    "size": "1024x1024",
+    "n": 1,
+    "guidance_scale": 1.0,
+    "response_format": "url"
+  }'`,
+          sse:
+`# 请求时设置 "stream": true，服务端按以下 SSE 事件逐张推送：
+event: image_generation.completed
+data: {"index":0,"total":4,"url":"${origin}/files/xxx.png","seed":42,"usage":{"timings_ms":{"totalMs":11200}}}
+
+: keepalive
+
+event: done
+data: {"count":4,"total_wall_ms":44800}`,
+          edit:
+`curl -s ${origin}/v1/images/edits \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -F "model=qwen-image-2.1-4step" \\
+  -F "prompt=让<image1>中的人物穿上<image2>里的复古皮夹克，在咖啡馆靠窗自然光下拍摄" \\
+  -F "size=1024x1024" \\
+  -F "response_format=url" \\
+  -F "image=@person.png" \\
+  -F "image=@jacket.png"`,
+          controlnet:
+`# 1) 3D 白模控图（可叠加 -F "image=@material_ref.png" 参考材质）
+curl -s ${origin}/v1/images/edits \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -F "model=qwen-image-2.1-4step" \\
+  -F "prompt=现代极简北欧客厅写实效果图，温润橡木地板，米白布艺沙发，柔和自然窗光，建筑摄影" \\
+  -F "control_image=@room_clay_render.png" \\
+  -F "control_scale=0.85" \\
+  -F "size=1024x1024" \\
+  -F "response_format=url"
+
+# 2) 原生 32-bit RGBA 透明背景图
+curl -s ${origin}/v1/images/generations \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"qwen-image-2.1-4step","prompt":"极简蓝白几何科技感 App 图标","background":"transparent","output_format":"png","response_format":"b64_json"}'`,
+          opt:
+`curl -s ${origin}/api/optimize-prompt \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "prompt": "一只戴墨镜的柴犬在海边冲浪",
+    "aspect": "16:9",
+    "language": "zh"
+  }'`,
+        },
+        python: {
+          quickstart:
+`import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="${origin}/v1",
+    api_key=os.environ["AGI_API_KEY"],
+)`,
+          models:
+`models = client.models.list()
+for m in models.data:
+    print(m.id)`,
+          gen:
+`import base64
+
+resp = client.images.generate(
+    model="qwen-image-2.1-4step",
+    prompt="赛博朋克雨夜东京街头，霓虹招牌写着深夜食堂，电影级写实摄影",
+    size="1024x1024",
+    n=1,
+    response_format="b64_json",
+)
+with open("output.png", "wb") as f:
+    f.write(base64.b64decode(resp.data[0].b64_json))`,
+          sse:
+`import httpx, os
+
+with httpx.stream(
+    "POST",
+    "${origin}/v1/images/generations",
+    headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+    json={"model": "qwen-image-2.1-4step", "prompt": "海边日落灯塔", "n": 4, "stream": True, "response_format": "url"},
+    timeout=300,
+) as r:
+    for line in r.iter_lines():
+        if line.startswith("data:"):
+            print(line)`,
+          edit:
+`resp = client.images.edit(
+    model="qwen-image-2.1-4step",
+    image=[open("person.png", "rb"), open("jacket.png", "rb")],
+    prompt="让<image1>中的人物穿上<image2>里的复古皮夹克，在咖啡馆靠窗自然光下拍摄",
+    size="1024x1024",
+    response_format="b64_json",
+)`,
+          controlnet:
+`import httpx, os
+
+# 1) 3D 白模控图 (ControlNet)
+with open("room_clay_render.png", "rb") as f:
+    r = httpx.post(
+        "${origin}/v1/images/edits",
+        headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+        data={
+            "model": "qwen-image-2.1-4step",
+            "prompt": "现代极简北欧客厅写实效果图，温润橡木地板，米白布艺沙发，柔和自然窗光",
+            "control_scale": "0.85",
+            "size": "1024x1024",
+            "response_format": "url",
+        },
+        files={"control_image": ("clay.png", f, "image/png")},
+        timeout=180,
+    )
+print(r.json())
+
+# 2) 原生透明背景 PNG (OpenAI SDK)
+resp = client.images.generate(
+    model="qwen-image-2.1-4step",
+    prompt="极简蓝白几何科技感 App 图标",
+    extra_body={"background": "transparent", "output_format": "png"},
+    response_format="b64_json",
+)`,
+          opt:
+`import httpx, os
+
+r = httpx.post(
+    "${origin}/api/optimize-prompt",
+    headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+    json={"prompt": "一只戴墨镜的柴犬在海边冲浪", "aspect": "16:9", "language": "zh"},
+)
+print(r.json()["prompt"])`,
+        },
+        ts: {
+          quickstart:
+`import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "${origin}/v1",
+  apiKey: process.env.AGI_API_KEY,
+});`,
+          models:
+`const list = await client.models.list();
+console.log(list.data.map((m) => m.id));`,
+          gen:
+`const res = await client.images.generate({
+  model: "qwen-image-2.1-4step",
+  prompt: "赛博朋克雨夜东京街头，霓虹招牌写着深夜食堂，电影级写实摄影",
+  size: "1024x1024",
+  n: 1,
+  response_format: "b64_json",
+});
+const png = Buffer.from(res.data[0].b64_json!, "base64");`,
+          sse:
+`const ac = new AbortController();
+const res = await fetch("${origin}/v1/images/generations", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ model: "qwen-image-2.1-4step", prompt: "海边日落灯塔", n: 4, stream: true, response_format: "url" }),
+  signal: ac.signal, // 调用 ac.abort() 将在 1 个 Step 内中止 GPU 推理
+});`,
+          edit:
+`const form = new FormData();
+form.append("model", "qwen-image-2.1-4step");
+form.append("prompt", "让<image1>中的人物穿上<image2>里的复古皮夹克");
+form.append("size", "1024x1024");
+form.append("response_format", "url");
+form.append("image", Bun.file("person.png"));
+form.append("image", Bun.file("jacket.png"));
+
+const res = await fetch("${origin}/v1/images/edits", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.AGI_API_KEY}\` },
+  body: form,
+});`,
+          controlnet:
+`// 1) 3D 白模控图 (ControlNet)
+const form = new FormData();
+form.append("model", "qwen-image-2.1-4step");
+form.append("prompt", "现代极简北欧客厅写实效果图，温润橡木地板，米白布艺沙发，柔和自然窗光");
+form.append("control_image", Bun.file("room_clay_render.png"));
+form.append("control_scale", "0.85");
+form.append("size", "1024x1024");
+form.append("response_format", "url");
+
+const res = await fetch("${origin}/v1/images/edits", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.AGI_API_KEY}\` },
+  body: form,
+});
+
+// 2) 原生透明背景 PNG
+const transparentRes = await fetch("${origin}/v1/images/generations", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "qwen-image-2.1-4step",
+    prompt: "极简蓝白几何科技感 App 图标",
+    background: "transparent",
+    output_format: "png",
+    response_format: "b64_json",
+  }),
+});`,
+          opt:
+`const res = await fetch("${origin}/api/optimize-prompt", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ prompt: "一只戴墨镜的柴犬在海边冲浪", aspect: "16:9", language: "zh" }),
+});
+console.log(await res.json());`,
+        },
+      };
+
+      const s = snippets[lang] || snippets.curl;
+      $("code-quickstart").textContent = s.quickstart;
+      $("code-models").textContent = s.models;
+      $("code-gen").textContent = s.gen;
+      $("code-sse").textContent = s.sse;
+      $("code-edit").textContent = s.edit;
+      $("code-controlnet").textContent = s.controlnet;
+      $("code-opt").textContent = s.opt;
+    }
+
+    document.querySelectorAll("#docs-lang-tabs .docs-lang-btn").forEach((b) => {
+      b.onclick = () => renderApiDocs(b.dataset.lang);
+    });
+    document.querySelectorAll(".docs-toc-link").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".docs-toc-link").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        const el = $(b.dataset.target);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+    });
+    document.querySelectorAll(".doc-copy-btn").forEach((b) => {
+      b.onclick = async () => {
+        const pre = $(b.dataset.copyId);
+        if (!pre) return;
+        await navigator.clipboard.writeText(pre.textContent || "");
+        toast("已复制代码示例");
+      };
+    });
+
+    async function runTryRequest(btn, outEl, url, init) {
+      btn.disabled = true;
+      outEl.classList.remove("hidden");
+      outEl.textContent = "请求中...";
+      const t0 = performance.now();
+      try {
+        const res = await fetch(url, init);
+        const ms = Math.round(performance.now() - t0);
+        const text = await res.text();
+        let pretty = text;
+        try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+        outEl.textContent = `HTTP ${res.status} (${ms} ms)\n\n${pretty}`;
+      } catch (err) {
+        outEl.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    $("try-models-btn").onclick = () =>
+      runTryRequest($("try-models-btn"), $("try-models-out"), "/v1/models");
+    $("try-cluster-btn").onclick = () =>
+      runTryRequest($("try-cluster-btn"), $("try-cluster-out"), "/api/cluster/workers");
+    $("try-opt-btn").onclick = () =>
+      runTryRequest($("try-opt-btn"), $("try-opt-out"), "/api/optimize-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: $("try-opt-input").value.trim(), language: "zh" }),
+      });
+
+    let healthTimer = null;
+    function showAuthGate(errText = "") {
+      $("auth-gate").classList.remove("hidden");
+      $("auth-err").textContent = errText;
+      if (healthTimer) {
+        clearInterval(healthTimer);
+        healthTimer = null;
+      }
+      setTimeout(() => $("auth-key-input").focus(), 50);
+    }
+    function hideAuthGate() {
+      $("auth-gate").classList.add("hidden");
+      $("auth-err").textContent = "";
+    }
+    function startStudioApp() {
+      hideAuthGate();
+      fetchHealth();
+      loadHistory();
+      if (state.view === "nodes") fetchClusterNodes();
+      if (!healthTimer) {
+        healthTimer = setInterval(() => {
+          fetchHealth();
+          if (state.view === "nodes") fetchClusterNodes();
+        }, 3500);
+      }
+    }
+
+    $("auth-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $("auth-submit-btn");
+      const key = $("auth-key-input").value.trim();
+      if (!key) return;
+      btn.disabled = true;
+      $("auth-err").textContent = "";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: key }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          $("auth-err").textContent = data.error?.message || "API Key 无效";
+          return;
+        }
+        $("auth-key-input").value = "";
+        $("logout-btn").classList.remove("hidden");
+        $("mobile-logout-btn").classList.remove("hidden");
+        startStudioApp();
+      } catch {
+        $("auth-err").textContent = "网络请求失败";
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    const doLogout = async () => {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      state.items = [];
+      renderAll();
+      showAuthGate("已退出登录");
+    };
+    $("logout-btn").onclick = doLogout;
+    $("mobile-logout-btn").onclick = doLogout;
+
+    (async function bootstrapAuth() {
+      try {
+        const r = await fetch("/api/auth/me");
+        const d = await r.json();
+        if (d.authRequired) {
+          $("logout-btn").classList.remove("hidden");
+          $("mobile-logout-btn").classList.remove("hidden");
+          if (!d.authenticated) {
+            showAuthGate();
+            return;
+          }
+        }
+      } catch {
+        // Fallback to normal boot if endpoint unavailable
+      }
+      startStudioApp();
+    })();
   </script>
 </body>
 </html>

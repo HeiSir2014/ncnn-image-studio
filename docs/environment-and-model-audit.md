@@ -1,7 +1,7 @@
 # 本机环境检查与 ComfyUI 现有模型复用审计
 
 > **审计日期**：2026-12-01  
-> **检查目标**：评估本机硬件运行 `qwenimage-ncnn-vulkan` 的能力，并确认 `D:\project\comfyui\data\models` 中已下载的 Qwen-Image 2.1 / Turbo 模型是否可直接复用。
+> **检查目标**：评估 16 GB VRAM 消费级 Vulkan GPU 运行 `qwenimage-ncnn-vulkan` 的能力，并确认 ComfyUI 现有 Qwen-Image 2.1 / Turbo 模型是否可直接复用。
 
 ---
 
@@ -10,18 +10,18 @@
 | 项目 | 实测结果 | 备注 |
 | :--- | :--- | :--- |
 | **操作系统** | Windows | WDDM Vulkan 共享内存规则：`RAM/2 + VRAM >= 16 GB` |
-| **GPU** | NVIDIA GeForce RTX 4070 Ti SUPER | **16,376 MiB（16 GB）VRAM**，驱动版本 `617.42`，支持 `VK_KHR_cooperative_matrix` |
-| **系统内存** | 23.92 GB（24 GB RAM） | `24/2 + 16 = 28 GB >= 16 GB`，满足最低要求 |
-| **D 盘剩余空间** | ~465 GiB（499.29 GB） | 足够容纳 BF16 基线模型与后续量化产物 |
-| **构建与运行工具** | `git`、`cmake`、`ninja`、`cl`（ccache）、`vulkaninfo`、`uv`、`curl.exe` | 具备随时源码编译与 Vulkan 调试能力 |
-| **预编译基准版本** | `qwenimage-ncnn-vulkan-20261010-windows.zip`（4.83 MB） | 已解压至 `D:\project\qwen-image-ncnn\bin\qwenimage-ncnn-vulkan-20261010-windows\` 并验证 `-h` 正常 |
-| **源码仓库** | `git@github.com:nihui/qwenimage-ncnn-vulkan.git` | 已通过 Git SSH 克隆至 `D:\project\qwen-image-ncnn\qwenimage-ncnn-vulkan\` |
+| **GPU** | 16 GB VRAM 消费级 Vulkan GPU | **16 GB VRAM**，支持 `VK_KHR_cooperative_matrix` |
+| **系统内存** | 24 GB RAM | `24/2 + 16 = 28 GB >= 16 GB`，满足最低要求 |
+| **磁盘空间** | >= 60 GB 可用空间 | 足够容纳 BF16 基线模型与后续量化产物 |
+| **构建与运行工具** | `git`、`cmake`、`ninja`、`cl`（ccache）、`vulkaninfo`、`curl` | 具备随时源码编译与 Vulkan 调试能力 |
+| **预编译基准版本** | `qwenimage-ncnn-vulkan-20261010-windows.zip`（4.83 MB） | 解压至 `bin/` 并验证 `-h` 正常 |
+| **源码仓库** | `https://github.com/HeiSir2014/qwenimage-ncnn-vulkan.git` | 作为 submodule 挂载至 `qwenimage-ncnn-vulkan/` |
 
 ---
 
 ## 2. ComfyUI 现有模型盘点与复用结论
 
-扫描目录：`D:\project\comfyui\data\models`（筛选 Qwen-Image 2.1 相关资产）：
+扫描 ComfyUI 模型目录（筛选 Qwen-Image 2.1 相关资产）：
 
 | 文件路径 | 归属组件 | `qwenimage-ncnn-vulkan` 能否复用 | `stable-diffusion.cpp` 能否复用 | 说明 |
 | :--- | :--- | :---: | :---: | :--- |

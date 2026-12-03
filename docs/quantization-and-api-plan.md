@@ -1,9 +1,9 @@
 # Qwen-Image-2.1 ncnn-vulkan 量化加速与本地生图 API 架构计划
 
 > **文档状态**：Draft v1（BF16 基线 Profiling 进行中，实测数据完成后将补齐第 7 节基线表）  
-> **工作目录**：`D:\project\qwen-image-ncnn`  
-> **上游仓库**：`git@github.com:nihui/qwenimage-ncnn-vulkan.git`（已克隆至 `qwenimage-ncnn-vulkan/`）  
-> **目标硬件**：NVIDIA GeForce RTX 4070 Ti SUPER（16 GB VRAM）+ 24 GB RAM（Windows / Vulkan）
+> **工作目录**：`ncnn-image-studio/`  
+> **上游仓库**：`https://github.com/nihui/qwenimage-ncnn-vulkan.git`（Fork 并作为 submodule 挂载至 `qwenimage-ncnn-vulkan/`）  
+> **目标硬件**：16 GB VRAM 消费级 Vulkan GPU + 24 GB RAM
 
 ---
 
@@ -95,7 +95,7 @@
    - **注意**：ControlNet 用于**构图/姿态精准控制**而非加速——启用后会额外加载约 7.03 GB 的 `controlnet.ncnn.bin`，且按 [models.cpp](../qwenimage-ncnn-vulkan/src/models.cpp#L226-L240) 会自动关闭 Transformer Prefix KV Cache，单步开销会有所上升；后续同样可对 ControlNet 内的 `Gemm` 层应用 `QuantGemm` 压缩其显存占用。
 
 3. **远期扩展：直接兼容 ComfyUI 现有 `int8_convrot.safetensors`**
-   - 本机 `D:\project\comfyui\data\models` 已存在 `qwen_image_2.1_turbo_int8_convrot.safetensors` 与 `qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors`。
+   - ComfyUI 生态中常见的 `qwen_image_2.1_turbo_int8_convrot.safetensors` 与 `qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors`。
    - 后续可在离线转换器中增加 `safetensors → ncnn QuantGemm` 直接转换路径（支持解析 `convrot` 旋转缩放或直接反量化再重打包），实现与 ComfyUI 生态的模型复用。
 
 ---
@@ -121,7 +121,7 @@
 - **预期效果**：在 `M` 较小（如 Text Encoder）或原本受限于 PCIe 溢出的场景，立竿见影实现显存减半/减到 1/3 与速度提升。
 
 #### Stage 2：`VK_KHR_cooperative_matrix`（Tensor Core）融合反量化 GEMM（极致算力）
-- 针对 RTX 4070 Ti SUPER（Ada Lovelace Tensor Core）及其他支持 `VK_KHR_cooperative_matrix` 的现代 GPU，提供两条演进路径：
+- 针对支持 `VK_KHR_cooperative_matrix` 的现代 GPU，提供两条演进路径：
   1. **FP16/BF16 CoopMat 反量化（W4A16/W8A16）**：从 Global Memory 协作加载压缩权重 `B_q` 到 Shared Memory，实时反量化为 `float16_t`/`bfloat16_t` `16×16` Tile，调用 `coopMatMulAdd`（FP32 累加）。
   2. **借鉴 `ggml-vulkan` 的 Int8 CoopMat MMQ（动态块量化激活 + Int8 Tensor Core）**：由于 DiT 推理属于大 `M`（1024×1024 下 `image_tokens = 4096`，等同于 LLM 长上下文 Prefill），可先将激活按 `K=32` 分组在线量化为 `Q8_1`（`int8` + `fp16 scale`），`Q4` 权重在寄存器/Shared Memory 中直接解包为 `int8`，喂入 **INT8 `VK_KHR_cooperative_matrix`（吞吐为 FP16 Tensor Core 的 2×）**，在 `int32` 累加器中乘以 `scale_a * scale_b` 还原为 `fp32`。
 
@@ -162,7 +162,7 @@ flowchart LR
     Client["LLM / Client\n(OpenAI / MiniMax SDK)"] -->|HTTP JSON / Multipart| Bun["Bun HTTP Server\n(Bun.serve)\nOpenAI & MiniMax 路由"]
     Bun -->|napi-rs AsyncTask| Rust["Rust Native Addon\n(napi-rs)\n任务队列 / 并发控制 / 零拷贝 Buffer"]
     Rust -->|C ABI FFI| Cpp["libqwenimage.dll\n(C++ 常驻引擎)\n模型常驻显存 / Vulkan 推理"]
-    Cpp --> GPU["RTX 4070 Ti SUPER\n(Vulkan + QuantGemm)"]
+    Cpp --> GPU["16 GB Vulkan GPU\n(Vulkan + QuantGemm)"]
 ```
 
 ### 6.1 C++ 核心层（`libqwenimage` C ABI）
@@ -204,7 +204,7 @@ flowchart LR
 
 ## 8. 附录：BF16 基线实测记录（2026-12-01 完成）
 
-完整实测日志与硬件探测报告详见 [bf16-profiling-report.md](bf16-profiling-report.md)。核心基线数据如下（RTX 4070 Ti SUPER 16 GB / 24 GB RAM / Turbo 8 步）：
+完整实测日志与硬件探测报告详见 [bf16-profiling-report.md](bf16-profiling-report.md)。核心基线数据如下（16 GB VRAM / 24 GB RAM / Turbo 8 步）：
 
 | 场景 | 分辨率 | 纯 GPU 计算合计 | 端到端 WallTime | 模型加载/卸载开销 | Peak VRAM | 关键瓶颈 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -214,4 +214,4 @@ flowchart LR
 | 图像编辑 | 1024×1024 | **48.16 s** *(DiT 5.16 s/it)* | 185.52 s | 137.36 s (74.0%) | 15,844 MiB | **2071 MB Prefix KV Cache 溢出到 Host RAM** |
 | ComfyUI LoRA | 512×512 | — | 0.56 s (Exit 2) | — | 963 MiB | 键名不匹配 `lora.cpp` 目标层，需扩展映射 |
 
-> **硬件确认**：RTX 4070 Ti SUPER 在 Vulkan 下原生支持 `int8-cm=16x16x32` 与 `fp8-cm=16x16x32`（2× `bf16-cm=16x16x16`），实测彻底验证了 **Dynamic Q4/Q8 量化 + 常驻 C ABI 引擎** 的最高优先级。
+> **硬件确认**：支持 `VK_KHR_cooperative_matrix` 的 16 GB Vulkan GPU 原生具备 `int8-cm=16x16x32` 与 `fp8-cm=16x16x32`（2× `bf16-cm=16x16x16`），实测彻底验证了 **Dynamic Q4/Q8 量化 + 常驻 C ABI 引擎** 的最高优先级。

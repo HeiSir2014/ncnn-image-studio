@@ -1,20 +1,20 @@
 # Qwen-Image-2.1 ncnn-vulkan 工程文档索引
 
-本目录记录了 `D:\project\qwen-image-ncnn` 项目从环境审计、模型复用调研、竞品引擎分析、量化加速方案设计到零 Python（C++ + Rust Addon + Bun）本地生图 API 落地的全部技术文档与实测数据。
+本目录记录了 `ncnn-image-studio` 项目从环境审计、模型复用调研、竞品引擎分析、量化加速方案设计到零 Python（C++ + Rust Addon + Bun）本地生图 API 落地的全部技术文档与实测数据。
 
 ## 文档导航
 
 | 文档 | 内容摘要 | 状态 |
 | :--- | :--- | :---: |
-| [environment-and-model-audit.md](environment-and-model-audit.md) | 本机硬件/编译工具链检查、ComfyUI 现有模型（`D:\project\comfyui\data\models`）复用审计、ncnn Turbo 精简模型清单 | 已完成 |
+| [environment-and-model-audit.md](environment-and-model-audit.md) | 16 GB VRAM 环境/编译工具链检查、ComfyUI 现有模型复用审计、ncnn Turbo 精简模型清单 | 已完成 |
 | [sdcpp-vs-ncnn-research.md](sdcpp-vs-ncnn-research.md) | `stable-diffusion.cpp`（`ggml-vulkan`）量化加速调研、`Int8 Cooperative Matrix (MMQ)` 原理分析及与 `qwenimage-ncnn-vulkan` 的深度对比 | 已完成 |
 | [quantization-and-api-plan.md](quantization-and-api-plan.md) | Qwen-Image-2.1 真实 `.ncnn.param` 图结构分析、W8A16 / Dynamic W4A16 量化方案、Vulkan Shader 演进、C++ + Rust (`napi-rs`) + Bun 零 Python API 架构与里程碑 | 已更新实测基线 |
-| [bf16-profiling-report.md](bf16-profiling-report.md) | RTX 4070 Ti SUPER 上 Turbo BF16 全量基准测试（T2I 1024/512、Edit 1024、LoRA、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
+| [bf16-profiling-report.md](bf16-profiling-report.md) | 16 GB 消费级 Vulkan GPU 上 Turbo BF16 全量基准测试（T2I 1024/512、Edit 1024、LoRA、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
 
 ## 工作目录结构
 
 ```text
-D:\project\qwen-image-ncnn\
+ncnn-image-studio/
 ├── docs\                         # 全部架构、调研与测试文档
 ├── qwenimage-ncnn-vulkan\        # 通过 git@github.com SSH 克隆的上游仓库（feat/c-api 分支含 src/c_api.h）
 ├── server\                       # 零 Python 生图服务：Rust (napi-rs) Addon + Bun OpenAI 标准 API + Studio WebUI

@@ -1,0 +1,188 @@
+import type { EngineCapabilities, EngineDescriptor } from "../engines/driver";
+import type { StageTimings } from "../types";
+
+export interface WorkerPresetInfo {
+  id: string;
+  label: string;
+  family: string;
+  isTurboModel: boolean;
+  defaultSteps: number;
+}
+
+export type ClusterMessageType =
+  | "worker.hello"
+  | "worker.welcome"
+  | "ping"
+  | "pong"
+  | "ack"
+  | "job.ref"
+  | "job.control"
+  | "job.dispatch"
+  | "job.cancel"
+  | "job.image"
+  | "job.error"
+  | "worker.unload";
+
+export interface EnvelopeHeader {
+  type: ClusterMessageType;
+  seq?: number;
+  ack?: number;
+  [key: string]: unknown;
+}
+
+export interface WorkerTelemetry {
+  gpuName?: string;
+  vramTotalMb?: number;
+  vramUsedMb?: number;
+  platform?: string;
+  arch?: string;
+  modelsLoaded: boolean;
+  queuedJobs: number;
+  activeModelId?: string;
+  activeJobId?: string | null;
+  outboxSize?: number;
+}
+
+export interface WorkerHelloHeader extends EnvelopeHeader {
+  type: "worker.hello";
+  workerId: string;
+  sessionId: string;
+  lastServerSeq: number;
+  presets: WorkerPresetInfo[];
+  capabilities: EngineCapabilities;
+  gpuName?: string;
+  vramTotalMb?: number;
+  vramUsedMb?: number;
+  platform?: string;
+  arch?: string;
+  modelsLoaded: boolean;
+  queuedJobs: number;
+  activeModelId?: string;
+  activeJobId?: string | null;
+  controlnetAvailable?: boolean;
+  availableLoras?: string[];
+}
+
+export interface WorkerWelcomeHeader extends EnvelopeHeader {
+  type: "worker.welcome";
+  sessionId: string;
+  resumed: boolean;
+  lastWorkerSeq: number;
+  graceMs: number;
+}
+
+export interface JobRefHeader extends EnvelopeHeader {
+  type: "job.ref";
+  jobId: string;
+  refIndex: number;
+  refTotal: number;
+}
+
+export interface JobControlHeader extends EnvelopeHeader {
+  type: "job.control";
+  jobId: string;
+}
+
+export interface JobDispatchHeader extends EnvelopeHeader {
+  type: "job.dispatch";
+  jobId: string;
+  modelId: string;
+  source: "openai_gen" | "openai_edit" | "studio";
+  prompt: string;
+  negativePrompt?: string;
+  guidanceScale?: number;
+  width: number;
+  height: number;
+  steps?: number;
+  batch: number;
+  seed?: number;
+  outputFormat: "png" | "jpeg" | "webp";
+  loraPath?: string;
+  loraScale?: number;
+  refCount: number;
+  hasControlImage?: boolean;
+  controlScale?: number;
+}
+
+export interface JobCancelHeader extends EnvelopeHeader {
+  type: "job.cancel";
+  jobId: string;
+}
+
+export interface JobImageHeader extends EnvelopeHeader {
+  type: "job.image";
+  jobId: string;
+  index: number;
+  total: number;
+  width: number;
+  height: number;
+  seed: number;
+  format: "png" | "jpeg" | "webp";
+  timings: StageTimings;
+  backend: string;
+}
+
+export interface JobErrorHeader extends EnvelopeHeader {
+  type: "job.error";
+  jobId: string;
+  message: string;
+  cancelled?: boolean;
+}
+
+export interface DecodedEnvelope {
+  header: EnvelopeHeader;
+  payload: Buffer;
+}
+
+const EMPTY_BUF = Buffer.alloc(0);
+
+/**
+ * Self-describing binary framing:
+ *   [4-byte uint32 BE headerLen][UTF-8 JSON header][optional raw binary payload]
+ * Eliminates JSON/Binary frame interleaving races under concurrent WebSocket sends.
+ */
+export function encodeEnvelope(header: EnvelopeHeader, payload?: Buffer | Uint8Array): Buffer {
+  const headerBytes = Buffer.from(JSON.stringify(header), "utf8");
+  const body = payload && payload.byteLength > 0 ? Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength) : EMPTY_BUF;
+  const out = Buffer.allocUnsafe(4 + headerBytes.length + body.length);
+  out.writeUInt32BE(headerBytes.length, 0);
+  headerBytes.copy(out, 4);
+  if (body.length > 0) {
+    body.copy(out, 4 + headerBytes.length);
+  }
+  return out;
+}
+
+export function decodeEnvelope(raw: string | Buffer | ArrayBuffer | Uint8Array): DecodedEnvelope {
+  if (typeof raw === "string") {
+    return { header: JSON.parse(raw) as EnvelopeHeader, payload: EMPTY_BUF };
+  }
+  const buf =
+    raw instanceof Buffer
+      ? raw
+      : raw instanceof ArrayBuffer
+        ? Buffer.from(raw)
+        : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+
+  if (buf.length < 4) {
+    throw new Error("Invalid cluster envelope: shorter than 4 bytes");
+  }
+  const headerLen = buf.readUInt32BE(0);
+  if (headerLen <= 0 || 4 + headerLen > buf.length) {
+    throw new Error(`Invalid cluster envelope header length: ${headerLen} (frame=${buf.length})`);
+  }
+  const headerJson = buf.subarray(4, 4 + headerLen).toString("utf8");
+  const header = JSON.parse(headerJson) as EnvelopeHeader;
+  const payload = buf.subarray(4 + headerLen);
+  return { header, payload };
+}
+
+export function presetToWorkerInfo(p: EngineDescriptor): WorkerPresetInfo {
+  return {
+    id: p.id,
+    label: p.label,
+    family: p.family,
+    isTurboModel: p.isTurboModel,
+    defaultSteps: p.defaultSteps,
+  };
+}

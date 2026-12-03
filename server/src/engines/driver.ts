@@ -22,6 +22,7 @@ export interface EngineDriver {
   readonly capabilities: EngineCapabilities;
   status(): EngineStatus;
   unload(): void;
+  cancelCurrent?(): void;
   generate(options: GenerateOptions): Promise<GenerateResult>;
 }
 

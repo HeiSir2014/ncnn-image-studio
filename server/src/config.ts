@@ -1,10 +1,13 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { EngineDescriptor } from "./engines/driver";
 
 export type ModelPreset = EngineDescriptor;
+export type ServerRole = "standalone" | "gateway" | "worker";
 
 export interface ServerConfig {
+  role: ServerRole;
   port: number;
   host: string;
   backend: "cli" | "c_api";
@@ -15,13 +18,25 @@ export interface ServerConfig {
   gpuId?: number;
   loraDir: string;
   allowLocalRefFiles: boolean;
+  localRefRoot: string;
   allowRemoteRefUrls: boolean;
+  corsOrigin: string;
   maxQueueDepth: number;
   idleUnloadSec: number;
   defaultModelName: string;
   presets: ModelPreset[];
   publicBaseUrl: string;
   staticDir: string;
+  maxStorageMb: number;
+  authRequired: boolean;
+  apiKeys: string[];
+  workerTokens: string[];
+  sessionSecret: string;
+  sessionTtlSec: number;
+  gatewayUrl: string;
+  workerId: string;
+  workerToken: string;
+  workerResumeGraceMs: number;
 }
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
@@ -36,6 +51,9 @@ export function resolveModelPreset(cfg: ServerConfig, requestedModel?: string): 
 }
 
 export function loadConfig(): ServerConfig {
+  const rawRole = (process.env.QI_ROLE ?? "standalone").trim().toLowerCase();
+  const role: ServerRole =
+    rawRole === "gateway" || rawRole === "worker" ? rawRole : "standalone";
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? "127.0.0.1";
   const backend = (process.env.QI_BACKEND === "cli" ? "cli" : "c_api") as "cli" | "c_api";
@@ -115,34 +133,65 @@ export function loadConfig(): ServerConfig {
   }
 
   const primary = candidates[0];
+  const parseCsv = (val?: string) =>
+    (val ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const apiKeys = parseCsv(process.env.QI_API_KEYS);
+  const workerTokens = parseCsv(process.env.QI_WORKER_TOKENS);
+  const authRequired =
+    process.env.QI_AUTH_REQUIRED === "1" ||
+    (process.env.QI_AUTH_REQUIRED !== "0" && (role === "gateway" || apiKeys.length > 0));
+  const defaultStorageMb = role === "gateway" ? 2048 : 0;
+
+  const isWin = process.platform === "win32";
+  const isMac = process.platform === "darwin";
+  const exeName = isWin ? "qwenimage-ncnn-vulkan.exe" : "qwenimage-ncnn-vulkan";
+  const libName = isWin ? "qwenimage_c.dll" : isMac ? "libqwenimage_c.dylib" : "libqwenimage_c.so";
+  const resolveBuildArtifact = (name: string) => {
+    const candidates = [
+      path.join(ROOT_DIR, "bin", name),
+      path.join(ROOT_DIR, "server", "native", name),
+      path.join(ROOT_DIR, "qwenimage-ncnn-vulkan", "build", "Release", name),
+      path.join(ROOT_DIR, "qwenimage-ncnn-vulkan", "build", name),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return candidates[0];
+  };
 
   return {
+    role,
     port,
     host,
     backend,
     modelDir: primary.modelDir,
     isTurboModel: primary.isTurboModel,
-    binPath:
-      process.env.QI_BIN_PATH ??
-      path.join(
-        ROOT_DIR,
-        "qwenimage-ncnn-vulkan",
-        "build",
-        "Release",
-        "qwenimage-ncnn-vulkan.exe"
-      ),
-    dllPath:
-      process.env.QI_DLL_PATH ??
-      path.join(ROOT_DIR, "qwenimage-ncnn-vulkan", "build", "Release", "qwenimage_c.dll"),
+    binPath: process.env.QI_BIN_PATH ?? resolveBuildArtifact(exeName),
+    dllPath: process.env.QI_DLL_PATH ?? resolveBuildArtifact(libName),
     gpuId: process.env.QI_GPU_ID !== undefined ? Number(process.env.QI_GPU_ID) : undefined,
     loraDir,
     allowLocalRefFiles: process.env.QI_ALLOW_LOCAL_REF_FILES === "1",
-    allowRemoteRefUrls: process.env.QI_ALLOW_REMOTE_REF_URLS !== "0",
+    localRefRoot: process.env.QI_LOCAL_REF_ROOT ?? path.join(ROOT_DIR, "outputs"),
+    allowRemoteRefUrls: process.env.QI_ALLOW_REMOTE_REF_URLS === "1",
+    corsOrigin: process.env.QI_CORS_ORIGIN ?? `http://${host}:${port}`,
     maxQueueDepth: Math.max(1, Number(process.env.QI_MAX_QUEUE_DEPTH ?? 4)),
     idleUnloadSec: Math.max(0, Number(process.env.QI_IDLE_UNLOAD_SEC ?? 300)),
     defaultModelName: process.env.QI_MODEL_NAME ?? primary.id,
     presets: candidates,
     publicBaseUrl: process.env.QI_PUBLIC_BASE_URL ?? `http://${host}:${port}`,
     staticDir: process.env.QI_STATIC_DIR ?? path.join(ROOT_DIR, "outputs", "api"),
+    maxStorageMb: Math.max(0, Number(process.env.QI_MAX_STORAGE_MB ?? defaultStorageMb)),
+    authRequired,
+    apiKeys,
+    workerTokens,
+    sessionSecret: process.env.QI_SESSION_SECRET ?? "",
+    sessionTtlSec: Math.max(300, Number(process.env.QI_SESSION_TTL_SEC ?? 7 * 86400)),
+    gatewayUrl: process.env.QI_GATEWAY_URL ?? "ws://127.0.0.1:8787/ws/worker",
+    workerId: process.env.QI_WORKER_ID ?? os.hostname(),
+    workerToken: process.env.QI_WORKER_TOKEN ?? workerTokens[0] ?? "",
+    workerResumeGraceMs: Math.max(5000, Number(process.env.QI_WORKER_RESUME_GRACE_MS ?? 90000)),
   };
 }

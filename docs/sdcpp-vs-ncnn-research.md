@@ -27,7 +27,7 @@
 
 1. **激活在线块量化**：对于大 `M` 的矩阵乘（`C[M, N] = A[M, K] × B[N, K]^T`），先将激活矩阵 `A` 按 `K` 方向分组（如 32 元素一块）在线量化为 `int8` + `scale_a`。
 2. **权重寄存器/Shared-Memory 解包为 `int8`**：对于 `Q8_0` 直接读取 `int8`；对于 `Q4_0` / `Q4_1` / `Q4_K` 等 4-bit 权重，在 Shared Memory / 寄存器中用极少位运算直接解包成 `int8` tile（配合子块 scale）。
-3. **走 INT8 Tensor Core (`coopMatMulAdd`)**：调用 `gl_MatrixUseA` / `gl_MatrixUseB` 的 **INT8 Cooperative Matrix** 乘加到 `int32` 累加器（在 RTX 4070 Ti SUPER 等 Ada 架构上，**INT8 Tensor Core 算力是 FP16 Tensor Core 的 2 倍**），最后在输出阶段乘以 `scale_a * scale_b` 还原为 `fp32`。
+3. **走 INT8 Tensor Core (`coopMatMulAdd`)**：调用 `gl_MatrixUseA` / `gl_MatrixUseB` 的 **INT8 Cooperative Matrix** 乘加到 `int32` 累加器（在支持 `int8-cm` 的现代 Tensor Core 架构上，**INT8 算力是 FP16 的 2 倍**），最后在输出阶段乘以 `scale_a * scale_b` 还原为 `fp32`。
 4. **为什么这项技术对 Diffusion DiT 是天作之合？**
    - 在 LLM 中，Token Decode 阶段 `M = 1`（内存带宽受限），`cm1` 收益有限；真正吃满 `cm1` 红利的是长上下文 **Prefill** 阶段（大 `M`）。
    - 而在 Qwen-Image-2.1 的 DiT 推理中，1024×1024 分辨率对应 **`M = 4096` 个 image tokens**——**每一步去噪的每一层 `Gemm` 全都是超大 `M` 的计算密集型 Prefill 形态！** 因此 `Int8 CoopMat MMQ` 在 DiT 上能同时获得 **显存压缩 2×–3.5×** 与 **Tensor Core 算力翻倍** 的双重红利。

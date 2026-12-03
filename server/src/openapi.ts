@@ -1,0 +1,171 @@
+import type { EngineDescriptor } from "./engines/driver";
+
+export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
+  const modelIds = presets.map((p) => p.id);
+  const defaultModel = modelIds[0] ?? "qwen-image-2.1-4step";
+
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Yt.AGI Studio API",
+      version: "2.1.0",
+      description:
+        "OpenAI-compatible Image Generation & Multi-Reference Editing API powered by ncnn-vulkan GPU Worker Cluster over resumable reverse WebSocket.",
+    },
+    servers: [{ url: baseUrl.replace(/\/+$/, "") }],
+    components: {
+      securitySchemes: {
+        BearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          bearerFormat: "sk-...",
+        },
+        ApiKeyHeader: {
+          type: "apiKey",
+          in: "header",
+          name: "X-API-Key",
+        },
+      },
+    },
+    security: [{ BearerAuth: [] }, { ApiKeyHeader: [] }],
+    paths: {
+      "/v1/models": {
+        get: {
+          tags: ["Models"],
+          summary: "List available image generation models",
+          responses: {
+            "200": { description: "OpenAI-compatible model list" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/v1/images/generations": {
+        post: {
+          tags: ["Images"],
+          summary: "Generate images from text (supports stream: true SSE & optional reference images)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["prompt"],
+                  properties: {
+                    model: { type: "string", enum: modelIds, default: defaultModel },
+                    prompt: { type: "string", description: "Positive prompt (Chinese or English)" },
+                    negative_prompt: { type: "string", description: "Optional negative prompt (requires guidance_scale > 1.0)" },
+                    size: { type: "string", default: "1024x1024", description: "WxH, aligned to multiples of 16/32" },
+                    n: { type: "integer", minimum: 1, maximum: 8, default: 1 },
+                    steps: { type: "integer", description: "Sampling steps (4 for 4-step, 8 for turbo)" },
+                    guidance_scale: { type: "number", default: 1.0, description: "Recommended 1.0 for distilled 4-step/turbo models" },
+                    seed: { type: "integer", description: "Random seed (omit for random)" },
+                    control_image: { type: "string", description: "Optional ControlNet condition image (clay render / depth / canny / pose) as data URL or base64" },
+                    control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2, description: "ControlNet strength (0.7~1.0 recommended for clay/white-model renders)" },
+                    lora_path: { type: "string", description: "Optional .safetensors LoRA filename in models/loras" },
+                    lora_scale: { type: "number", default: 1.0 },
+                    background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto", description: "Set 'transparent' for native 32-bit RGBA PNG/WebP output" },
+                    stream: { type: "boolean", default: false, description: "Enable SSE incremental image streaming" },
+                    response_format: { type: "string", enum: ["url", "b64_json"], default: "b64_json" },
+                    output_format: { type: "string", enum: ["png", "jpeg", "webp"], default: "png" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "JSON image list or text/event-stream when stream=true" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/v1/images/edits": {
+        post: {
+          tags: ["Images"],
+          summary: "Edit images with 1-10 reference images (multipart/form-data)",
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["prompt", "image"],
+                  properties: {
+                    model: { type: "string", default: defaultModel },
+                    prompt: { type: "string", description: "Reference uploaded images with <image1>, <image2>, ..." },
+                    image: { type: "string", format: "binary", description: "One or more reference image files (up to 10; optional when control_image is provided)" },
+                    control_image: { type: "string", format: "binary", description: "Optional ControlNet clay-render / depth / canny / pose condition image" },
+                    control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2 },
+                    lora_path: { type: "string", description: "Optional .safetensors LoRA filename" },
+                    lora_scale: { type: "number", default: 1.0 },
+                    background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto" },
+                    size: { type: "string", default: "1024x1024" },
+                    n: { type: "integer", minimum: 1, maximum: 8, default: 1 },
+                    steps: { type: "integer" },
+                    guidance_scale: { type: "number", default: 1.0 },
+                    stream: { type: "boolean", default: false },
+                    response_format: { type: "string", enum: ["url", "b64_json"], default: "b64_json" },
+                    output_format: { type: "string", enum: ["png", "jpeg", "webp"], default: "png" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Edited image JSON or SSE stream" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/api/optimize-prompt": {
+        post: {
+          tags: ["Prompt"],
+          summary: "Optimize prompt with DeepSeek LLM (standalone endpoint)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["prompt"],
+                  properties: {
+                    prompt: { type: "string" },
+                    negative_prompt: { type: "string" },
+                    aspect: { type: "string", example: "16:9" },
+                    language: { type: "string", enum: ["zh", "en"], default: "zh" },
+                    images: { type: "array", items: { type: "string" }, description: "Optional base64 data URLs of reference images" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Optimized prompt & notes" },
+          },
+        },
+      },
+      "/api/cluster/workers": {
+        get: {
+          tags: ["Cluster"],
+          summary: "Get GPU cluster KPIs and connected worker telemetry",
+          responses: { "200": { description: "Cluster status JSON" } },
+        },
+      },
+      "/api/cluster/workers/{workerId}/drain": {
+        post: {
+          tags: ["Cluster"],
+          summary: "Toggle drain (maintenance) mode on a GPU worker",
+          parameters: [{ name: "workerId", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Updated drain state" } },
+        },
+      },
+      "/api/cluster/workers/{workerId}/unload": {
+        post: {
+          tags: ["Cluster"],
+          summary: "Unload resident VRAM models on a specific GPU worker",
+          parameters: [{ name: "workerId", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Unload dispatched" } },
+        },
+      },
+    },
+  };
+}
