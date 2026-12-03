@@ -219,7 +219,7 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/works", "/tasks", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/cutout", "/works", "/tasks", "/nodes", "/docs"]);
         if (
           req.method === "GET" &&
           (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))

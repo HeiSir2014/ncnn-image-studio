@@ -2119,6 +2119,340 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+
+    /* ================= Smart Cutout Studio ================= */
+    .cutout-layout {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .cutout-panel {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: sticky;
+      top: 16px;
+    }
+    .cutout-dropzone {
+      position: relative;
+      border: 1.5px dashed var(--border-2);
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 160ms var(--ease), background 160ms var(--ease), transform 160ms var(--ease);
+    }
+    .cutout-dropzone:hover, .cutout-dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(99, 102, 241, 0.08);
+    }
+    .cutout-dropzone-preview {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-align: left;
+    }
+    .cutout-dropzone-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: var(--radius-sm);
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: var(--surface-3);
+      flex-shrink: 0;
+    }
+    .cutout-seg {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+    }
+    .cutout-seg.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .cutout-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .cutout-seg-btn.active {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(99, 102, 241, 0.35);
+    }
+    .cutout-seg-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .cutout-swatches {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cutout-swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid var(--border-2);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .cutout-swatch:hover { transform: scale(1.08); }
+    .cutout-swatch.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35);
+    }
+    .cutout-checker {
+      background-image:
+        linear-gradient(45deg, #2a2f3d 25%, transparent 25%),
+        linear-gradient(-45deg, #2a2f3d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #2a2f3d 75%),
+        linear-gradient(-45deg, transparent 75%, #2a2f3d 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      background-color: #1c202b;
+    }
+    [data-theme="light"] .cutout-checker {
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-color: #f8fafc;
+    }
+    .cutout-stage-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 540px;
+    }
+    .cutout-stage-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-1);
+    }
+    .cutout-mode-tabs {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 3px;
+    }
+    .cutout-mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .cutout-mode-btn.active {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+    .cutout-mode-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .cutout-canvas-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 440px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: hidden;
+      user-select: none;
+    }
+    .cutout-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: var(--text-2);
+      text-align: center;
+      padding: 48px 24px;
+      cursor: pointer;
+    }
+    .cutout-empty-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+    }
+    .cutout-compare-box {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      max-height: 64vh;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+      touch-action: none;
+      cursor: ew-resize;
+    }
+    .cutout-compare-box img {
+      display: block;
+      max-width: 100%;
+      max-height: 64vh;
+      width: auto;
+      height: auto;
+      pointer-events: none;
+    }
+    .cutout-compare-after {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .cutout-compare-after img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .cutout-compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #fff;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      transform: translateX(-1px);
+    }
+    .cutout-compare-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: #fff;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+    .cutout-compare-tag {
+      position: absolute;
+      top: 10px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    .cutout-single-img {
+      display: block;
+      max-width: 100%;
+      max-height: 64vh;
+      border-radius: var(--radius-md);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+    }
+    .cutout-loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 13, 18, 0.55);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #fff;
+      font-weight: 600;
+      z-index: 5;
+    }
+    .cutout-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .cutout-metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+    }
+    .cutout-metric-k {
+      font-size: 11px;
+      color: var(--text-3);
+    }
+    .cutout-metric-v {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cutout-history-strip {
+      display: flex;
+      gap: 8px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+      background: var(--surface-2);
+    }
+    .cutout-hist-item {
+      width: 52px;
+      height: 52px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 2px solid transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .cutout-hist-item.active { border-color: var(--accent); }
+    .cutout-hist-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    @media (max-width: 960px) {
+      .cutout-layout { grid-template-columns: 1fr; }
+      .cutout-panel { position: static; }
+    }
   </style>
 </head>
 <body>
@@ -2153,6 +2487,7 @@
         <span>Yt.AGI Studio</span>
       </div>
       <button class="nav-btn active" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
+      <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
       <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb">日志</span></span><span class="badge" id="tasks-count">0</span></button>
       <button class="nav-btn" data-view="nodes"><span class="nav-btn-main"><span class="nav-ic">🖥️</span><span class="nav-lb">节点</span></span><span class="badge" id="nodes-count">0</span></button>
@@ -2317,6 +2652,154 @@
           </div>
           <div class="recent-feed" id="recent-gallery"></div>
         </aside>
+      </section>
+
+      <!-- CUTOUT VIEW -->
+      <section id="view-cutout" class="view-scroll hidden">
+        <div class="container">
+          <div class="page-head">
+            <h1>✂️ 智能抠图 Studio</h1>
+            <span class="sub-count">BiRefNet_dynamic · ncnn Vulkan GPU</span>
+            <span class="badge" id="cutout-status-badge" style="margin-left:4px;">检测中...</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn ghost sm" id="cutout-open-docs-btn">📖 接口文档</button>
+          </div>
+
+          <div class="cutout-layout">
+            <!-- Left Controls -->
+            <aside class="cutout-panel">
+              <div>
+                <div class="field-label" style="margin-bottom:8px;">原图上传（支持拖拽 / Ctrl+V 粘贴）</div>
+                <input type="file" id="cutout-file-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                <div class="cutout-dropzone" id="cutout-dropzone">
+                  <div id="cutout-drop-empty">
+                    <div style="font-size:22px;margin-bottom:4px;">📤</div>
+                    <div style="font-size:13px;font-weight:600;color:var(--text);">点击或拖拽图片到这里</div>
+                    <div style="font-size:11.5px;color:var(--text-3);margin-top:3px;">JPEG / PNG / WebP · 也支持直接 Ctrl+V</div>
+                  </div>
+                  <div id="cutout-drop-filled" class="cutout-dropzone-preview hidden">
+                    <img id="cutout-src-thumb" class="cutout-dropzone-thumb" alt="source" />
+                    <div style="min-width:0;flex:1;">
+                      <div id="cutout-src-name" style="font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+                      <div id="cutout-src-meta" style="font-size:11.5px;color:var(--text-3);margin-top:2px;"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="field-label" style="margin-bottom:6px;">背景模式</div>
+                <div class="cutout-seg" id="cutout-bg-seg">
+                  <button type="button" class="cutout-seg-btn active" data-bg="transparent">透明 Alpha</button>
+                  <button type="button" class="cutout-seg-btn" data-bg="white">纯白底</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="field-label" style="margin-bottom:6px;">输出格式</div>
+                <div class="cutout-seg cols-3" id="cutout-fmt-seg">
+                  <button type="button" class="cutout-seg-btn active" data-fmt="png">PNG</button>
+                  <button type="button" class="cutout-seg-btn" data-fmt="webp">WebP</button>
+                  <button type="button" class="cutout-seg-btn" data-fmt="jpeg" disabled title="透明背景不支持 JPEG">JPEG</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="field-label" style="margin-bottom:6px;">实时预览底色（不重算 GPU）</div>
+                <div class="cutout-swatches" id="cutout-swatches">
+                  <button type="button" class="cutout-swatch cutout-checker active" data-backdrop="checker" title="透明棋盘格"></button>
+                  <button type="button" class="cutout-swatch" data-backdrop="#ffffff" style="background:#ffffff;" title="纯白"></button>
+                  <button type="button" class="cutout-swatch" data-backdrop="#0b0d12" style="background:#0b0d12;" title="纯黑"></button>
+                  <button type="button" class="cutout-swatch" data-backdrop="#00b140" style="background:#00b140;" title="绿幕检查边缘"></button>
+                  <input type="color" id="cutout-custom-color" value="#6366f1" title="自定义底色" style="width:28px;height:28px;border:none;border-radius:999px;background:transparent;cursor:pointer;padding:0;" />
+                </div>
+              </div>
+
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);cursor:pointer;">
+                <input type="checkbox" id="cutout-return-mask" />
+                <span>同时输出灰度 Alpha Mask（JSON 模式）</span>
+              </label>
+
+              <button type="button" class="btn primary" id="cutout-run-btn" style="width:100%;justify-content:center;padding:11px 14px;" disabled>
+                ✂️ 一键智能抠图
+              </button>
+
+              <div id="cutout-telemetry" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="field-label">推理性能遥测</div>
+                <div class="cutout-metrics">
+                  <div class="cutout-metric">
+                    <div class="cutout-metric-k">GPU 推理耗时</div>
+                    <div class="cutout-metric-v" id="cutout-m-infer">-</div>
+                  </div>
+                  <div class="cutout-metric">
+                    <div class="cutout-metric-k">前景占比</div>
+                    <div class="cutout-metric-v" id="cutout-m-fg">-</div>
+                  </div>
+                  <div class="cutout-metric">
+                    <div class="cutout-metric-k">执行节点</div>
+                    <div class="cutout-metric-v" id="cutout-m-worker" style="font-size:12px;">-</div>
+                  </div>
+                  <div class="cutout-metric">
+                    <div class="cutout-metric-k">分辨率</div>
+                    <div class="cutout-metric-v" id="cutout-m-size">-</div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Right Interactive Stage -->
+            <div class="cutout-stage-card">
+              <div class="cutout-stage-bar">
+                <div class="cutout-mode-tabs" id="cutout-mode-tabs">
+                  <button type="button" class="cutout-mode-btn active" data-mode="compare" disabled>前后对比</button>
+                  <button type="button" class="cutout-mode-btn" data-mode="result" disabled>抠图结果</button>
+                  <button type="button" class="cutout-mode-btn" data-mode="original" disabled>原图</button>
+                  <button type="button" class="cutout-mode-btn" data-mode="mask" disabled>灰度 Mask</button>
+                </div>
+                <div class="spacer"></div>
+                <button type="button" class="btn ghost sm" id="cutout-send-create-btn" disabled title="发送到创作面板作为参考图">✨ 送入创作参考图</button>
+                <button type="button" class="btn ghost sm" id="cutout-copy-btn" disabled>📋 复制图片</button>
+                <button type="button" class="btn ghost sm hidden" id="cutout-dl-mask-btn">⬇️ Mask</button>
+                <button type="button" class="btn primary sm" id="cutout-dl-btn" disabled>⬇️ 下载抠图</button>
+              </div>
+
+              <div class="cutout-canvas-wrap cutout-checker" id="cutout-canvas-wrap">
+                <div class="cutout-empty" id="cutout-stage-empty">
+                  <div class="cutout-empty-icon">✂️</div>
+                  <div style="font-size:15px;font-weight:700;color:var(--text);">发丝 / 绒边级高精度智能抠图</div>
+                  <div style="font-size:12.5px;color:var(--text-3);max-width:360px;line-height:1.6;">
+                    点击上传、拖入图片或直接 <code>Ctrl+V</code> 粘贴。支持拖拽分屏对比、多底色边缘检查，并可一键送入创作面板作为参考图。
+                  </div>
+                </div>
+
+                <!-- Interactive Compare Slider -->
+                <div class="cutout-compare-box hidden" id="cutout-compare-box">
+                  <img id="cutout-cmp-before" alt="Original" />
+                  <div class="cutout-compare-after cutout-checker" id="cutout-cmp-after-wrap" style="clip-path:inset(0 0 0 50%);">
+                    <img id="cutout-cmp-after" alt="Cutout" />
+                  </div>
+                  <span class="cutout-compare-tag" style="left:10px;">原图</span>
+                  <span class="cutout-compare-tag" style="right:10px;">抠图</span>
+                  <div class="cutout-compare-divider" id="cutout-cmp-divider" style="left:50%;">
+                    <div class="cutout-compare-handle">⇆</div>
+                  </div>
+                </div>
+
+                <!-- Single Image View (Result / Original / Mask) -->
+                <img id="cutout-single-img" class="cutout-single-img hidden" alt="Preview" />
+
+                <!-- Loading Overlay -->
+                <div class="cutout-loading-overlay hidden" id="cutout-loading">
+                  <div style="font-size:24px;">⚡</div>
+                  <div id="cutout-loading-text">BiRefNet_dynamic Vulkan GPU 推理中...</div>
+                </div>
+              </div>
+
+              <!-- Session Filmstrip -->
+              <div class="cutout-history-strip hidden" id="cutout-history-strip"></div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- WORKS VIEW -->
@@ -2818,7 +3301,7 @@
       setTimeout(() => el.remove(), 3200);
     }
 
-    const VALID_VIEWS = ["create", "works", "tasks", "nodes", "docs"];
+    const VALID_VIEWS = ["create", "cutout", "works", "tasks", "nodes", "docs"];
     function viewFromLocation() {
       const cleanPath = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
@@ -2844,6 +3327,8 @@
       }
       if (target === "nodes") {
         fetchClusterNodes();
+      } else if (target === "cutout") {
+        refreshCutoutHealth();
       } else if (target === "docs") {
         renderApiDocs(currentDocsLang);
       } else if (target === "works" || target === "tasks") {
@@ -5178,6 +5663,409 @@ console.log(await res.json());`,
     };
     $("logout-btn").onclick = doLogout;
     $("mobile-logout-btn").onclick = doLogout;
+
+    // ================= Smart Cutout Studio =================
+    const cutoutState = {
+      sourceFile: null,
+      sourceUrl: null,
+      sourceW: 0,
+      sourceH: 0,
+      bg: "transparent",
+      outputFormat: "png",
+      backdrop: "checker",
+      viewMode: "compare",
+      splitPct: 50,
+      resultBlob: null,
+      resultUrl: null,
+      resultContentType: "image/png",
+      maskBlob: null,
+      maskUrl: null,
+      busy: false,
+      history: [],
+    };
+
+    async function refreshCutoutHealth() {
+      const badge = $("cutout-status-badge");
+      if (!badge) return;
+      try {
+        const r = await fetch("/health");
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d.cutoutAvailable) {
+          badge.textContent = "🟢 Vulkan GPU 就绪";
+          badge.style.color = "#4ade80";
+        } else {
+          badge.textContent = "🟠 暂无在线抠图节点";
+          badge.style.color = "#fbbf24";
+        }
+      } catch {}
+    }
+
+    function applyCutoutBackdrop() {
+      const wrap = $("cutout-canvas-wrap");
+      const cmpAfter = $("cutout-cmp-after-wrap");
+      const isChecker = cutoutState.backdrop === "checker";
+      for (const el of [wrap, cmpAfter]) {
+        el.classList.toggle("cutout-checker", isChecker);
+        el.style.backgroundColor = isChecker ? "" : cutoutState.backdrop;
+      }
+    }
+
+    function updateCutoutSplit(pct) {
+      cutoutState.splitPct = Math.max(0, Math.min(100, pct));
+      $("cutout-cmp-after-wrap").style.clipPath = `inset(0 0 0 ${cutoutState.splitPct}%)`;
+      $("cutout-cmp-divider").style.left = `${cutoutState.splitPct}%`;
+    }
+
+    function renderCutoutStage() {
+      const hasSrc = Boolean(cutoutState.sourceUrl);
+      const hasRes = Boolean(cutoutState.resultUrl);
+      const hasMask = Boolean(cutoutState.maskUrl);
+
+      $("cutout-stage-empty").classList.toggle("hidden", hasSrc);
+      $("cutout-run-btn").disabled = !hasSrc || cutoutState.busy;
+      $("cutout-dl-btn").disabled = !hasRes;
+      $("cutout-copy-btn").disabled = !hasRes;
+      $("cutout-send-create-btn").disabled = !hasRes;
+      $("cutout-dl-mask-btn").classList.toggle("hidden", !hasMask);
+
+      document.querySelectorAll("#cutout-mode-tabs .cutout-mode-btn").forEach((b) => {
+        const m = b.dataset.mode;
+        if (m === "original") b.disabled = !hasSrc;
+        else if (m === "compare" || m === "result") b.disabled = !hasRes;
+        else if (m === "mask") b.disabled = !hasMask;
+        b.classList.toggle("active", m === cutoutState.viewMode);
+      });
+
+      const cmpBox = $("cutout-compare-box");
+      const singleImg = $("cutout-single-img");
+
+      if (!hasSrc) {
+        cmpBox.classList.add("hidden");
+        singleImg.classList.add("hidden");
+        return;
+      }
+
+      if (cutoutState.viewMode === "compare" && hasRes) {
+        cmpBox.classList.remove("hidden");
+        singleImg.classList.add("hidden");
+        $("cutout-cmp-before").src = cutoutState.sourceUrl;
+        $("cutout-cmp-after").src = cutoutState.resultUrl;
+        updateCutoutSplit(cutoutState.splitPct);
+      } else {
+        cmpBox.classList.add("hidden");
+        singleImg.classList.remove("hidden");
+        if (cutoutState.viewMode === "mask" && hasMask) {
+          singleImg.src = cutoutState.maskUrl;
+        } else if (cutoutState.viewMode === "result" && hasRes) {
+          singleImg.src = cutoutState.resultUrl;
+        } else {
+          singleImg.src = cutoutState.sourceUrl;
+        }
+      }
+      applyCutoutBackdrop();
+    }
+
+    function setCutoutSourceFile(file) {
+      if (!file || !file.type.startsWith("image/")) {
+        toast("请上传 JPEG / PNG / WebP 图片", "err");
+        return;
+      }
+      if (cutoutState.sourceUrl && !cutoutState.history.some((h) => h.sourceUrl === cutoutState.sourceUrl)) {
+        URL.revokeObjectURL(cutoutState.sourceUrl);
+      }
+      cutoutState.sourceFile = file;
+      cutoutState.sourceUrl = URL.createObjectURL(file);
+      cutoutState.resultBlob = null;
+      cutoutState.resultUrl = null;
+      cutoutState.maskBlob = null;
+      cutoutState.maskUrl = null;
+      cutoutState.viewMode = "original";
+
+      $("cutout-drop-empty").classList.add("hidden");
+      $("cutout-drop-filled").classList.remove("hidden");
+      $("cutout-src-thumb").src = cutoutState.sourceUrl;
+      $("cutout-src-name").textContent = file.name || "pasted-image.png";
+      const kb = (file.size / 1024).toFixed(1);
+      $("cutout-src-meta").textContent = `${kb} KB`;
+
+      const img = new Image();
+      img.onload = () => {
+        cutoutState.sourceW = img.naturalWidth;
+        cutoutState.sourceH = img.naturalHeight;
+        $("cutout-src-meta").textContent = `${img.naturalWidth}×${img.naturalHeight} · ${kb} KB`;
+      };
+      img.src = cutoutState.sourceUrl;
+
+      renderCutoutStage();
+    }
+
+    function renderCutoutHistory() {
+      const strip = $("cutout-history-strip");
+      if (!cutoutState.history.length) {
+        strip.classList.add("hidden");
+        return;
+      }
+      strip.classList.remove("hidden");
+      strip.innerHTML = "";
+      cutoutState.history.forEach((h, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cutout-hist-item cutout-checker" + (h.resultUrl === cutoutState.resultUrl ? " active" : "");
+        btn.title = `${h.name} (${h.inferMs} ms)`;
+        btn.innerHTML = `<img src="${h.resultUrl}" alt="history" />`;
+        btn.onclick = () => {
+          cutoutState.sourceFile = h.sourceFile;
+          cutoutState.sourceUrl = h.sourceUrl;
+          cutoutState.resultBlob = h.resultBlob;
+          cutoutState.resultUrl = h.resultUrl;
+          cutoutState.resultContentType = h.resultContentType;
+          cutoutState.maskBlob = h.maskBlob;
+          cutoutState.maskUrl = h.maskUrl;
+          cutoutState.viewMode = "compare";
+          $("cutout-src-thumb").src = h.sourceUrl;
+          $("cutout-src-name").textContent = h.name;
+          $("cutout-m-infer").textContent = `${h.inferMs} ms`;
+          $("cutout-m-fg").textContent = h.fgPct;
+          $("cutout-m-worker").textContent = h.worker;
+          $("cutout-m-size").textContent = h.size;
+          $("cutout-telemetry").classList.remove("hidden");
+          renderCutoutStage();
+          renderCutoutHistory();
+        };
+        strip.appendChild(btn);
+      });
+    }
+
+    function b64ToBlob(b64, contentType) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: contentType });
+    }
+
+    async function runSmartCutout() {
+      if (!cutoutState.sourceFile || cutoutState.busy) return;
+      cutoutState.busy = true;
+      $("cutout-loading").classList.remove("hidden");
+      const t0 = performance.now();
+      const timer = setInterval(() => {
+        $("cutout-loading-text").textContent = `BiRefNet_dynamic Vulkan GPU 推理中... ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+      }, 100);
+      renderCutoutStage();
+
+      try {
+        const wantMask = $("cutout-return-mask").checked;
+        const form = new FormData();
+        form.append("image", cutoutState.sourceFile);
+        form.append("bg", cutoutState.bg);
+        form.append("output_format", cutoutState.outputFormat);
+        form.append("response_format", wantMask ? "b64_json" : "binary");
+        if (wantMask) form.append("return_mask", "1");
+
+        const headers = wantMask ? { Accept: "application/json" } : { Accept: "image/*" };
+        const res = await fetch("/v1/images/cutout", { method: "POST", headers, body: form });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error?.message || `HTTP ${res.status}`);
+        }
+
+        let inferMs = res.headers.get("X-Inference-Ms") || String(Math.round(performance.now() - t0));
+        let fgRatio = Number(res.headers.get("X-Foreground-Ratio") || "0");
+        let worker = res.headers.get("X-Cutout-Worker") || "local";
+        let sizeLabel = cutoutState.sourceW ? `${cutoutState.sourceW}×${cutoutState.sourceH}` : "-";
+
+        if (wantMask) {
+          const data = await res.json();
+          cutoutState.resultContentType = data.content_type || "image/png";
+          cutoutState.resultBlob = b64ToBlob(data.b64_json, cutoutState.resultContentType);
+          cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
+          if (data.mask_b64) {
+            cutoutState.maskBlob = b64ToBlob(data.mask_b64, "image/png");
+            cutoutState.maskUrl = URL.createObjectURL(cutoutState.maskBlob);
+          }
+          inferMs = String(data.inference_ms ?? inferMs);
+          fgRatio = Number(data.foreground_ratio ?? fgRatio);
+          if (data.width && data.height) sizeLabel = `${data.width}×${data.height}`;
+        } else {
+          cutoutState.resultContentType = res.headers.get("Content-Type") || "image/png";
+          cutoutState.resultBlob = await res.blob();
+          cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
+          cutoutState.maskBlob = null;
+          cutoutState.maskUrl = null;
+        }
+
+        const fgPct = `${(fgRatio * 100).toFixed(1)}%`;
+        $("cutout-m-infer").textContent = `${inferMs} ms`;
+        $("cutout-m-fg").textContent = fgPct;
+        $("cutout-m-worker").textContent = worker;
+        $("cutout-m-size").textContent = sizeLabel;
+        $("cutout-telemetry").classList.remove("hidden");
+
+        cutoutState.viewMode = "compare";
+        cutoutState.splitPct = 50;
+        cutoutState.history.unshift({
+          name: cutoutState.sourceFile.name || "cutout.png",
+          sourceFile: cutoutState.sourceFile,
+          sourceUrl: cutoutState.sourceUrl,
+          resultBlob: cutoutState.resultBlob,
+          resultUrl: cutoutState.resultUrl,
+          resultContentType: cutoutState.resultContentType,
+          maskBlob: cutoutState.maskBlob,
+          maskUrl: cutoutState.maskUrl,
+          inferMs,
+          fgPct,
+          worker,
+          size: sizeLabel,
+        });
+        if (cutoutState.history.length > 12) cutoutState.history.pop();
+        renderCutoutHistory();
+        toast(`抠图完成 (${inferMs} ms · ${worker})`);
+      } catch (err) {
+        toast(`抠图失败: ${err.message || err}`, "err");
+      } finally {
+        clearInterval(timer);
+        cutoutState.busy = false;
+        $("cutout-loading").classList.add("hidden");
+        renderCutoutStage();
+      }
+    }
+
+    // Bind Cutout UI events
+    const triggerCutoutFile = () => $("cutout-file-input").click();
+    $("cutout-dropzone").onclick = triggerCutoutFile;
+    $("cutout-stage-empty").onclick = triggerCutoutFile;
+    $("cutout-file-input").onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (f) setCutoutSourceFile(f);
+      e.target.value = "";
+    };
+    for (const zone of [$("cutout-dropzone"), $("cutout-canvas-wrap")]) {
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); $("cutout-dropzone").classList.add("dragover"); });
+      zone.addEventListener("dragleave", () => $("cutout-dropzone").classList.remove("dragover"));
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        $("cutout-dropzone").classList.remove("dragover");
+        const f = e.dataTransfer?.files?.[0];
+        if (f) setCutoutSourceFile(f);
+      });
+    }
+    window.addEventListener("paste", (e) => {
+      if (state.view !== "cutout") return;
+      const items = e.clipboardData?.items || [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) { setCutoutSourceFile(f); e.preventDefault(); break; }
+        }
+      }
+    });
+
+    document.querySelectorAll("#cutout-bg-seg .cutout-seg-btn").forEach((b) => {
+      b.onclick = () => {
+        cutoutState.bg = b.dataset.bg;
+        document.querySelectorAll("#cutout-bg-seg .cutout-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+        const jpgBtn = document.querySelector('#cutout-fmt-seg .cutout-seg-btn[data-fmt="jpeg"]');
+        if (cutoutState.bg === "transparent") {
+          jpgBtn.disabled = true;
+          if (cutoutState.outputFormat === "jpeg") {
+            cutoutState.outputFormat = "png";
+            document.querySelectorAll("#cutout-fmt-seg .cutout-seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.fmt === "png"));
+          }
+        } else {
+          jpgBtn.disabled = false;
+        }
+      };
+    });
+    document.querySelectorAll("#cutout-fmt-seg .cutout-seg-btn").forEach((b) => {
+      b.onclick = () => {
+        if (b.disabled) return;
+        cutoutState.outputFormat = b.dataset.fmt;
+        document.querySelectorAll("#cutout-fmt-seg .cutout-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+      };
+    });
+    document.querySelectorAll("#cutout-swatches .cutout-swatch").forEach((b) => {
+      b.onclick = () => {
+        cutoutState.backdrop = b.dataset.backdrop;
+        document.querySelectorAll("#cutout-swatches .cutout-swatch").forEach((x) => x.classList.toggle("active", x === b));
+        applyCutoutBackdrop();
+      };
+    });
+    $("cutout-custom-color").oninput = (e) => {
+      cutoutState.backdrop = e.target.value;
+      document.querySelectorAll("#cutout-swatches .cutout-swatch").forEach((x) => x.classList.remove("active"));
+      applyCutoutBackdrop();
+    };
+    document.querySelectorAll("#cutout-mode-tabs .cutout-mode-btn").forEach((b) => {
+      b.onclick = () => {
+        if (b.disabled) return;
+        cutoutState.viewMode = b.dataset.mode;
+        renderCutoutStage();
+      };
+    });
+    // Pointer drag for Before/After compare slider
+    (() => {
+      const box = $("cutout-compare-box");
+      let dragging = false;
+      const move = (clientX) => {
+        const rect = box.getBoundingClientRect();
+        if (!rect.width) return;
+        updateCutoutSplit(((clientX - rect.left) / rect.width) * 100);
+      };
+      box.addEventListener("pointerdown", (e) => { dragging = true; box.setPointerCapture(e.pointerId); move(e.clientX); });
+      box.addEventListener("pointermove", (e) => { if (dragging) move(e.clientX); });
+      box.addEventListener("pointerup", () => { dragging = false; });
+      box.addEventListener("pointercancel", () => { dragging = false; });
+    })();
+
+    $("cutout-run-btn").onclick = runSmartCutout;
+    $("cutout-open-docs-btn").onclick = () => {
+      setView("docs");
+      setTimeout(() => $("doc-cutout")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    };
+    $("cutout-dl-btn").onclick = () => {
+      if (!cutoutState.resultUrl) return;
+      const ext = cutoutState.resultContentType.includes("jpeg") ? "jpg" : cutoutState.resultContentType.includes("webp") ? "webp" : "png";
+      const base = (cutoutState.sourceFile?.name || "image").replace(/\.[^.]+$/, "");
+      const a = document.createElement("a");
+      a.href = cutoutState.resultUrl;
+      a.download = `${base}_cutout.${ext}`;
+      a.click();
+    };
+    $("cutout-dl-mask-btn").onclick = () => {
+      if (!cutoutState.maskUrl) return;
+      const base = (cutoutState.sourceFile?.name || "image").replace(/\.[^.]+$/, "");
+      const a = document.createElement("a");
+      a.href = cutoutState.maskUrl;
+      a.download = `${base}_mask.png`;
+      a.click();
+    };
+    $("cutout-copy-btn").onclick = async () => {
+      if (!cutoutState.resultBlob) return;
+      try {
+        let pngBlob = cutoutState.resultBlob;
+        if (pngBlob.type !== "image/png") {
+          const bmp = await createImageBitmap(pngBlob);
+          const c = document.createElement("canvas");
+          c.width = bmp.width; c.height = bmp.height;
+          c.getContext("2d").drawImage(bmp, 0, 0);
+          pngBlob = await new Promise((resolve) => c.toBlob(resolve, "image/png"));
+        }
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+        toast("已复制 PNG 到剪贴板");
+      } catch {
+        toast("浏览器不支持剪贴板写入图片，请点击下载", "err");
+      }
+    };
+    $("cutout-send-create-btn").onclick = async () => {
+      if (!cutoutState.resultBlob) return;
+      const ext = cutoutState.resultContentType.includes("jpeg") ? "jpg" : cutoutState.resultContentType.includes("webp") ? "webp" : "png";
+      const base = (cutoutState.sourceFile?.name || "cutout").replace(/\.[^.]+$/, "");
+      const file = new File([cutoutState.resultBlob], `${base}_cutout.${ext}`, { type: cutoutState.resultContentType });
+      await addRefFiles([file]);
+      setView("create");
+      toast("已将抠图添加到创作参考图");
+    };
 
     (async function bootstrapAuth() {
       try {
