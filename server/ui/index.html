@@ -842,13 +842,23 @@
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-lg);
-      max-width: 1220px;
+      max-width: min(96vw, 1520px);
       width: 100%;
-      height: min(88vh, 860px);
+      height: 94vh;
       display: grid;
-      grid-template-columns: minmax(0, 1.45fr) minmax(340px, 420px);
+      grid-template-columns: minmax(0, 1.85fr) minmax(320px, 380px);
       overflow: hidden;
     }
+    .modal.fullscreen-preview {
+      max-width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      border-radius: 0;
+      border: none;
+      grid-template-columns: 1fr;
+    }
+    .modal.fullscreen-preview .modal-side { display: none; }
+    .modal.fullscreen-preview .stage-close-btn { display: grid; }
     .modal-stage {
       position: relative;
       background: #07080c;
@@ -866,12 +876,12 @@
       position: absolute;
       top: 12px;
       right: 12px;
-      z-index: 8;
-      width: 36px;
-      height: 36px;
+      z-index: 28;
+      width: 38px;
+      height: 38px;
       border-radius: 99px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      background: rgba(11, 13, 18, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(11, 13, 18, 0.8);
       color: #fff;
       font-size: 16px;
       cursor: pointer;
@@ -880,6 +890,8 @@
       backdrop-filter: blur(8px);
     }
     .modal-stage img {
+      position: relative;
+      z-index: 1;
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
@@ -894,20 +906,21 @@
       position: absolute;
       top: 50%;
       transform: translateY(-50%);
-      width: 42px;
-      height: 42px;
+      z-index: 25;
+      width: 44px;
+      height: 44px;
       border-radius: 99px;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(11, 13, 18, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(11, 13, 18, 0.78);
       color: #fff;
-      font-size: 20px;
+      font-size: 22px;
       cursor: pointer;
       display: grid;
       place-items: center;
       backdrop-filter: blur(8px);
       transition: background 150ms var(--ease), transform 150ms var(--ease);
     }
-    .stage-nav:hover { background: rgba(99, 102, 241, 0.85); }
+    .stage-nav:hover { background: rgba(99, 102, 241, 0.88); }
     .stage-nav.prev { left: 16px; }
     .stage-nav.next { right: 16px; }
     .stage-counter {
@@ -915,15 +928,38 @@
       bottom: 14px;
       left: 50%;
       transform: translateX(-50%);
+      z-index: 26;
       padding: 4px 12px;
       border-radius: 99px;
       background: rgba(11, 13, 18, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: #f1f5f9;
       font-size: 12px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       backdrop-filter: blur(8px);
+    }
+    .node-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+      border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+      color: var(--text);
+      white-space: nowrap;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .task-err-line {
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: #f87171;
+      word-break: break-word;
     }
 
     .modal-side {
@@ -1296,9 +1332,10 @@
       .try-head { flex-direction: column; align-items: stretch; }
       #try-opt-input { width: 100% !important; min-height: 42px; }
 
-      /* Fullscreen Mobile Lightbox */
+      /* Fullscreen Mobile Lightbox (100% viewport image + slide-up details sheet) */
       .modal-bg { padding: 0; }
       .modal {
+        position: relative;
         width: 100%;
         height: 100vh;
         height: 100dvh;
@@ -1306,17 +1343,42 @@
         border-radius: 0;
         border: none;
         grid-template-columns: 1fr;
-        grid-template-rows: minmax(0, 60dvh) minmax(0, 1fr);
+        grid-template-rows: 1fr;
       }
-      .stage-nav { width: 38px; height: 38px; font-size: 20px; }
+      .modal-stage {
+        width: 100%;
+        height: 100dvh;
+      }
+      .stage-close-btn { display: grid; }
+      .stage-nav { width: 40px; height: 40px; font-size: 22px; }
       .stage-nav.prev { left: 10px; }
       .stage-nav.next { right: 10px; }
-      .compare-toolbar { top: 10px; padding: 4px 10px; font-size: 11.5px; max-width: calc(100% - 110px); overflow-x: auto; }
+      .compare-toolbar { top: 12px; padding: 4px 10px; font-size: 11.5px; max-width: calc(100% - 120px); overflow-x: auto; }
       .compare-btn { padding: 4px 9px; font-size: 11.5px; white-space: nowrap; }
-      .viewer-filmstrip { max-width: calc(100% - 124px); bottom: 10px; padding: 5px 8px; }
+      .viewer-filmstrip { max-width: calc(100% - 24px); bottom: calc(60px + env(safe-area-inset-bottom)); padding: 5px 8px; }
       .filmstrip-thumb { width: 42px; height: 42px; }
-      .viewer-zoom-hud { bottom: 10px; right: 10px; padding: 4px 8px; font-size: 12px; }
-      .modal-side { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
+      .viewer-zoom-hud { bottom: calc(14px + env(safe-area-inset-bottom)); right: 12px; padding: 5px 10px; font-size: 12.5px; }
+      .modal-side {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 76dvh;
+        border-left: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 18px 18px 0 0;
+        background: var(--surface-1);
+        box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.6);
+        padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+        gap: 12px;
+        z-index: 36;
+        overflow-y: auto;
+        transform: translateY(105%);
+        transition: transform 220ms var(--ease);
+      }
+      .modal.mobile-details-open .modal-side {
+        transform: translateY(0);
+      }
       .modal-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
       .modal-actions .btn { min-height: 42px; font-size: 13.5px; }
 
@@ -1350,7 +1412,7 @@
     }
     .opt-notes.hidden { display: none; }
     .compare-toolbar {
-      position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6;
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 26;
       display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
       background: rgba(15, 17, 21, 0.78); backdrop-filter: blur(10px);
       border: 1px solid rgba(255,255,255,0.16); color: #fff; font-size: 12px;
@@ -1399,10 +1461,10 @@
       font-size: 13px; border: none; cursor: pointer;
     }
     .viewer-zoom-hud {
-      position: absolute; bottom: 14px; right: 16px; z-index: 6;
+      position: absolute; bottom: 14px; right: 16px; z-index: 26;
       display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px;
-      background: rgba(15, 17, 21, 0.78); backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.16); color: #fff; font-size: 12px;
+      background: rgba(15, 17, 21, 0.82); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.18); color: #fff; font-size: 12px;
       font-variant-numeric: tabular-nums;
     }
     .viewer-zoom-hud.hidden { display: none; }
@@ -1427,7 +1489,7 @@
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 6;
+      z-index: 26;
       max-width: calc(100% - 220px);
       display: flex;
       align-items: center;
@@ -2591,6 +2653,7 @@
           <button type="button" id="zoom-out-btn" title="缩小 (-)">−</button>
           <button type="button" id="zoom-reset-btn" title="还原 100% (0 / 双击)">100%</button>
           <button type="button" id="zoom-in-btn" title="以中心放大 (+)">+</button>
+          <button type="button" id="viewer-fullscreen-btn" title="切换全屏看图 / 作品详情">⛶ 全屏</button>
         </div>
       </div>
       <div class="modal-side">
@@ -2915,6 +2978,13 @@
 
     function fmtSec(ms) { return ms ? (ms / 1000).toFixed(1) + "s" : "-"; }
     function fmtTime(ts) { return new Date(ts).toLocaleString("zh-CN", { hour12: false }); }
+    function extractNodeName(item) {
+      if (item && item.workerId && String(item.workerId).trim()) return String(item.workerId).trim();
+      const b = String(item?.backend || "");
+      const atIdx = b.indexOf("@");
+      if (atIdx >= 0 && atIdx < b.length - 1) return b.slice(atIdx + 1).trim();
+      return "本机";
+    }
 
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
@@ -2923,6 +2993,7 @@
       const batchBadge = totalInBatch > 1
         ? `<span class="tag bl">${item.status === "running" ? "⏳" : "🖼️"} ${batchIdx + 1}/${totalInBatch}</span>`
         : "";
+      const nodeName = extractNodeName(item);
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
@@ -2935,6 +3006,7 @@
         <div class="card-body">
           <div class="card-prompt"></div>
           <div class="card-meta">
+            <span class="node-pill" title="生成节点: ${esc(nodeName)}">🖥️ ${esc(nodeName)}</span>
             <span>${Number(item.width)}×${Number(item.height)}</span>
             <span>${esc(fmtTime(item.createdAt))}</span>
           </div>
@@ -3022,20 +3094,26 @@
           for (const item of state.items) {
             const row = document.createElement("div");
             row.className = "task-row";
+            const nodeName = extractNodeName(item);
             const thumbHtml = item.files[0]
               ? `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
               : `<div class="task-thumb"></div>`;
+            const errHtml = item.status === "error" && item.errorMessage
+              ? `<div class="task-err-line">❌ ${esc(item.errorMessage)}</div>`
+              : "";
             row.innerHTML = `
               ${thumbHtml}
               <div class="task-info">
                 <div class="task-prompt"></div>
                 <div class="task-sub">
                   <span class="pill ${esc(item.status)}">${esc(item.status)}</span>
+                  <span class="node-pill" title="执行节点">🖥️ ${esc(nodeName)}</span>
                   <span>来源: ${esc(item.source)}</span>
                   <span>${Number(item.width)}×${Number(item.height)}</span>
                   <span>总耗时: ${esc(fmtSec(item.timings?.totalMs))}</span>
                   <span>${esc(fmtTime(item.createdAt))}</span>
                 </div>
+                ${errHtml}
               </div>
             `;
             row.querySelector(".task-prompt").textContent = item.prompt;
@@ -3181,7 +3259,9 @@
         $("viewer-neg-wrap").classList.add("hidden");
       }
 
+      const nodeName = extractNodeName(item);
       $("viewer-kv").innerHTML = `
+        <div class="kv"><span>生成节点</span><span class="node-pill">🖥️ ${esc(nodeName)}</span></div>
         <div class="kv"><span>模型 / 来源</span>${esc(item.model)} · ${esc(item.source)}</div>
         <div class="kv"><span>分辨率</span>${Number(item.width)} × ${Number(item.height)}</div>
         <div class="kv"><span>Seed / Steps</span>${esc(item.seed ?? "随机")} · ${esc(item.steps ?? "-")} 步</div>
@@ -3193,8 +3273,32 @@
         ? `Text Encoder: ${(t.textEncoderMs ?? 0).toFixed(0)} ms\nVision / VAE Enc: ${(t.visionMs ?? 0).toFixed(0)} / ${(t.vaeEncoderMs ?? 0).toFixed(0)} ms\nDiT Transformer: ${(t.transformerMs ?? 0).toFixed(0)} ms\nVAE Decoder: ${(t.vaeDecoderMs ?? 0).toFixed(0)} ms\nTotal: ${(t.totalMs ?? 0).toFixed(0)} ms`
         : "暂无耗时数据";
 
+      updateViewerFullscreenBtn();
       $("viewer-modal").classList.add("open");
     }
+
+    function isMobileViewport() { return window.innerWidth <= 768; }
+    function updateViewerFullscreenBtn() {
+      const btn = $("viewer-fullscreen-btn");
+      const modal = $("viewer-modal").querySelector(".modal");
+      if (!btn || !modal) return;
+      if (isMobileViewport()) {
+        btn.textContent = modal.classList.contains("mobile-details-open") ? "⛶ 看大图" : "📋 详情";
+      } else {
+        btn.textContent = modal.classList.contains("fullscreen-preview") ? "📋 详情" : "⛶ 全屏";
+      }
+    }
+    $("viewer-fullscreen-btn").onclick = (e) => {
+      e.stopPropagation();
+      const modal = $("viewer-modal").querySelector(".modal");
+      if (!modal) return;
+      if (isMobileViewport()) {
+        modal.classList.toggle("mobile-details-open");
+      } else {
+        modal.classList.toggle("fullscreen-preview");
+      }
+      updateViewerFullscreenBtn();
+    };
 
     $("compare-toggle-btn").onclick = (e) => {
       e.stopPropagation();
@@ -3230,6 +3334,11 @@
     }
 
     function closeViewer() {
+      const modal = $("viewer-modal").querySelector(".modal");
+      if (modal) {
+        modal.classList.remove("mobile-details-open");
+        modal.classList.remove("fullscreen-preview");
+      }
       $("viewer-modal").classList.remove("open");
       state.viewerIndex = -1;
     }
