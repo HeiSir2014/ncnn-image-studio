@@ -284,13 +284,35 @@ async function installPrebuiltBinaries(opts: SetupOptions): Promise<void> {
 
     console.log(`[setup] Extracting ${asset.name}...`);
     if (assetName.endsWith(".zip")) {
-      const proc = Bun.spawnSync(
-        process.platform === "win32"
-          ? ["powershell", "-NoProfile", "-Command", `Expand-Archive -Force -Path '${archivePath}' -DestinationPath '${extractDir}'`]
-          : ["unzip", "-o", archivePath, "-d", extractDir],
-        { stdout: "inherit", stderr: "inherit" }
-      );
-      if (proc.exitCode !== 0) throw new Error(`Failed to extract ${assetName}`);
+      let extracted = false;
+      if (process.platform === "win32") {
+        // Prefer built-in bsdtar (tar.exe on Windows 10/11) to avoid PowerShell 5.1/7 Expand-Archive module conflicts.
+        const tarProc = Bun.spawnSync(["tar.exe", "-xf", archivePath, "-C", extractDir], {
+          stdout: "inherit",
+          stderr: "inherit",
+        });
+        if (tarProc.exitCode === 0) {
+          extracted = true;
+        } else {
+          const psProc = Bun.spawnSync(
+            [
+              "powershell",
+              "-NoProfile",
+              "-Command",
+              `$ErrorActionPreference='Stop'; Expand-Archive -Force -Path '${archivePath}' -DestinationPath '${extractDir}'`,
+            ],
+            { stdout: "inherit", stderr: "inherit" }
+          );
+          extracted = psProc.exitCode === 0;
+        }
+      } else {
+        const proc = Bun.spawnSync(["unzip", "-o", archivePath, "-d", extractDir], {
+          stdout: "inherit",
+          stderr: "inherit",
+        });
+        extracted = proc.exitCode === 0;
+      }
+      if (!extracted) throw new Error(`Failed to extract ${assetName}`);
     } else {
       const proc = Bun.spawnSync(["tar", "-xzf", archivePath, "-C", extractDir], {
         stdout: "inherit",
@@ -312,10 +334,13 @@ async function installPrebuiltBinaries(opts: SetupOptions): Promise<void> {
       return out;
     };
 
+    let installedAddon = false;
+    let installedLib = false;
     for (const file of walk(extractDir)) {
       const base = path.basename(file);
       if (base === "qwenimage_native.node") {
         fs.copyFileSync(file, targetAddon);
+        installedAddon = true;
         console.log(`  [install] server/native/${base}`);
       } else if (
         base === libName ||
@@ -325,11 +350,17 @@ async function installPrebuiltBinaries(opts: SetupOptions): Promise<void> {
       ) {
         const dest = path.join(BIN_DIR, base);
         fs.copyFileSync(file, dest);
+        if (base === libName) installedLib = true;
         if (process.platform !== "win32" && !base.endsWith(".dll")) {
           fs.chmodSync(dest, 0o755);
         }
         console.log(`  [install] bin/${base}`);
       }
+    }
+    if (!installedAddon || !installedLib) {
+      throw new Error(
+        `Archive ${assetName} did not yield required binaries (addon=${installedAddon}, ${libName}=${installedLib}).`
+      );
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
