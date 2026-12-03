@@ -80,7 +80,12 @@ if (cfg.role === "worker") {
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   const hub =
     cfg.role === "gateway"
-      ? new WorkerHub({ logger, graceMs: cfg.workerResumeGraceMs })
+      ? new WorkerHub({
+          logger,
+          graceMs: cfg.workerResumeGraceMs,
+          initialNodeSpeeds: history.getRecentWorkerAvgMs(),
+          onJobAssigned: (jobId, workerId) => history.assignJobWorker(jobId, workerId),
+        })
       : null;
 
   const listPresets = (): EngineDescriptor[] =>

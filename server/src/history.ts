@@ -216,6 +216,72 @@ export class HistoryStore {
     return next === 1;
   }
 
+  assignJobWorker(id: string, workerId: string): void {
+    if (!id || !workerId) return;
+    this.db
+      .query(`UPDATE generations SET worker_id = ? WHERE id = ?`)
+      .run(workerId, id);
+  }
+
+  getRecentWorkerAvgMs(limitPerWorker = 10): Record<string, number> {
+    const rows = this.db
+      .query(
+        `SELECT worker_id, timings_json, created_at, finished_at, files_json
+         FROM generations
+         WHERE status = 'done' AND worker_id IS NOT NULL AND worker_id != ''
+         ORDER BY created_at DESC
+         LIMIT 200`
+      )
+      .all() as Array<{
+        worker_id: string;
+        timings_json: string | null;
+        created_at: number;
+        finished_at: number | null;
+        files_json: string | null;
+      }>;
+
+    const buckets = new Map<string, number[]>();
+    for (const r of rows) {
+      const list = buckets.get(r.worker_id) ?? [];
+      if (list.length >= limitPerWorker) continue;
+      let totalMs = 0;
+      let imgCount = 1;
+      try {
+        const files = JSON.parse(r.files_json ?? "[]") as string[];
+        if (Array.isArray(files) && files.length > 0) imgCount = files.length;
+      } catch {
+        // ignore
+      }
+      try {
+        const t = JSON.parse(r.timings_json ?? "{}") as { totalMs?: number };
+        if (typeof t.totalMs === "number" && Number.isFinite(t.totalMs) && t.totalMs > 0) {
+          totalMs = t.totalMs;
+        }
+      } catch {
+        // ignore
+      }
+      if (totalMs <= 0 && r.finished_at && r.finished_at > r.created_at) {
+        totalMs = r.finished_at - r.created_at;
+      }
+      if (totalMs > 0) {
+        list.push(totalMs / imgCount);
+        buckets.set(r.worker_id, list);
+      }
+    }
+
+    const out: Record<string, number> = {};
+    for (const [wid, samples] of buckets.entries()) {
+      if (samples.length === 0) continue;
+      // Exponential weighted average from oldest -> newest among the recent samples
+      let ewma = samples[samples.length - 1];
+      for (let i = samples.length - 2; i >= 0; i--) {
+        ewma = 0.35 * samples[i] + 0.65 * ewma;
+      }
+      out[wid] = Math.round(ewma);
+    }
+    return out;
+  }
+
   updateJobProgress(id: string, files: string[], timings: StageTimings): void {
     this.db
       .query(

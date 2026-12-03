@@ -87,13 +87,28 @@ const DEFAULT_CAPABILITIES: EngineCapabilities = {
 
 export class WorkerHub {
   private readonly sessions = new Map<string, WorkerSession>();
+  private readonly historicalSpeeds = new Map<string, number>();
+  private readonly onJobAssigned?: (jobId: string, workerId: string) => void;
   private readonly logger?: RotatingLogger;
   private readonly graceMs: number;
   private readonly pingTimer: ReturnType<typeof setInterval>;
 
-  constructor(opts: { logger?: RotatingLogger; graceMs?: number }) {
+  constructor(opts: {
+    logger?: RotatingLogger;
+    graceMs?: number;
+    initialNodeSpeeds?: Record<string, number>;
+    onJobAssigned?: (jobId: string, workerId: string) => void;
+  }) {
     this.logger = opts.logger;
     this.graceMs = Math.max(5_000, opts.graceMs ?? 90_000);
+    this.onJobAssigned = opts.onJobAssigned;
+    if (opts.initialNodeSpeeds) {
+      for (const [wid, ms] of Object.entries(opts.initialNodeSpeeds)) {
+        if (Number.isFinite(ms) && ms > 0) {
+          this.historicalSpeeds.set(wid, Math.round(ms));
+        }
+      }
+    }
     this.pingTimer = setInterval(() => this.heartbeatTick(), 15_000);
   }
 
@@ -357,7 +372,7 @@ export class WorkerHub {
         failedJobs: 0,
         totalImages: 0,
         totalJobMs: 0,
-        ewmaJobMs: null,
+        ewmaJobMs: this.historicalSpeeds.get(workerId) ?? null,
         resumeCount: 0,
         nextServerSeq: 1,
         lastWorkerSeq: 0,
@@ -431,6 +446,7 @@ export class WorkerHub {
       const perImgMs = pureMs / Math.max(1, receivedCount);
       session.ewmaJobMs =
         session.ewmaJobMs === null ? perImgMs : Math.round(0.35 * perImgMs + 0.65 * session.ewmaJobMs);
+      this.historicalSpeeds.set(session.workerId, session.ewmaJobMs);
       if (session.activeJobId === header.jobId) session.activeJobId = null;
       if (job.signal && job.onAbort) {
         job.signal.removeEventListener("abort", job.onAbort);
@@ -460,9 +476,11 @@ export class WorkerHub {
       return s.ewmaJobMs;
     }
     const gpu = (s.gpuName || "").toLowerCase();
-    if (/apple\s+m[1-9]|moltenvk/.test(gpu)) return 55_000;
-    if (/rtx|geforce|a100|h100|l40|radeon\s+rx/.test(gpu)) return 18_000;
-    return 30_000;
+    // Conservative cold-start defaults when a worker has zero historical DB samples:
+    // Apple Silicon unified memory is much slower than discrete desktop GPUs on 4-step DiT edits.
+    if (/apple\s+m[1-9]|moltenvk/.test(gpu)) return 240_000;
+    if (/rtx|geforce|a100|h100|l40|radeon\s+rx/.test(gpu)) return 35_000;
+    return 90_000;
   }
 
   private estimateWorkerEtaMs(s: WorkerSession, modelId: string): number {
@@ -480,15 +498,16 @@ export class WorkerHub {
     }
     const isHot = s.modelsLoaded && s.activeModelId?.toLowerCase() === modelId.toLowerCase();
     const isApple = /apple\s+m[1-9]|moltenvk/i.test(s.gpuName || "");
-    const coldPenaltyMs = isHot ? 0 : isApple ? 15_000 : 8_000;
-    // Penalize GPUs whose VRAM is heavily occupied by unrelated local processes (e.g. TTS/LLM)
+    const coldPenaltyMs = isHot ? 0 : isApple ? 25_000 : 8_000;
+    // Penalize GPUs whose free VRAM is severely occupied by unrelated local processes (e.g. local LLM/TTS).
+    // Use <8.5 GB free threshold (Windows DWM/browsers normally use 2-5 GB on 16 GB cards) and a moderate 60s penalty.
     const externalVramBusy =
       !s.modelsLoaded &&
       typeof s.vramTotalMb === "number" &&
       typeof s.vramUsedMb === "number" &&
       s.vramTotalMb > 0 &&
-      s.vramTotalMb - s.vramUsedMb < 11_000;
-    const vramPenaltyMs = externalVramBusy ? 180_000 : 0;
+      s.vramTotalMb - s.vramUsedMb < 8_500;
+    const vramPenaltyMs = externalVramBusy ? 60_000 : 0;
     const rttMs = s.rttMs ?? 20;
     return Math.round(queueWaitMs + coldPenaltyMs + vramPenaltyMs + estJobMs + rttMs);
   }
@@ -708,6 +727,12 @@ export class WorkerHub {
     const jobId = options.jobId || crypto.randomUUID();
     const refs = options.refImageBuffers ?? [];
     const batch = Math.max(1, options.batch ?? 1);
+    // Persist worker attribution immediately on dispatch so running/failed/cancelled/interrupted jobs record the true worker.
+    try {
+      this.onJobAssigned?.(jobId, session.workerId);
+    } catch {
+      // ignore DB attribution error
+    }
 
     return new Promise<GenerateResult>((resolve, reject) => {
       const pending: PendingJob = {
@@ -732,9 +757,18 @@ export class WorkerHub {
 
       if (options.signal) {
         const onAbort = () => {
+          const elapsedMs = Math.max(0, Date.now() - pending.createdAt);
+          const curEst = this.estimateNodeSpeedMs(session);
+          // If a client cancelled a slow job after waiting longer than our estimate, nudge EWMA upward
+          if (elapsedMs > curEst) {
+            const nudged = Math.round(0.5 * elapsedMs + 0.5 * curEst);
+            session.ewmaJobMs = nudged;
+            this.historicalSpeeds.set(session.workerId, nudged);
+          }
           this.logger?.info("cluster", "forwarding client abort as job.cancel to worker", {
             workerId: session.workerId,
             jobId,
+            elapsedMs,
           });
           const cancelHeader: JobCancelHeader = {
             type: "job.cancel",
