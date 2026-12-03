@@ -24,6 +24,7 @@ Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, fea
 - **Unified OpenAI-Compatible API + Advanced Extensions**:
   - `POST /v1/images/generations` — Text-to-Image, JSON Multi-Reference Editing (`images: string[]`, 1–10 images), ControlNet (`control_image` + `control_scale`), native RGBA transparent output, SSE streaming progress & cancellation.
   - `POST /v1/images/edits` — Multipart Multi-Reference Editing (1–10 images).
+  - `POST /v1/images/cutout` — High-precision background removal powered by `BiRefNet_dynamic` with custom Vulkan `MatMul` / `ExpandDims` / `DeformableConv2D` ops + BF16/FP16 CoopMat (**~165 ms** pure inference / **~211 ms** end-to-end on RTX 4070 Ti SUPER), supporting explicit `response_format` (`binary` / `b64_json`) + HTTP `Accept` content negotiation and optional grayscale mask output.
   - `GET /v1/models`, `GET /openapi.json`, `GET /health`, `POST /api/unload`, `POST /api/optimize-prompt`.
 - **Modern Studio WebUI** (`server/ui/index.html`):
   - Before / After split comparison slider, zoom/pan Lightbox with filmstrip, DeepSeek Vision Prompt Optimizer with 1-click Undo, Style Presets, 1-Click Remix, Favorites, Dark/Light themes, interactive API Docs, and Cluster Monitor.
@@ -168,6 +169,7 @@ bun run worker
 | `QI_GPU_ID` | auto | Vulkan GPU device index (`-1` = CPU) |
 | `QI_DLL_PATH` | auto | Override `qwenimage_c.{dll,so,dylib}` path (auto-searches `bin/` → `server/native/` → build dir) |
 | `QI_MODEL_DIR` | auto | Override custom model directory |
+| `QI_CUTOUT_MODEL_DIR` | `models/birefnet-dynamic` | BiRefNet_dynamic cutout model directory (cutout auto-disables if absent) |
 | `HF_ENDPOINT` | `https://huggingface.co` | HuggingFace endpoint/mirror URL |
 | `HF_TOKEN` | empty | Optional HuggingFace access token |
 | `DEEPSEEK_API_KEY` | empty | Enables Studio AI Prompt Optimization |
@@ -196,6 +198,15 @@ curl -X POST http://127.0.0.1:8787/v1/images/generations \
     "size": "1024x1024",
     "response_format": "url"
   }'
+
+# Background removal (binary white-background JPEG by default)
+curl -X POST http://127.0.0.1:8787/v1/images/cutout \
+  -F "image=@input.jpg" -F "bg=white" -o cutout_white.jpg
+
+# Background removal (transparent PNG + grayscale mask via response_format=b64_json or Accept: application/json)
+curl -X POST http://127.0.0.1:8787/v1/images/cutout \
+  -H "Accept: application/json" \
+  -F "image=@input.jpg" -F "bg=transparent" -F "response_format=b64_json" -F "return_mask=1"
 ```
 
 ---
@@ -229,6 +240,7 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 - [10-Case SOTA Studio Evaluation Report (T2I & Multi-Ref Editing)](docs/sota-evaluation-report.md)
 - [Quantization & Zero-Python API Design Plan](docs/quantization-and-api-plan.md)
 - [sd.cpp vs ncnn-vulkan Deep Dive](docs/sdcpp-vs-ncnn-research.md)
+- [BiRefNet_dynamic ncnn Vulkan Cutout & Cluster Handoff](docs/birefnet-ncnn-gpu-handoff.md)
 - [HuggingFace Model Card](docs/huggingface-model-card.md)
 
 ---

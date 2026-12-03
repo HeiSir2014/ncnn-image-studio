@@ -2426,6 +2426,7 @@
               <button type="button" class="docs-toc-link" data-target="doc-stream">⚡ SSE 流式与实时取消</button>
               <button type="button" class="docs-toc-link" data-target="doc-edits">🖼️ 多图编辑 (Edits)</button>
               <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
+              <button type="button" class="docs-toc-link" data-target="doc-cutout">✂️ 智能抠图 (Cutout)</button>
               <button type="button" class="docs-toc-link" data-target="doc-optimize">🧠 DeepSeek 提示词优化</button>
               <button type="button" class="docs-toc-link" data-target="doc-cluster">🖥️ 集群管控与错误码</button>
             </nav>
@@ -2562,6 +2563,35 @@
                 <div class="doc-code-box">
                   <div class="doc-code-head"><span>ControlNet 白模控图 &amp; 透明背景调用示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-controlnet">复制</button></div>
                   <pre class="doc-code-pre" id="code-controlnet"></pre>
+                </div>
+              </article>
+
+              <!-- 5.8 BiRefNet Cutout -->
+              <article class="doc-section" id="doc-cutout">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/cutout</code>
+                  <h2>高精度智能抠图（BiRefNet_dynamic · ncnn Vulkan）</h2>
+                </div>
+                <p class="doc-desc">
+                  基于共享骨干 FP16 <strong>BiRefNet_dynamic</strong> 的高精度发丝/绒边级抠图接口，使用 <code>multipart/form-data</code> 上传原图，自动调度到具备抠图能力的本地或集群 GPU 节点。支持 <strong>显式 <code>response_format</code> + HTTP <code>Accept</code> 内容协商</strong>，兼顾图片二进制直出与结构化 JSON 响应。
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>参数</th><th>类型</th><th>默认值</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>image</code></td><td>file (必填)</td><td>-</td><td>原图文件（JPEG / PNG / WebP）</td></tr>
+                    <tr><td><code>bg</code></td><td>string</td><td><code>white</code></td><td><code>white</code>（白底合成）或 <code>transparent</code>（保留透明 Alpha 通道）</td></tr>
+                    <tr><td><code>output_format</code></td><td>string</td><td>自动</td><td><code>jpeg</code> / <code>png</code> / <code>webp</code>；留空时 <code>white</code> 默认 <code>jpeg</code>，<code>transparent</code> 默认 <code>png</code>（透明模式传 <code>jpeg</code> 会自动回退 <code>png</code>）</td></tr>
+                    <tr><td><code>response_format</code></td><td>string</td><td>按 <code>Accept</code> 协商（默认 <code>binary</code>）</td><td><code>binary</code>（直出图片二进制流）或 <code>b64_json</code>（返回 JSON 含 <code>b64_json</code>、<code>mask_b64</code> 与耗时统计）；优先级高于 <code>Accept</code> 头</td></tr>
+                    <tr><td><code>return_mask</code></td><td>string</td><td><code>0</code></td><td>设为 <code>1</code> 时在 JSON 响应中额外返回灰度 PNG mask（<code>mask_b64</code>）；需配合 <code>response_format=b64_json</code> 或 <code>Accept: application/json</code>，与 <code>binary</code> 同时使用返回 <code>400</code></td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-callout">
+                  💡 <strong>响应头一致性</strong>：无论是二进制还是 JSON 模式，均携带 <code>Vary: Accept</code>、<code>X-Inference-Ms</code>、<code>X-Model</code>、<code>X-Foreground-Ratio</code>、<code>X-Cutout-Worker</code> 及 <code>Access-Control-Expose-Headers</code>；无可用抠图节点时返回 <code>503 Service Unavailable</code>。
+                </div>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>智能抠图调用示例（二进制直出 &amp; JSON/Mask）</span><button type="button" class="doc-copy-btn" data-copy-id="code-cutout">复制</button></div>
+                  <pre class="doc-code-pre" id="code-cutout"></pre>
                 </div>
               </article>
 
@@ -4763,6 +4793,22 @@ curl -s ${origin}/v1/images/generations \\
   -H "Authorization: Bearer $AGI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"qwen-image-2.1-4step","prompt":"极简蓝白几何科技感 App 图标","background":"transparent","output_format":"png","response_format":"b64_json"}'`,
+          cutout:
+`# 1) 白底 JPEG 二进制直出（默认 binary）
+curl -s ${origin}/v1/images/cutout \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -F "image=@input.jpg" \\
+  -F "bg=white" \\
+  -o cutout_white.jpg
+
+# 2) 透明 PNG + 灰度 Mask（显式 response_format=b64_json，或传 -H "Accept: application/json"）
+curl -s ${origin}/v1/images/cutout \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Accept: application/json" \\
+  -F "image=@input.jpg" \\
+  -F "bg=transparent" \\
+  -F "response_format=b64_json" \\
+  -F "return_mask=1"`,
           opt:
 `curl -s ${origin}/api/optimize-prompt \\
   -H "Authorization: Bearer $AGI_API_KEY" \\
@@ -4846,6 +4892,37 @@ resp = client.images.generate(
     extra_body={"background": "transparent", "output_format": "png"},
     response_format="b64_json",
 )`,
+          cutout:
+`import base64, httpx, os
+
+# 1) 二进制直出（白底 JPEG）
+with open("input.jpg", "rb") as f:
+    r = httpx.post(
+        "${origin}/v1/images/cutout",
+        headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+        data={"bg": "white"},
+        files={"image": ("input.jpg", f, "image/jpeg")},
+        timeout=60,
+    )
+    r.raise_for_status()
+    open("cutout_white.jpg", "wb").write(r.content)
+    print("infer_ms:", r.headers.get("X-Inference-Ms"))
+
+# 2) JSON 模式（透明 PNG + 灰度 Mask）
+with open("input.jpg", "rb") as f:
+    r = httpx.post(
+        "${origin}/v1/images/cutout",
+        headers={
+            "Authorization": f"Bearer {os.environ['AGI_API_KEY']}",
+            "Accept": "application/json",
+        },
+        data={"bg": "transparent", "response_format": "b64_json", "return_mask": "1"},
+        files={"image": ("input.jpg", f, "image/jpeg")},
+        timeout=60,
+    )
+    payload = r.json()
+    open("cutout.png", "wb").write(base64.b64decode(payload["b64_json"]))
+    open("mask.png", "wb").write(base64.b64decode(payload["mask_b64"]))`,
           opt:
 `import httpx, os
 
@@ -4932,6 +5009,36 @@ const transparentRes = await fetch("${origin}/v1/images/generations", {
     response_format: "b64_json",
   }),
 });`,
+          cutout:
+`// 1) 二进制直出（透明 PNG）
+const form1 = new FormData();
+form1.append("image", Bun.file("input.jpg"));
+form1.append("bg", "transparent");
+
+const binRes = await fetch("${origin}/v1/images/cutout", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.AGI_API_KEY}\` },
+  body: form1,
+});
+await Bun.write("cutout.png", await binRes.arrayBuffer());
+
+// 2) JSON 模式（含 b64_json + mask_b64 + timings_ms）
+const form2 = new FormData();
+form2.append("image", Bun.file("input.jpg"));
+form2.append("bg", "transparent");
+form2.append("response_format", "b64_json");
+form2.append("return_mask", "1");
+
+const jsonRes = await fetch("${origin}/v1/images/cutout", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    Accept: "application/json",
+  },
+  body: form2,
+});
+const data = await jsonRes.json();
+console.log(data.inference_ms, data.foreground_ratio);`,
           opt:
 `const res = await fetch("${origin}/api/optimize-prompt", {
   method: "POST",
@@ -4952,6 +5059,7 @@ console.log(await res.json());`,
       $("code-sse").textContent = s.sse;
       $("code-edit").textContent = s.edit;
       $("code-controlnet").textContent = s.controlnet;
+      $("code-cutout").textContent = s.cutout;
       $("code-opt").textContent = s.opt;
     }
 

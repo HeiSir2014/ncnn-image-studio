@@ -1,10 +1,22 @@
 import type { ServerWebSocket } from "bun";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver } from "../engines/driver";
 import type { RotatingLogger } from "../logger";
-import type { EngineStatus, GeneratedImage, GenerateOptions, GenerateResult, StageTimings } from "../types";
+import type {
+  CutoutOptions,
+  CutoutResult,
+  EngineStatus,
+  GeneratedImage,
+  GenerateOptions,
+  GenerateResult,
+  StageTimings,
+} from "../types";
 import {
   decodeEnvelope,
   encodeEnvelope,
+  type CutoutDispatchHeader,
+  type CutoutErrorHeader,
+  type CutoutMaskHeader,
+  type CutoutResultHeader,
   type EnvelopeHeader,
   type JobCancelHeader,
   type JobControlHeader,
@@ -43,6 +55,16 @@ interface PendingJob {
   createdAt: number;
 }
 
+interface PendingCutout {
+  jobId: string;
+  maskData?: Buffer;
+  resolve: (result: CutoutResult) => void;
+  reject: (err: Error) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  createdAt: number;
+}
+
 interface WorkerSession {
   workerId: string;
   sessionId: string;
@@ -61,6 +83,7 @@ interface WorkerSession {
   activeModelId?: string;
   activeJobId?: string | null;
   controlnetAvailable: boolean;
+  cutoutAvailable: boolean;
   availableLoras: string[];
   connectedAt: number;
   lastSeenAt: number;
@@ -75,6 +98,7 @@ interface WorkerSession {
   lastWorkerSeq: number;
   outbox: Map<number, OutboxItem>;
   pendingJobs: Map<string, PendingJob>;
+  pendingCutouts: Map<string, PendingCutout>;
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -196,6 +220,13 @@ export class WorkerHub {
       job.reject(new Error(reason));
     }
     session.pendingJobs.clear();
+    for (const cj of session.pendingCutouts.values()) {
+      if (cj.signal && cj.onAbort) {
+        cj.signal.removeEventListener("abort", cj.onAbort);
+      }
+      cj.reject(new Error(reason));
+    }
+    session.pendingCutouts.clear();
   }
 
   handleOpen(_ws: ServerWebSocket<WorkerSocketData>): void {
@@ -257,6 +288,7 @@ export class WorkerHub {
       if (typeof header.arch === "string") session.arch = header.arch;
       if (header.activeJobId !== undefined) session.activeJobId = header.activeJobId ? String(header.activeJobId) : null;
       if (typeof header.controlnetAvailable === "boolean") session.controlnetAvailable = header.controlnetAvailable;
+      if (typeof header.cutoutAvailable === "boolean") session.cutoutAvailable = header.cutoutAvailable;
       if (Array.isArray(header.availableLoras)) session.availableLoras = header.availableLoras.map(String);
       this.sendRaw(session, { type: "pong", ts: header.ts ?? Date.now(), ack: session.lastWorkerSeq });
       return;
@@ -286,6 +318,16 @@ export class WorkerHub {
       this.onJobImage(session, header as JobImageHeader, payload);
     } else if (header.type === "job.error") {
       this.onJobError(session, header as JobErrorHeader);
+    } else if (header.type === "cutout.mask") {
+      const hdr = header as CutoutMaskHeader;
+      const pending = session.pendingCutouts.get(hdr.jobId);
+      if (pending) {
+        pending.maskData = Buffer.from(payload);
+      }
+    } else if (header.type === "cutout.result") {
+      this.onCutoutResult(session, header as CutoutResultHeader, payload);
+    } else if (header.type === "cutout.error") {
+      this.onCutoutError(session, header as CutoutErrorHeader);
     }
   }
 
@@ -331,6 +373,7 @@ export class WorkerHub {
       existing.activeModelId = hello.activeModelId ?? existing.activeModelId;
       existing.activeJobId = hello.activeJobId ?? existing.activeJobId;
       existing.controlnetAvailable = Boolean(hello.controlnetAvailable);
+      existing.cutoutAvailable = Boolean(hello.cutoutAvailable);
       existing.availableLoras = Array.isArray(hello.availableLoras) ? hello.availableLoras : existing.availableLoras;
       this.pruneOutbox(existing, Number(hello.lastServerSeq ?? 0));
       session = existing;
@@ -365,6 +408,7 @@ export class WorkerHub {
         activeModelId: hello.activeModelId,
         activeJobId: hello.activeJobId ?? null,
         controlnetAvailable: Boolean(hello.controlnetAvailable),
+        cutoutAvailable: Boolean(hello.cutoutAvailable),
         availableLoras: Array.isArray(hello.availableLoras) ? hello.availableLoras : [],
         connectedAt: Date.now(),
         lastSeenAt: Date.now(),
@@ -378,6 +422,7 @@ export class WorkerHub {
         lastWorkerSeq: 0,
         outbox: new Map(),
         pendingJobs: new Map(),
+        pendingCutouts: new Map(),
         graceTimer: null,
       };
       this.sessions.set(workerId, session);
@@ -469,6 +514,36 @@ export class WorkerHub {
       job.signal.removeEventListener("abort", job.onAbort);
     }
     job.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker inference failed")));
+  }
+
+  private onCutoutResult(session: WorkerSession, header: CutoutResultHeader, payload: Buffer): void {
+    const pending = session.pendingCutouts.get(header.jobId);
+    if (!pending) return;
+    session.pendingCutouts.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    pending.resolve({
+      data: Buffer.from(payload),
+      contentType: header.contentType,
+      maskData: header.hasMask ? (pending.maskData ?? null) : null,
+      width: header.width,
+      height: header.height,
+      foregroundRatio: header.foregroundRatio,
+      timings: header.timings,
+      model: header.model,
+      workerId: session.workerId,
+    });
+  }
+
+  private onCutoutError(session: WorkerSession, header: CutoutErrorHeader): void {
+    const pending = session.pendingCutouts.get(header.jobId);
+    if (!pending) return;
+    session.pendingCutouts.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    pending.reject(new Error(header.message || "Worker cutout failed"));
   }
 
   private estimateNodeSpeedMs(s: WorkerSession): number {
@@ -601,6 +676,7 @@ export class WorkerHub {
       resumeCount: s.resumeCount,
       outboxSize: s.outbox.size,
       controlnetAvailable: s.controlnetAvailable,
+      cutoutAvailable: s.cutoutAvailable,
       availableLoras: s.availableLoras,
       presets: s.presets.map((p) => p.id),
     }));
@@ -613,6 +689,7 @@ export class WorkerHub {
     const rtts = workers.map((w) => w.rttMs).filter((x): x is number => typeof x === "number");
     const avgRttMs = rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : null;
     const controlnetAvailable = workers.some((w) => w.state === "online" && w.controlnetAvailable);
+    const cutoutAvailable = workers.some((w) => w.state === "online" && w.cutoutAvailable);
     const availableLoras = [...new Set(workers.flatMap((w) => w.availableLoras || []))];
     return {
       onlineWorkers,
@@ -624,6 +701,7 @@ export class WorkerHub {
       avgRttMs,
       graceMs: this.graceMs,
       controlnetAvailable,
+      cutoutAvailable,
       availableLoras,
       workers,
     };
@@ -827,6 +905,60 @@ export class WorkerHub {
         controlScale: options.controlScale,
       };
       this.sendReliable(session, dispatchHeader);
+    });
+  }
+
+  dispatchCutout(options: CutoutOptions): Promise<CutoutResult> {
+    const candidates: WorkerSession[] = [];
+    for (const s of this.sessions.values()) {
+      if (s.state !== "online" || s.draining || !s.cutoutAvailable) continue;
+      candidates.push(s);
+    }
+    if (candidates.length === 0) {
+      return Promise.reject(new Error("No online GPU worker with BiRefNet cutout available"));
+    }
+    if (options.signal?.aborted) {
+      return Promise.reject(new Error("cancelled"));
+    }
+
+    // Prefer discrete GPU + lowest pending cutout/job load + lowest RTT
+    candidates.sort((a, b) => {
+      const aApple = /apple\s+m[1-9]|moltenvk/i.test(a.gpuName || "") ? 1 : 0;
+      const bApple = /apple\s+m[1-9]|moltenvk/i.test(b.gpuName || "") ? 1 : 0;
+      const aScore = a.pendingCutouts.size * 500 + a.pendingJobs.size * 150 + aApple * 1500 + (a.rttMs ?? 20);
+      const bScore = b.pendingCutouts.size * 500 + b.pendingJobs.size * 150 + bApple * 1500 + (b.rttMs ?? 20);
+      return aScore - bScore;
+    });
+    const session = candidates[0];
+    const jobId = options.jobId || crypto.randomUUID();
+
+    return new Promise<CutoutResult>((resolve, reject) => {
+      const pending: PendingCutout = {
+        jobId,
+        resolve,
+        reject,
+        signal: options.signal,
+        createdAt: Date.now(),
+      };
+      if (options.signal) {
+        const onAbort = () => {
+          if (session.pendingCutouts.delete(jobId)) {
+            reject(new Error("cancelled"));
+          }
+        };
+        pending.onAbort = onAbort;
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      session.pendingCutouts.set(jobId, pending);
+
+      const dispatchHdr: CutoutDispatchHeader = {
+        type: "cutout.dispatch",
+        jobId,
+        bg: options.bg ?? "white",
+        outputFormat: options.outputFormat,
+        returnMask: Boolean(options.returnMask),
+      };
+      this.sendReliable(session, dispatchHdr, options.imageBuffer);
     });
   }
 }

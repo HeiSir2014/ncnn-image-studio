@@ -24,6 +24,7 @@
 - **完整 OpenAI Images API 兼容 + 高级扩展**：
   - `POST /v1/images/generations`：文生图、JSON 多图参考编辑（`images: string[]`，1–10 张）、ControlNet（`control_image` + `control_scale`）、原生 RGBA 透明背景图、SSE 实时进度流式输出与实时取消；
   - `POST /v1/images/edits`：标准 Multipart 多参考图编辑（1–10 张）；
+  - `POST /v1/images/cutout`：高精度 `BiRefNet_dynamic` ncnn Vulkan 智能抠图（自研 `MatMul` / `ExpandDims` / `DeformableConv2D` Vulkan 算子 + BF16/FP16 CoopMat，RTX 4070 Ti SUPER 实测 **~165 ms** 纯推理 / **~211 ms** 端到端，支持白底/透明、显式 `response_format` + `Accept` 内容协商直出二进制或 JSON + 灰度 Mask）；
   - `GET /v1/models`、`GET /openapi.json`、`GET /health`、`POST /api/unload`、`POST /api/optimize-prompt`。
 - **现代 Studio WebUI**（`server/ui/index.html`）：
   - 原图 / 成图分屏对比滑块（Before / After Slider）、滚轮缩放拖拽 Lightbox、底部胶片预览条；
@@ -170,6 +171,7 @@ bun run worker
 | `QI_GPU_ID` | 自动选择 | 指定 Vulkan GPU 设备索引（`-1` 为 CPU） |
 | `QI_DLL_PATH` | 自动查找 | 手动指定 `qwenimage_c.{dll,so,dylib}` 路径（默认依次查找 `bin/` → `server/native/` → 源码构建目录） |
 | `QI_MODEL_DIR` | 自动探测 | 手动指定自定义模型目录 |
+| `QI_CUTOUT_MODEL_DIR` | `models/birefnet-dynamic` | BiRefNet_dynamic 智能抠图模型目录（缺件时自动禁用抠图，不影响生图） |
 | `HF_ENDPOINT` | `https://huggingface.co` | 模型下载镜像源（如 `https://hf-mirror.com`） |
 | `HF_TOKEN` | 空 | HuggingFace Access Token（可选） |
 | `DEEPSEEK_API_KEY` | 空 | 填入后开启 Studio AI 提示词优化（支持视觉理解） |
@@ -193,6 +195,7 @@ bun run worker
 | :--- | :---: | :--- |
 | `/v1/images/generations` | `POST` | 文生图 / JSON 多参考图编辑（`images: string[]`） / ControlNet / SSE 流式进度 |
 | `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图进行编辑 |
+| `/v1/images/cutout` | `POST` | BiRefNet_dynamic 高精度智能抠图（支持 `response_format=binary\|b64_json` 与 `Accept` 协商） |
 | `/v1/models` | `GET` | 查询当前已就绪的模型预设列表 |
 | `/api/optimize-prompt` | `POST` | DeepSeek 视觉提示词润色 |
 | `/api/unload` | `POST` | 手动立即释放 GPU 显存 |
@@ -210,6 +213,15 @@ curl -X POST http://127.0.0.1:8787/v1/images/generations \
     "size": "1024x1024",
     "response_format": "url"
   }'
+
+# 智能抠图（默认二进制直出白底 JPEG）
+curl -X POST http://127.0.0.1:8787/v1/images/cutout \
+  -F "image=@input.jpg" -F "bg=white" -o cutout_white.jpg
+
+# 智能抠图（透明 PNG + 灰度 Mask，通过 response_format=b64_json 或 Accept: application/json 返回 JSON）
+curl -X POST http://127.0.0.1:8787/v1/images/cutout \
+  -H "Accept: application/json" \
+  -F "image=@input.jpg" -F "bg=transparent" -F "response_format=b64_json" -F "return_mask=1"
 ```
 
 ---
@@ -259,7 +271,8 @@ ncnn-image-studio/
 │   │   ├── history.ts              # SQLite 历史记录、参考图持久化与收藏
 │   │   ├── engines/                # 可插拔 EngineDriver / QwenDriver / EngineRegistry
 │   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent 反向 WSS 集群协议
-│   │   └── routes/openai.ts        # /v1/images/generations & /v1/images/edits（含 SSE 流式）
+│   │   ├── routes/openai.ts        # /v1/images/generations & /v1/images/edits（含 SSE 流式）
+│   │   └── routes/cutout.ts        # /v1/images/cutout（BiRefNet 智能抠图，binary / b64_json 协商）
 │   ├── native/                     # Rust napi-rs 原生插件（封装 C ABI 动态库）
 │   └── ui/                         # 零构建 Studio WebUI（index.html, logo.png, favicon.png）
 ├── tools/
@@ -275,6 +288,7 @@ ncnn-image-studio/
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
 - [量化加速与零 Python API 架构设计计划](docs/quantization-and-api-plan.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan 深度对比调研](docs/sdcpp-vs-ncnn-research.md)
+- [BiRefNet_dynamic ncnn Vulkan 智能抠图调研与集群交接文档](docs/birefnet-ncnn-gpu-handoff.md)
 - [HuggingFace 量化模型包说明（Model Card）](docs/huggingface-model-card.md)
 
 ---

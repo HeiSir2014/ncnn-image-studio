@@ -6,11 +6,16 @@ import type { EngineDriver } from "../engines/driver";
 import type { EngineRegistry } from "../engines/registry";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
+import type { NativeCutoutEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import {
   decodeEnvelope,
   encodeEnvelope,
   presetToWorkerInfo,
+  type CutoutDispatchHeader,
+  type CutoutErrorHeader,
+  type CutoutMaskHeader,
+  type CutoutResultHeader,
   type EnvelopeHeader,
   type JobCancelHeader,
   type JobControlHeader,
@@ -32,6 +37,7 @@ interface OutboxEntry {
 export class WorkerAgent {
   private readonly cfg: ServerConfig;
   private readonly registry: EngineRegistry;
+  private readonly cutoutEngine: NativeCutoutEngine | null;
   private readonly history: HistoryStore;
   private readonly logger: RotatingLogger;
   private readonly sessionId = crypto.randomUUID();
@@ -153,11 +159,13 @@ export class WorkerAgent {
   constructor(opts: {
     cfg: ServerConfig;
     registry: EngineRegistry;
+    cutoutEngine?: NativeCutoutEngine | null;
     history: HistoryStore;
     logger: RotatingLogger;
   }) {
     this.cfg = opts.cfg;
     this.registry = opts.registry;
+    this.cutoutEngine = opts.cutoutEngine ?? null;
     this.history = opts.history;
     this.logger = opts.logger;
   }
@@ -199,6 +207,7 @@ export class WorkerAgent {
           activeJobId: this.activeJobId,
           outboxSize: this.outbox.size,
           controlnetAvailable: extras.controlnetAvailable,
+          cutoutAvailable: Boolean(this.cutoutEngine),
           availableLoras: extras.availableLoras,
         });
       }
@@ -292,6 +301,7 @@ export class WorkerAgent {
         activeModelId: activePreset.id,
         activeJobId: this.activeJobId,
         controlnetAvailable: extras.controlnetAvailable,
+        cutoutAvailable: Boolean(this.cutoutEngine),
         availableLoras: extras.availableLoras,
       };
       this.sendRaw(hello);
@@ -451,7 +461,14 @@ export class WorkerAgent {
 
     if (header.type === "worker.unload") {
       this.registry.unloadActive();
+      this.cutoutEngine?.unload();
       this.logger.info("worker", "unloaded local VRAM models on gateway request");
+      return;
+    }
+
+    if (header.type === "cutout.dispatch") {
+      const reqHdr = header as CutoutDispatchHeader;
+      void this.executeCutout(reqHdr, Buffer.from(payload));
       return;
     }
 
@@ -667,6 +684,68 @@ export class WorkerAgent {
         this.activeJobId = null;
         this.activeDriver = null;
       }
+    }
+  }
+
+  private async executeCutout(job: CutoutDispatchHeader, imagePayload: Buffer): Promise<void> {
+    if (!this.cutoutEngine) {
+      this.sendReliable({
+        type: "cutout.error",
+        jobId: job.jobId,
+        message: "BiRefNet cutout engine is not available on this worker",
+      } as CutoutErrorHeader);
+      return;
+    }
+
+    const t0 = performance.now();
+    try {
+      const result = await this.cutoutEngine.cutout({
+        imageBuffer: imagePayload,
+        bg: job.bg,
+        outputFormat: job.outputFormat,
+        returnMask: Boolean(job.returnMask),
+      });
+
+      const hasMask = Boolean(job.returnMask && result.maskData && result.maskData.length > 0);
+      if (hasMask && result.maskData) {
+        const maskHdr: CutoutMaskHeader = {
+          type: "cutout.mask",
+          jobId: job.jobId,
+        };
+        this.sendReliable(maskHdr, undefined, result.maskData);
+      }
+
+      const resHdr: CutoutResultHeader = {
+        type: "cutout.result",
+        jobId: job.jobId,
+        contentType: result.contentType,
+        width: result.width,
+        height: result.height,
+        foregroundRatio: result.foregroundRatio,
+        timings: result.timings,
+        model: result.model,
+        hasMask,
+      };
+      this.sendReliable(resHdr, undefined, result.data);
+
+      this.logger.info("worker", "remote cutout completed", {
+        jobId: job.jobId,
+        size: `${result.width}x${result.height}`,
+        bg: job.bg,
+        totalMs: Math.round(result.timings.totalMs),
+        wallMs: Math.round(performance.now() - t0),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error("worker", "remote cutout failed", {
+        jobId: job.jobId,
+        error: msg,
+      });
+      this.sendReliable({
+        type: "cutout.error",
+        jobId: job.jobId,
+        message: msg,
+      } as CutoutErrorHeader);
     }
   }
 }

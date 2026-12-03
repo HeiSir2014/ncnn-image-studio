@@ -2,6 +2,7 @@
 
 mod c_abi;
 mod cli_backend;
+mod cutout_abi;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,6 +17,7 @@ use napi_derive::napi;
 
 use c_abi::{CApiBackend, QiTimings};
 use cli_backend::CliBackend;
+use cutout_abi::{CutoutCApiBackend, InternalCutoutRequest, InternalCutoutResponse};
 
 #[napi(object)]
 #[derive(Clone)]
@@ -491,6 +493,276 @@ impl Task for GenerateTask {
                 total_ms: output.timings.total_ms,
             },
             backend: self.backend_name.clone(),
+        })
+    }
+}
+
+/* ── BiRefNet Cutout N-API Engine ────────────────────────────────────────── */
+
+#[napi(object)]
+pub struct CutoutEngineConfig {
+    /// Path to BiRefNet_dynamic model directory (containing the 5 ncnn files)
+    pub model_dir: String,
+    /// Path to qwenimage_c.dll / libqwenimage_c.so / libqwenimage_c.dylib
+    pub dll_path: String,
+    /// GPU index (-1 = CPU, omit or 233 = auto)
+    pub gpu_id: Option<i32>,
+    /// CPU thread count for DeformableConv2D fallback (0 or omit = 8)
+    pub num_threads: Option<i32>,
+    /// Keep models resident across calls (default true)
+    pub keep_resident: Option<bool>,
+    /// Auto-unload VRAM after N idle seconds (0 = never unload, default = 300)
+    pub idle_unload_sec: Option<u32>,
+}
+
+#[napi(object)]
+pub struct CutoutOptions {
+    /// Encoded input image bytes (JPEG/PNG/WebP)
+    pub image_buffer: Buffer,
+    /// "white" (default) or "transparent"
+    pub bg: Option<String>,
+    /// Optional output format override: "jpeg", "png", or "webp"
+    pub output_format: Option<String>,
+    /// When true, also return grayscale PNG mask buffer
+    pub return_mask: Option<bool>,
+}
+
+#[napi(object)]
+pub struct CutoutTimings {
+    pub load_ms: f64,
+    pub preprocess_ms: f64,
+    pub bb_full_ms: f64,
+    pub bb_half_ms: f64,
+    pub decoder_ms: f64,
+    pub postprocess_ms: f64,
+    pub total_ms: f64,
+}
+
+#[napi(object)]
+pub struct CutoutResult {
+    pub data: Buffer,
+    pub content_type: String,
+    pub mask_data: Option<Buffer>,
+    pub width: i32,
+    pub height: i32,
+    pub foreground_ratio: f64,
+    pub timings: CutoutTimings,
+    pub model: String,
+}
+
+#[napi(object)]
+pub struct CutoutEngineStatus {
+    pub model_dir: String,
+    pub queued_jobs: u32,
+    pub ready: bool,
+    pub models_loaded: bool,
+    pub idle_unload_sec: u32,
+}
+
+struct CutoutJob {
+    req: InternalCutoutRequest,
+    reply: mpsc::Sender<std::result::Result<InternalCutoutResponse, String>>,
+    _guard: QueueGuard,
+}
+
+enum CutoutCommand {
+    Run(Box<CutoutJob>),
+    Unload(mpsc::Sender<()>),
+}
+
+#[napi]
+pub struct CutoutEngine {
+    model_dir: String,
+    tx: mpsc::Sender<CutoutCommand>,
+    queued: Arc<AtomicUsize>,
+    models_loaded: Arc<AtomicBool>,
+    idle_unload_sec: u32,
+}
+
+#[napi]
+impl CutoutEngine {
+    #[napi(constructor)]
+    pub fn new(config: CutoutEngineConfig) -> Result<Self> {
+        let model_dir = config.model_dir.clone();
+        let idle_unload_sec = config.idle_unload_sec.unwrap_or(300);
+
+        let (init_tx, init_rx) = mpsc::channel::<std::result::Result<(), String>>();
+        let (job_tx, job_rx) = mpsc::channel::<CutoutCommand>();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let models_loaded = Arc::new(AtomicBool::new(false));
+        let loaded_worker = Arc::clone(&models_loaded);
+
+        thread::Builder::new()
+            .name("birefnet-cutout-worker".to_string())
+            .spawn(move || {
+                let dll = PathBuf::from(&config.dll_path);
+                let mut backend = match CutoutCApiBackend::load(
+                    &dll,
+                    &config.model_dir,
+                    config.gpu_id.unwrap_or(233),
+                    config.num_threads.unwrap_or(0),
+                    config.keep_resident.unwrap_or(true),
+                ) {
+                    Ok(b) => {
+                        let _ = init_tx.send(Ok(()));
+                        b
+                    }
+                    Err(e) => {
+                        let _ = init_tx.send(Err(e));
+                        return;
+                    }
+                };
+
+                loop {
+                    let next_cmd = if idle_unload_sec > 0 && loaded_worker.load(Ordering::SeqCst) {
+                        match job_rx.recv_timeout(Duration::from_secs(idle_unload_sec as u64)) {
+                            Ok(cmd) => Some(cmd),
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                if backend.is_loaded() {
+                                    emit_native_log(
+                                        1,
+                                        "rust",
+                                        "cutout",
+                                        &format!("idle for {}s, unloading BiRefNet models", idle_unload_sec),
+                                    );
+                                    backend.unload();
+                                }
+                                loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                                continue;
+                            }
+                            Err(mpsc::RecvTimeoutError::Disconnected) => None,
+                        }
+                    } else {
+                        job_rx.recv().ok()
+                    };
+
+                    let Some(cmd) = next_cmd else {
+                        break;
+                    };
+
+                    match cmd {
+                        CutoutCommand::Run(job) => {
+                            let res = backend.run(&job.req);
+                            loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                            let _ = job.reply.send(res);
+                        }
+                        CutoutCommand::Unload(done_tx) => {
+                            backend.unload();
+                            loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                            let _ = done_tx.send(());
+                        }
+                    }
+                }
+            })
+            .map_err(|e| Error::from_reason(format!("failed to spawn cutout worker thread: {e}")))?;
+
+        match init_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                model_dir,
+                tx: job_tx,
+                queued,
+                models_loaded,
+                idle_unload_sec,
+            }),
+            Ok(Err(e)) => Err(Error::from_reason(e)),
+            Err(e) => Err(Error::from_reason(format!("cutout worker init channel closed: {e}"))),
+        }
+    }
+
+    #[napi]
+    pub fn status(&self) -> CutoutEngineStatus {
+        CutoutEngineStatus {
+            model_dir: self.model_dir.clone(),
+            queued_jobs: self.queued.load(Ordering::SeqCst) as u32,
+            ready: true,
+            models_loaded: self.models_loaded.load(Ordering::SeqCst),
+            idle_unload_sec: self.idle_unload_sec,
+        }
+    }
+
+    #[napi]
+    pub fn unload(&self) -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(CutoutCommand::Unload(tx))
+            .map_err(|e| Error::from_reason(format!("cutout worker unavailable: {e}")))?;
+        rx.recv()
+            .map_err(|e| Error::from_reason(format!("cutout worker failed during unload: {e}")))
+    }
+
+    #[napi(ts_return_type = "Promise<CutoutResult>")]
+    pub fn cutout(&self, options: CutoutOptions) -> AsyncTask<CutoutTask> {
+        let internal_req = InternalCutoutRequest {
+            image_data: options.image_buffer.to_vec(),
+            bg: options.bg.unwrap_or_else(|| "white".to_string()),
+            output_format: options.output_format,
+            return_mask: options.return_mask.unwrap_or(false),
+        };
+
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        let guard = QueueGuard(Arc::clone(&self.queued));
+        AsyncTask::new(CutoutTask {
+            tx: self.tx.clone(),
+            guard: Some(guard),
+            req: Some(internal_req),
+        })
+    }
+}
+
+pub struct CutoutTask {
+    tx: mpsc::Sender<CutoutCommand>,
+    guard: Option<QueueGuard>,
+    req: Option<InternalCutoutRequest>,
+}
+
+#[napi]
+impl Task for CutoutTask {
+    type Output = InternalCutoutResponse;
+    type JsValue = CutoutResult;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let req = self
+            .req
+            .take()
+            .ok_or_else(|| Error::from_reason("cutout request already consumed"))?;
+        let guard = self
+            .guard
+            .take()
+            .ok_or_else(|| Error::from_reason("cutout queue guard already consumed"))?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if let Err(e) = self.tx.send(CutoutCommand::Run(Box::new(CutoutJob {
+            req,
+            reply: reply_tx,
+            _guard: guard,
+        }))) {
+            return Err(Error::from_reason(format!("cutout worker unavailable: {e}")));
+        }
+
+        match reply_rx.recv() {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(msg)) => Err(Error::from_reason(msg)),
+            Err(e) => Err(Error::from_reason(format!("cutout worker crashed: {e}"))),
+        }
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(CutoutResult {
+            data: Buffer::from(output.image_bytes),
+            content_type: output.content_type,
+            mask_data: output.mask_bytes.map(Buffer::from),
+            width: output.width,
+            height: output.height,
+            foreground_ratio: output.foreground_ratio,
+            timings: CutoutTimings {
+                load_ms: output.timings.load_ms,
+                preprocess_ms: output.timings.preprocess_ms,
+                bb_full_ms: output.timings.bb_full_ms,
+                bb_half_ms: output.timings.bb_half_ms,
+                decoder_ms: output.timings.decoder_ms,
+                postprocess_ms: output.timings.postprocess_ms,
+                total_ms: output.timings.total_ms,
+            },
+            model: "birefnet_dynamic_ncnn_fp16".to_string(),
         })
     }
 }

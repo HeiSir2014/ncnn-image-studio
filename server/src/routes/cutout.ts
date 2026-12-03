@@ -1,0 +1,169 @@
+import type { ServerConfig } from "../config";
+import type { RotatingLogger } from "../logger";
+import type { CutoutOptions, CutoutResult } from "../types";
+import { errorResponse, jsonResponse } from "../utils";
+
+export type CutoutRunner = (options: CutoutOptions) => Promise<CutoutResult>;
+
+type CutoutResponseFormat = "binary" | "b64_json";
+
+/**
+ * Resolve response format via RFC 9110 Accept header negotiation when explicit
+ * `response_format` is omitted:
+ *   - Explicit `application/json` (q > 0 and higher than any explicit `image/*`) => "b64_json"
+ *   - Default (`*\/*`, `image/*`, empty) => "binary"
+ */
+function negotiateAcceptFormat(acceptHeader: string | null): CutoutResponseFormat {
+  if (!acceptHeader) return "binary";
+  let jsonQ = -1;
+  let imageQ = -1;
+
+  for (const part of acceptHeader.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [rawType, ...params] = trimmed.split(";").map((s) => s.trim().toLowerCase());
+    if (!rawType) continue;
+    let q = 1;
+    for (const p of params) {
+      if (p.startsWith("q=")) {
+        const parsed = Number(p.slice(2));
+        if (Number.isFinite(parsed)) q = Math.max(0, Math.min(1, parsed));
+      }
+    }
+    if (rawType === "application/json" || rawType.endsWith("+json")) {
+      if (q > jsonQ) jsonQ = q;
+    } else if (rawType.startsWith("image/")) {
+      if (q > imageQ) imageQ = q;
+    }
+  }
+
+  return jsonQ > 0 && jsonQ > imageQ ? "b64_json" : "binary";
+}
+
+export async function handleImageCutout(
+  req: Request,
+  runCutout: CutoutRunner | null,
+  cfg: ServerConfig,
+  logger?: RotatingLogger
+): Promise<Response> {
+  if (!runCutout) {
+    return errorResponse(
+      "Cutout service unavailable: no local BiRefNet model or cutout-capable GPU worker is online",
+      503,
+      "service_unavailable"
+    );
+  }
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return errorResponse("Expected multipart/form-data for /v1/images/cutout", 400);
+  }
+
+  const imageEntry = form.get("image");
+  if (!(imageEntry instanceof Blob) || imageEntry.size === 0) {
+    return errorResponse("Missing required file field: image", 400);
+  }
+
+  const rawBg = String(form.get("bg") ?? "white").trim().toLowerCase();
+  if (rawBg !== "white" && rawBg !== "transparent") {
+    return errorResponse("Invalid 'bg' value: expected 'white' or 'transparent'", 400);
+  }
+  const bg: "white" | "transparent" = rawBg;
+
+  const rawFmt = String(form.get("output_format") ?? "").trim().toLowerCase();
+  let outputFormat: "jpeg" | "png" | "webp" | undefined;
+  if (rawFmt) {
+    if (rawFmt === "jpg" || rawFmt === "jpeg") outputFormat = "jpeg";
+    else if (rawFmt === "png") outputFormat = "png";
+    else if (rawFmt === "webp") outputFormat = "webp";
+    else return errorResponse("Invalid 'output_format': expected 'jpeg', 'png', or 'webp'", 400);
+  }
+
+  const rawRespFmt = String(form.get("response_format") ?? "").trim().toLowerCase();
+  let responseFormat: CutoutResponseFormat;
+  if (!rawRespFmt) {
+    responseFormat = negotiateAcceptFormat(req.headers.get("accept"));
+  } else if (rawRespFmt === "binary") {
+    responseFormat = "binary";
+  } else if (rawRespFmt === "b64_json" || rawRespFmt === "json") {
+    responseFormat = "b64_json";
+  } else {
+    return errorResponse("Invalid 'response_format': expected 'binary' or 'b64_json'", 400);
+  }
+
+  const rawMask = String(form.get("return_mask") ?? "").trim().toLowerCase();
+  const returnMask = rawMask === "1" || rawMask === "true";
+
+  if (returnMask && responseFormat === "binary") {
+    return errorResponse(
+      "Cannot combine return_mask=1 with binary response; pass response_format=b64_json or Accept: application/json",
+      400
+    );
+  }
+
+  const imageBuffer = Buffer.from(await imageEntry.arrayBuffer());
+  const t0 = performance.now();
+
+  const result = await runCutout({
+    imageBuffer,
+    bg,
+    outputFormat,
+    returnMask,
+    signal: req.signal,
+  });
+
+  const wallMs = Math.round(performance.now() - t0);
+  const inferMs = Math.round(result.timings.totalMs);
+  logger?.info("http", "cutout completed", {
+    size: `${result.width}x${result.height}`,
+    bg,
+    contentType: result.contentType,
+    responseFormat,
+    returnMask,
+    foregroundRatio: Number(result.foregroundRatio.toFixed(4)),
+    inferMs,
+    wallMs,
+    workerId: result.workerId ?? "local",
+  });
+
+  const commonHeaders: Record<string, string> = {
+    "X-Inference-Ms": String(inferMs),
+    "X-Model": result.model || "birefnet_dynamic_ncnn_fp16",
+    "X-Foreground-Ratio": result.foregroundRatio.toFixed(4),
+    Vary: "Accept",
+    "Access-Control-Allow-Origin": cfg.corsOrigin,
+    "Access-Control-Expose-Headers": "X-Inference-Ms, X-Model, X-Foreground-Ratio, X-Cutout-Worker",
+  };
+  if (result.workerId) {
+    commonHeaders["X-Cutout-Worker"] = result.workerId;
+  }
+
+  if (responseFormat === "b64_json") {
+    return jsonResponse(
+      {
+        model: result.model || "birefnet_dynamic_ncnn_fp16",
+        width: result.width,
+        height: result.height,
+        content_type: result.contentType,
+        foreground_ratio: Number(result.foregroundRatio.toFixed(4)),
+        inference_ms: inferMs,
+        timings_ms: result.timings,
+        b64_json: result.data.toString("base64"),
+        mask_b64: result.maskData ? result.maskData.toString("base64") : null,
+      },
+      200,
+      commonHeaders
+    );
+  }
+
+  return new Response(new Uint8Array(result.data), {
+    status: 200,
+    headers: {
+      "Content-Type": result.contentType || (bg === "transparent" ? "image/png" : "image/jpeg"),
+      "Cache-Control": "no-store",
+      ...commonHeaders,
+    },
+  });
+}

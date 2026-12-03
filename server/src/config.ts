@@ -15,6 +15,7 @@ export interface ServerConfig {
   isTurboModel: boolean;
   binPath: string;
   dllPath: string;
+  cutoutModelDir: string;
   gpuId?: number;
   loraDir: string;
   allowLocalRefFiles: boolean;
@@ -40,6 +41,22 @@ export interface ServerConfig {
 }
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
+
+const BIREFNET_REQUIRED_FILES = [
+  "dyn_bb_full.ncnn.param",
+  "dyn_bb_half.ncnn.param",
+  "dyn_bb_shared_fp16.bin",
+  "dyn_dec_native_fp32.param",
+  "dyn_dec_native_fp32.bin",
+];
+
+export function hasCutoutModelFiles(modelDir: string): boolean {
+  try {
+    return BIREFNET_REQUIRED_FILES.every((f) => fs.existsSync(path.join(modelDir, f)));
+  } catch {
+    return false;
+  }
+}
 
 export function resolveModelPreset(cfg: ServerConfig, requestedModel?: string): ModelPreset {
   if (requestedModel) {
@@ -171,6 +188,10 @@ export function loadConfig(): ServerConfig {
     isTurboModel: primary.isTurboModel,
     binPath: process.env.QI_BIN_PATH ?? resolveBuildArtifact(exeName),
     dllPath: process.env.QI_DLL_PATH ?? resolveBuildArtifact(libName),
+    cutoutModelDir:
+      process.env.QI_CUTOUT_MODEL_DIR ??
+      process.env.BIREFNET_MODEL_DIR ??
+      path.join(ROOT_DIR, "models", "birefnet-dynamic"),
     gpuId: process.env.QI_GPU_ID !== undefined ? Number(process.env.QI_GPU_ID) : undefined,
     loraDir,
     allowLocalRefFiles: process.env.QI_ALLOW_LOCAL_REF_FILES === "1",

@@ -1,5 +1,5 @@
 import type { EngineCapabilities, EngineDescriptor } from "../engines/driver";
-import type { StageTimings } from "../types";
+import type { CutoutTimings, StageTimings } from "../types";
 
 export interface WorkerPresetInfo {
   id: string;
@@ -21,7 +21,11 @@ export type ClusterMessageType =
   | "job.cancel"
   | "job.image"
   | "job.error"
-  | "worker.unload";
+  | "worker.unload"
+  | "cutout.dispatch"
+  | "cutout.mask"
+  | "cutout.result"
+  | "cutout.error";
 
 export interface EnvelopeHeader {
   type: ClusterMessageType;
@@ -60,6 +64,7 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   activeModelId?: string;
   activeJobId?: string | null;
   controlnetAvailable?: boolean;
+  cutoutAvailable?: boolean;
   availableLoras?: string[];
 }
 
@@ -127,6 +132,37 @@ export interface JobErrorHeader extends EnvelopeHeader {
   jobId: string;
   message: string;
   cancelled?: boolean;
+}
+
+export interface CutoutDispatchHeader extends EnvelopeHeader {
+  type: "cutout.dispatch";
+  jobId: string;
+  bg: "white" | "transparent";
+  outputFormat?: "jpeg" | "png" | "webp";
+  returnMask?: boolean;
+}
+
+export interface CutoutMaskHeader extends EnvelopeHeader {
+  type: "cutout.mask";
+  jobId: string;
+}
+
+export interface CutoutResultHeader extends EnvelopeHeader {
+  type: "cutout.result";
+  jobId: string;
+  contentType: string;
+  width: number;
+  height: number;
+  foregroundRatio: number;
+  timings: CutoutTimings;
+  model: string;
+  hasMask?: boolean;
+}
+
+export interface CutoutErrorHeader extends EnvelopeHeader {
+  type: "cutout.error";
+  jobId: string;
+  message: string;
 }
 
 export interface DecodedEnvelope {

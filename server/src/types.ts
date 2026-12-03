@@ -81,3 +81,57 @@ export interface NativeQwenEngine {
   cancelCurrent?(): void;
   generate(options: GenerateOptions): Promise<GenerateResult>;
 }
+
+export interface CutoutEngineConfig {
+  modelDir: string;
+  dllPath: string;
+  gpuId?: number;
+  numThreads?: number;
+  keepResident?: boolean;
+  idleUnloadSec?: number;
+}
+
+export interface CutoutOptions {
+  imageBuffer: Buffer;
+  bg?: "white" | "transparent";
+  outputFormat?: "jpeg" | "png" | "webp";
+  returnMask?: boolean;
+  jobId?: string;
+  signal?: AbortSignal;
+}
+
+export interface CutoutTimings {
+  loadMs: number;
+  preprocessMs: number;
+  bbFullMs: number;
+  bbHalfMs: number;
+  decoderMs: number;
+  postprocessMs: number;
+  totalMs: number;
+}
+
+export interface CutoutResult {
+  data: Buffer;
+  contentType: string;
+  maskData?: Buffer | null;
+  width: number;
+  height: number;
+  foregroundRatio: number;
+  timings: CutoutTimings;
+  model: string;
+  workerId?: string;
+}
+
+export interface CutoutEngineStatus {
+  modelDir: string;
+  queuedJobs: number;
+  ready: boolean;
+  modelsLoaded: boolean;
+  idleUnloadSec: number;
+}
+
+export interface NativeCutoutEngine {
+  status(): CutoutEngineStatus;
+  unload(): void;
+  cutout(options: CutoutOptions): Promise<CutoutResult>;
+}

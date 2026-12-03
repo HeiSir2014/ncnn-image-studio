@@ -166,6 +166,74 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
           responses: { "200": { description: "Unload dispatched" } },
         },
       },
+      "/v1/images/cutout": {
+        post: {
+          tags: ["Images"],
+          summary: "Remove background with BiRefNet_dynamic ncnn Vulkan FP16 (supports binary & JSON via response_format / Accept)",
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["image"],
+                  properties: {
+                    image: { type: "string", format: "binary", description: "Source JPEG/PNG/WebP image" },
+                    bg: { type: "string", enum: ["white", "transparent"], default: "white" },
+                    output_format: {
+                      type: "string",
+                      enum: ["jpeg", "png", "webp"],
+                      description: "Defaults to jpeg for bg=white, png for bg=transparent",
+                    },
+                    response_format: {
+                      type: "string",
+                      enum: ["binary", "b64_json"],
+                      description:
+                        "Explicit response encoding (overrides HTTP Accept header). Defaults to binary unless Accept: application/json is sent.",
+                    },
+                    return_mask: {
+                      type: "string",
+                      enum: ["0", "1"],
+                      default: "0",
+                      description: "Include grayscale alpha mask in JSON response (requires response_format=b64_json or Accept: application/json)",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description:
+                "Cutout image binary (when response_format=binary or default Accept) or JSON envelope (when response_format=b64_json or Accept: application/json). Always includes Vary: Accept and X-Inference-Ms / X-Model / X-Foreground-Ratio / X-Cutout-Worker headers.",
+              content: {
+                "image/jpeg": { schema: { type: "string", format: "binary" } },
+                "image/png": { schema: { type: "string", format: "binary" } },
+                "image/webp": { schema: { type: "string", format: "binary" } },
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      model: { type: "string", example: "birefnet_dynamic_ncnn_fp16" },
+                      width: { type: "integer" },
+                      height: { type: "integer" },
+                      content_type: { type: "string", example: "image/png" },
+                      foreground_ratio: { type: "number" },
+                      inference_ms: { type: "integer" },
+                      timings_ms: { type: "object" },
+                      b64_json: { type: "string", description: "Base64-encoded cutout image" },
+                      mask_b64: { type: ["string", "null"], description: "Base64-encoded grayscale PNG mask when return_mask=1" },
+                    },
+                  },
+                },
+              },
+            },
+            "400": { description: "Invalid request parameters (e.g., return_mask=1 with binary response)" },
+            "401": { description: "Unauthorized" },
+            "503": { description: "No local BiRefNet model or online cutout-capable GPU worker" },
+          },
+        },
+      },
     },
   };
 }

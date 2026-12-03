@@ -10,6 +10,7 @@
 | [sdcpp-vs-ncnn-research.md](sdcpp-vs-ncnn-research.md) | `stable-diffusion.cpp`（`ggml-vulkan`）量化加速调研、`Int8 Cooperative Matrix (MMQ)` 原理分析及与 `qwenimage-ncnn-vulkan` 的深度对比 | 已完成 |
 | [quantization-and-api-plan.md](quantization-and-api-plan.md) | Qwen-Image-2.1 真实 `.ncnn.param` 图结构分析、W8A16 / Dynamic W4A16 量化方案、Vulkan Shader 演进、C++ + Rust (`napi-rs`) + Bun 零 Python API 架构与里程碑 | 已更新实测基线 |
 | [bf16-profiling-report.md](bf16-profiling-report.md) | 16 GB 消费级 Vulkan GPU 上 Turbo BF16 全量基准测试（T2I 1024/512、Edit 1024、LoRA、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
+| [birefnet-ncnn-gpu-handoff.md](birefnet-ncnn-gpu-handoff.md) | `BiRefNet_dynamic` 共享骨干 FP16（474 MB）ncnn Vulkan 高精度智能抠图调研、转换流程与 `/v1/images/cutout` 集群服务化规范 | 已落地 |
 
 ## 工作目录结构
 

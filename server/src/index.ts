@@ -2,14 +2,16 @@ import path from "node:path";
 import { AuthManager } from "./auth";
 import { WorkerAgent } from "./cluster/worker_agent";
 import { WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
-import { loadConfig } from "./config";
+import { hasCutoutModelFiles, loadConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { EngineRegistry } from "./engines/registry";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { buildOpenApiSpec } from "./openapi";
 import { loadDeepSeekSettings, optimizePromptWithDeepSeek } from "./optimizer";
+import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
+import type { NativeCutoutEngine } from "./types";
 import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
 const cfg = loadConfig();
@@ -51,15 +53,49 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
   });
 }
 
+async function createLocalCutoutEngine(): Promise<NativeCutoutEngine | null> {
+  if (cfg.backend !== "c_api") return null;
+  if (!hasCutoutModelFiles(cfg.cutoutModelDir)) {
+    logger.debug("cutout", "BiRefNet model files not found; cutout disabled on this node", {
+      cutoutModelDir: cfg.cutoutModelDir,
+    });
+    return null;
+  }
+  try {
+    const { createNativeCutoutEngine } = await import("./native");
+    const engine = createNativeCutoutEngine({
+      modelDir: cfg.cutoutModelDir,
+      dllPath: cfg.dllPath,
+      gpuId: cfg.gpuId,
+      keepResident: true,
+      idleUnloadSec: cfg.idleUnloadSec,
+    });
+    logger.info("cutout", "BiRefNet_dynamic cutout engine initialized", {
+      cutoutModelDir: cfg.cutoutModelDir,
+      gpuId: cfg.gpuId ?? "auto",
+      idleUnloadSec: cfg.idleUnloadSec,
+    });
+    return engine;
+  } catch (err) {
+    logger.warn("cutout", "failed to initialize BiRefNet cutout engine; continuing without cutout", {
+      error: err instanceof Error ? err.message : String(err),
+      cutoutModelDir: cfg.cutoutModelDir,
+    });
+    return null;
+  }
+}
+
 if (cfg.role === "worker") {
   const registry = await createLocalRegistry();
-  const agent = new WorkerAgent({ cfg, registry, history, logger });
+  const cutoutEngine = await createLocalCutoutEngine();
+  const agent = new WorkerAgent({ cfg, registry, cutoutEngine, history, logger });
   agent.start();
 
   const shutdown = () => {
     logger.info("worker", "shutting down worker agent");
     agent.stop();
     registry.unloadActive();
+    cutoutEngine?.unload();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
@@ -69,6 +105,7 @@ if (cfg.role === "worker") {
     workerId: cfg.workerId,
     gatewayUrl: cfg.gatewayUrl,
     presets: registry.listPresets().map((p) => p.id),
+    cutoutAvailable: Boolean(cutoutEngine),
     dbPath,
     staticDir: cfg.staticDir,
     logDir,
@@ -78,6 +115,7 @@ if (cfg.role === "worker") {
   const uiIndexPath = path.resolve(import.meta.dir, "..", "ui", "index.html");
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
+  const localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
   const hub =
     cfg.role === "gateway"
       ? new WorkerHub({
@@ -235,6 +273,7 @@ if (cfg.role === "worker") {
             capabilities: activeDriver.capabilities,
             cluster: clusterStatus,
             controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
+            cutoutAvailable: clusterStatus ? clusterStatus.cutoutAvailable : Boolean(localCutout),
             availableLoras: clusterStatus ? clusterStatus.availableLoras : undefined,
             modelName: activePreset.id,
             isTurboModel: activePreset.isTurboModel,
@@ -428,6 +467,7 @@ if (cfg.role === "worker") {
             return jsonResponse({ ok: true, cluster: hub.getClusterStatus() });
           }
           localRegistry!.unloadActive();
+          localCutout?.unload();
           return jsonResponse({ ok: true, engine: localRegistry!.getActiveDriver().status() });
         }
 
@@ -480,6 +520,15 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname === "/v1/images/edits") {
           return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/images/cutout") {
+          const runCutout: CutoutRunner | null = hub
+            ? (opts) => hub.dispatchCutout(opts)
+            : localCutout
+              ? (opts) => localCutout.cutout(opts)
+              : null;
+          return await handleImageCutout(req, runCutout, effectiveCfg, logger);
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");
