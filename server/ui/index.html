@@ -2688,6 +2688,17 @@
               </div>
 
               <div>
+                <div class="field-label" style="margin-bottom:6px;">抠图引擎</div>
+                <div class="cutout-seg" id="cutout-engine-seg">
+                  <button type="button" class="cutout-seg-btn active" data-engine="gpu">⚡ 云端 GPU</button>
+                  <button type="button" class="cutout-seg-btn" data-engine="wasm">🌐 本地 WASM</button>
+                </div>
+                <div id="cutout-engine-hint" style="font-size:11px;color:var(--text-3);margin-top:5px;">
+                  BiRefNet_dynamic · 集群 GPU 极速（~0.5s）
+                </div>
+              </div>
+
+              <div>
                 <div class="field-label" style="margin-bottom:6px;">背景模式</div>
                 <div class="cutout-seg" id="cutout-bg-seg">
                   <button type="button" class="cutout-seg-btn active" data-bg="transparent">透明 Alpha</button>
@@ -5670,6 +5681,7 @@ console.log(await res.json());`,
       sourceUrl: null,
       sourceW: 0,
       sourceH: 0,
+      engine: "gpu",
       bg: "transparent",
       outputFormat: "webp",
       backdrop: "checker",
@@ -5905,19 +5917,174 @@ console.log(await res.json());`,
       return { blob: fullBlob, contentType: mime };
     }
 
+    let cutoutWasmWorker = null;
+    function getCutoutWasmWorker() {
+      if (!cutoutWasmWorker) {
+        cutoutWasmWorker = new Worker("/wasm/cutout-worker.js");
+      }
+      return cutoutWasmWorker;
+    }
+
+    async function runWasmCutoutOn512(origBmp, onStatus) {
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(origBmp, 0, 0, 512, 512);
+      const rgba = ctx.getImageData(0, 0, 512, 512).data;
+      const copy = new Uint8ClampedArray(rgba);
+
+      const worker = getCutoutWasmWorker();
+      return await new Promise((resolve, reject) => {
+        const onMsg = (e) => {
+          const d = e.data;
+          if (!d) return;
+          if (d.type === "progress" || d.type === "status") {
+            onStatus(d.text);
+          } else if (d.type === "result") {
+            cleanup();
+            resolve(d);
+          } else if (d.type === "error") {
+            cleanup();
+            reject(new Error(d.message || "WASM cutout failed"));
+          }
+        };
+        const onErr = (err) => {
+          cleanup();
+          reject(new Error(err.message || "WASM worker crashed"));
+        };
+        const cleanup = () => {
+          worker.removeEventListener("message", onMsg);
+          worker.removeEventListener("error", onErr);
+        };
+        worker.addEventListener("message", onMsg);
+        worker.addEventListener("error", onErr);
+        worker.postMessage({ type: "run", rgbaBuffer: copy.buffer }, [copy.buffer]);
+      });
+    }
+
+    async function alpha512ToMatteAndMask(alphaBytes, wantMask) {
+      const matteCanvas = document.createElement("canvas");
+      matteCanvas.width = 512;
+      matteCanvas.height = 512;
+      const mCtx = matteCanvas.getContext("2d");
+      const imgData = mCtx.createImageData(512, 512);
+      const d = imgData.data;
+      for (let i = 0; i < 512 * 512; i++) {
+        const a = alphaBytes[i];
+        d[i * 4 + 0] = 255;
+        d[i * 4 + 1] = 255;
+        d[i * 4 + 2] = 255;
+        d[i * 4 + 3] = a;
+      }
+      mCtx.putImageData(imgData, 0, 0);
+      const matteBlob = await new Promise((resolve) => matteCanvas.toBlob(resolve, "image/png"));
+
+      let maskBlob = null;
+      if (wantMask) {
+        const gCanvas = document.createElement("canvas");
+        gCanvas.width = 512;
+        gCanvas.height = 512;
+        const gCtx = gCanvas.getContext("2d");
+        const gData = gCtx.createImageData(512, 512);
+        const gd = gData.data;
+        for (let i = 0; i < 512 * 512; i++) {
+          const a = alphaBytes[i];
+          gd[i * 4 + 0] = a;
+          gd[i * 4 + 1] = a;
+          gd[i * 4 + 2] = a;
+          gd[i * 4 + 3] = 255;
+        }
+        gCtx.putImageData(gData, 0, 0);
+        maskBlob = await new Promise((resolve) => gCanvas.toBlob(resolve, "image/png"));
+      }
+      return { matteBlob, maskBlob };
+    }
+
     async function runSmartCutout() {
       if (!cutoutState.sourceFile || cutoutState.busy) return;
       cutoutState.busy = true;
       $("cutout-loading").classList.remove("hidden");
       const t0 = performance.now();
+      let customStatus = "";
       const timer = setInterval(() => {
-        $("cutout-loading-text").textContent = `BiRefNet_dynamic Vulkan GPU 推理中... ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+        if (customStatus) {
+          $("cutout-loading-text").textContent = customStatus;
+        } else {
+          $("cutout-loading-text").textContent = `BiRefNet_dynamic Vulkan GPU 推理中... ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+        }
       }, 100);
       renderCutoutStage();
 
       let origBmp = null;
       try {
         const wantMask = $("cutout-return-mask").checked;
+
+        if (cutoutState.engine === "wasm") {
+          origBmp = await createImageBitmap(cutoutState.sourceFile);
+          const origW = origBmp.width;
+          const origH = origBmp.height;
+          customStatus = "准备本地 ncnn WASM 推理...";
+          $("cutout-loading-text").textContent = customStatus;
+
+          const wasmRes = await runWasmCutoutOn512(origBmp, (txt) => {
+            customStatus = txt;
+            $("cutout-loading-text").textContent = txt;
+          });
+          const alphaBytes = new Uint8Array(wasmRes.alphaBuffer);
+          const { matteBlob, maskBlob } = await alpha512ToMatteAndMask(alphaBytes, wantMask);
+          const composited = await compositeProxyAlphaToOriginal(
+            origBmp,
+            matteBlob,
+            cutoutState.bg,
+            cutoutState.outputFormat
+          );
+          cutoutState.resultBlob = composited.blob;
+          cutoutState.resultContentType = composited.contentType;
+          cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
+          if (maskBlob) {
+            cutoutState.maskBlob = maskBlob;
+            cutoutState.maskUrl = URL.createObjectURL(maskBlob);
+          } else {
+            cutoutState.maskBlob = null;
+            cutoutState.maskUrl = null;
+          }
+
+          const inferMs = String(wasmRes.inferMs);
+          const wallMs = Math.round(performance.now() - t0);
+          const fgPct = `${(Number(wasmRes.fgRatio || 0) * 100).toFixed(1)}%`;
+          const workerLabel = `WASM (${wasmRes.threads}T)`;
+          const sizeLabel = `${origW}×${origH}`;
+          $("cutout-m-infer").textContent = `${inferMs} ms / 端到端 ${(wallMs / 1000).toFixed(2)}s`;
+          $("cutout-m-fg").textContent = fgPct;
+          $("cutout-m-worker").textContent = workerLabel;
+          $("cutout-m-size").textContent = `${sizeLabel} (512²本地)`;
+          $("cutout-telemetry").classList.remove("hidden");
+
+          cutoutState.viewMode = "compare";
+          cutoutState.splitPct = 50;
+          cutoutState.history.unshift({
+            name: cutoutState.sourceFile.name || "cutout.png",
+            sourceFile: cutoutState.sourceFile,
+            sourceUrl: cutoutState.sourceUrl,
+            resultBlob: cutoutState.resultBlob,
+            resultUrl: cutoutState.resultUrl,
+            resultContentType: cutoutState.resultContentType,
+            maskBlob: cutoutState.maskBlob,
+            maskUrl: cutoutState.maskUrl,
+            inferMs,
+            fgPct,
+            worker: workerLabel,
+            size: sizeLabel,
+          });
+          if (cutoutState.history.length > 12) cutoutState.history.pop();
+          renderCutoutHistory();
+          toast(`本地 WASM 抠图完成 (${inferMs} ms · ${workerLabel})`);
+          return;
+        }
+
         const proxy = await buildCutoutProxy(cutoutState.sourceFile, 1024);
         origBmp = proxy.origBmp;
 
@@ -6044,6 +6211,22 @@ console.log(await res.json());`,
           if (f) { setCutoutSourceFile(f); e.preventDefault(); break; }
         }
       }
+    });
+
+    document.querySelectorAll("#cutout-engine-seg .cutout-seg-btn").forEach((b) => {
+      b.onclick = () => {
+        cutoutState.engine = b.dataset.engine;
+        document.querySelectorAll("#cutout-engine-seg .cutout-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+        const hint = $("cutout-engine-hint");
+        if (cutoutState.engine === "wasm") {
+          const mt = self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined";
+          hint.textContent = mt
+            ? "BiRefNet_lite 512² · 95MB 首次缓存 · 多线程 WASM 零上传"
+            : "BiRefNet_lite 512² · 95MB 首次缓存 · SIMD128 零上传";
+        } else {
+          hint.textContent = "BiRefNet_dynamic · 集群 GPU 极速（~0.5s）";
+        }
+      };
     });
 
     document.querySelectorAll("#cutout-bg-seg .cutout-seg-btn").forEach((b) => {

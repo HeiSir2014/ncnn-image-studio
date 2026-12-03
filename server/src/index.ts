@@ -218,6 +218,27 @@ if (cfg.role === "worker") {
           }
         }
 
+        // Public ncnn WASM cutout runtime assets (js/wasm/worker)
+        if (req.method === "GET" && url.pathname.startsWith("/wasm/")) {
+          const fname = path.basename(url.pathname);
+          if (fname && !fname.includes("..") && /\.(js|wasm)$/i.test(fname)) {
+            const wasmFile = Bun.file(path.resolve(import.meta.dir, "..", "ui", "wasm", fname));
+            if (await wasmFile.exists()) {
+              const ct = fname.endsWith(".wasm") ? "application/wasm" : "application/javascript; charset=utf-8";
+              return new Response(wasmFile, {
+                headers: {
+                  "Content-Type": ct,
+                  "Cache-Control": "public, max-age=86400",
+                  "Cross-Origin-Resource-Policy": "same-origin",
+                  "Cross-Origin-Embedder-Policy": "credentialless",
+                  "Cross-Origin-Opener-Policy": "same-origin",
+                  "X-Content-Type-Options": "nosniff",
+                },
+              });
+            }
+          }
+        }
+
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
         const spaPaths = new Set(["/", "/studio", "/create", "/cutout", "/works", "/tasks", "/nodes", "/docs"]);
         if (
@@ -227,7 +248,11 @@ if (cfg.role === "worker") {
           const htmlFile = Bun.file(uiIndexPath);
           if (await htmlFile.exists()) {
             return new Response(htmlFile, {
-              headers: { "Content-Type": "text/html; charset=utf-8" },
+              headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Embedder-Policy": "credentialless",
+              },
             });
           }
         }
@@ -247,6 +272,32 @@ if (cfg.role === "worker") {
         const authCtx = auth.authenticateRequest(req);
         if (!authCtx.authenticated) {
           return errorResponse("Unauthorized: valid API key or session required", 401, "authentication_error");
+        }
+
+        // Authenticated browser-local ncnn WASM model weights (BiRefNet_lite 512x512 FP16, ~95 MB)
+        if (req.method === "GET" && url.pathname.startsWith("/wasm-models/birefnet-lite/")) {
+          const fname = path.basename(url.pathname);
+          if (fname && !fname.includes("..") && /\.(param|bin)$/i.test(fname)) {
+            const searchDirs = [
+              path.resolve(import.meta.dir, "..", "data", "wasm-models", "birefnet-lite"),
+              path.resolve(cfg.staticDir, "..", "wasm-models", "birefnet-lite"),
+              path.resolve(cfg.cutoutModelDir, "..", "birefnet-lite-wasm"),
+            ];
+            for (const dir of searchDirs) {
+              const f = Bun.file(path.join(dir, fname));
+              if (await f.exists()) {
+                return new Response(f, {
+                  headers: {
+                    "Content-Type": fname.endsWith(".param") ? "text/plain; charset=utf-8" : "application/octet-stream",
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                    "Cross-Origin-Resource-Policy": "same-origin",
+                    "X-Content-Type-Options": "nosniff",
+                  },
+                });
+              }
+            }
+            return errorResponse(`WASM cutout model file not found: ${fname}`, 404, "not_found");
+          }
         }
 
         // Optional debug endpoint for loopback physical-drop resume testing
