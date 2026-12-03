@@ -942,61 +942,84 @@ export class WorkerHub {
     });
   }
 
-  dispatchCutout(options: CutoutOptions): Promise<CutoutResult> {
-    const candidates: WorkerSession[] = [];
-    for (const s of this.sessions.values()) {
-      if (s.state !== "online" || s.draining || !s.cutoutAvailable) continue;
-      candidates.push(s);
-    }
-    if (candidates.length === 0) {
-      return Promise.reject(new Error("No online GPU worker with BiRefNet cutout available"));
-    }
-    if (options.signal?.aborted) {
-      return Promise.reject(new Error("cancelled"));
-    }
+  async dispatchCutout(options: CutoutOptions): Promise<CutoutResult> {
+    const tried = new Set<string>();
+    let lastError: Error | null = null;
 
-    // Schedule via heterogeneous ETA routing (calibrated cutout EWMA + queue + diffusion contention + cooldown)
-    const ranked = candidates
-      .map((s) => ({ session: s, etaMs: this.estimateCutoutEtaMs(s) }))
-      .sort((a, b) => a.etaMs - b.etaMs);
-    const chosen = ranked[0];
-    const session = chosen.session;
-    this.logger?.info("cluster", "scheduled cutout via ETA routing", {
-      selected: session.workerId,
-      etaMs: chosen.etaMs,
-      candidates: ranked.map(
-        (r) => `${r.session.workerId}:${r.etaMs}ms(c=${r.session.pendingCutouts.size},g=${Math.max(r.session.pendingJobs.size, r.session.queuedJobs)})`
-      ),
-    });
-    const jobId = options.jobId || crypto.randomUUID();
-
-    return new Promise<CutoutResult>((resolve, reject) => {
-      const pending: PendingCutout = {
-        jobId,
-        resolve,
-        reject,
-        signal: options.signal,
-        createdAt: Date.now(),
-      };
-      if (options.signal) {
-        const onAbort = () => {
-          if (session.pendingCutouts.delete(jobId)) {
-            reject(new Error("cancelled"));
-          }
-        };
-        pending.onAbort = onAbort;
-        options.signal.addEventListener("abort", onAbort, { once: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (options.signal?.aborted) {
+        throw new Error("cancelled");
       }
-      session.pendingCutouts.set(jobId, pending);
+      const candidates: WorkerSession[] = [];
+      for (const s of this.sessions.values()) {
+        if (s.state !== "online" || s.draining || !s.cutoutAvailable) continue;
+        if (tried.has(s.workerId)) continue;
+        candidates.push(s);
+      }
+      if (candidates.length === 0) {
+        if (lastError) throw lastError;
+        throw new Error("No online GPU worker with BiRefNet cutout available");
+      }
 
-      const dispatchHdr: CutoutDispatchHeader = {
-        type: "cutout.dispatch",
-        jobId,
-        bg: options.bg ?? "white",
-        outputFormat: options.outputFormat,
-        returnMask: Boolean(options.returnMask),
-      };
-      this.sendReliable(session, dispatchHdr, options.imageBuffer);
-    });
+      // Schedule via heterogeneous ETA routing (calibrated cutout EWMA + queue + diffusion contention + cooldown)
+      const ranked = candidates
+        .map((s) => ({ session: s, etaMs: this.estimateCutoutEtaMs(s) }))
+        .sort((a, b) => a.etaMs - b.etaMs);
+      const chosen = ranked[0];
+      const session = chosen.session;
+      tried.add(session.workerId);
+      this.logger?.info("cluster", "scheduled cutout via ETA routing", {
+        selected: session.workerId,
+        attempt: attempt + 1,
+        etaMs: chosen.etaMs,
+        candidates: ranked.map(
+          (r) =>
+            `${r.session.workerId}:${r.etaMs}ms(c=${r.session.pendingCutouts.size},g=${Math.max(r.session.pendingJobs.size, r.session.queuedJobs)})`
+        ),
+      });
+
+      const jobId = attempt === 0 && options.jobId ? options.jobId : crypto.randomUUID();
+      try {
+        return await new Promise<CutoutResult>((resolve, reject) => {
+          const pending: PendingCutout = {
+            jobId,
+            resolve,
+            reject,
+            signal: options.signal,
+            createdAt: Date.now(),
+          };
+          if (options.signal) {
+            const onAbort = () => {
+              if (session.pendingCutouts.delete(jobId)) {
+                reject(new Error("cancelled"));
+              }
+            };
+            pending.onAbort = onAbort;
+            options.signal.addEventListener("abort", onAbort, { once: true });
+          }
+          session.pendingCutouts.set(jobId, pending);
+
+          const dispatchHdr: CutoutDispatchHeader = {
+            type: "cutout.dispatch",
+            jobId,
+            bg: options.bg ?? "white",
+            outputFormat: options.outputFormat,
+            returnMask: Boolean(options.returnMask),
+          };
+          this.sendReliable(session, dispatchHdr, options.imageBuffer);
+        });
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (lastError.message === "cancelled" || options.signal?.aborted) {
+          throw lastError;
+        }
+        this.logger?.warn("cluster", "cutout worker failed; attempting failover to next worker", {
+          failedWorker: session.workerId,
+          error: lastError.message,
+        });
+      }
+    }
+
+    throw lastError ?? new Error("Cutout dispatch failed");
   }
 }

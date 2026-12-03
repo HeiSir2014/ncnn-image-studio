@@ -127,26 +127,41 @@ void init_masks()
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE
-int birefnet_init(const char* bb_full_param,
-                  const char* bb_half_param,
-                  const uint8_t* bb_bin,
-                  int bb_bin_len,
-                  const char* dec_param,
-                  const uint8_t* dec_bin,
-                  int dec_bin_len,
-                  int num_threads)
+uint8_t* birefnet_alloc_bb_buf(int len)
+{
+    if (len <= 0) return nullptr;
+    g_state.net_bb_full.clear();
+    g_state.net_bb_half.clear();
+    g_state.loaded = false;
+    g_state.bb_bin.resize(static_cast<size_t>(len));
+    return g_state.bb_bin.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+uint8_t* birefnet_alloc_dec_buf(int len)
+{
+    if (len <= 0) return nullptr;
+    g_state.net_dec.clear();
+    g_state.loaded = false;
+    g_state.dec_bin.resize(static_cast<size_t>(len));
+    return g_state.dec_bin.data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int birefnet_init_inplace(const char* bb_full_param,
+                          const char* bb_half_param,
+                          const char* dec_param,
+                          int num_threads)
 {
     g_state.net_bb_full.clear();
     g_state.net_bb_half.clear();
     g_state.net_dec.clear();
     g_state.loaded = false;
 
-    if (!bb_full_param || !bb_half_param || !dec_param || !bb_bin || bb_bin_len <= 0 || !dec_bin || dec_bin_len <= 0)
+    if (!bb_full_param || !bb_half_param || !dec_param || g_state.bb_bin.empty() || g_state.dec_bin.empty())
         return -1;
 
     g_state.threads = std::max(1, num_threads);
-    g_state.bb_bin.assign(bb_bin, bb_bin + bb_bin_len);
-    g_state.dec_bin.assign(dec_bin, dec_bin + dec_bin_len);
 
     auto cfg = [](ncnn::Net& net) {
         net.opt.num_threads = g_state.threads;
@@ -173,6 +188,25 @@ int birefnet_init(const char* bb_full_param,
     init_masks();
     g_state.loaded = true;
     return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int birefnet_init(const char* bb_full_param,
+                  const char* bb_half_param,
+                  const uint8_t* bb_bin,
+                  int bb_bin_len,
+                  const char* dec_param,
+                  const uint8_t* dec_bin,
+                  int dec_bin_len,
+                  int num_threads)
+{
+    if (!bb_bin || bb_bin_len <= 0 || !dec_bin || dec_bin_len <= 0)
+        return -1;
+    uint8_t* bb_dst = birefnet_alloc_bb_buf(bb_bin_len);
+    uint8_t* dec_dst = birefnet_alloc_dec_buf(dec_bin_len);
+    std::memcpy(bb_dst, bb_bin, static_cast<size_t>(bb_bin_len));
+    std::memcpy(dec_dst, dec_bin, static_cast<size_t>(dec_bin_len));
+    return birefnet_init_inplace(bb_full_param, bb_half_param, dec_param, num_threads);
 }
 
 EMSCRIPTEN_KEEPALIVE

@@ -1426,14 +1426,18 @@
     .compare-wrap {
       position: relative; max-width: 100%; max-height: 100%; user-select: none;
       display: flex; align-items: center; justify-content: center; overflow: hidden;
-      cursor: ew-resize; border-radius: 8px;
+      cursor: default; border-radius: 8px; touch-action: pan-y;
     }
     .compare-wrap.hidden { display: none; }
     .compare-wrap img {
       display: block; max-width: 100%; max-height: calc(92vh - 48px); object-fit: contain; pointer-events: none;
     }
+    #compare-after-img {
+      position: relative; z-index: 1;
+    }
     .compare-before-layer {
       position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+      z-index: 2; background: #0b0d12; will-change: clip-path;
     }
     .compare-before-layer img {
       width: 100%; height: 100%; object-fit: contain;
@@ -2321,8 +2325,8 @@
       border-radius: var(--radius-md);
       overflow: hidden;
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
-      touch-action: none;
-      cursor: ew-resize;
+      touch-action: pan-y;
+      cursor: default;
     }
     .cutout-compare-box img {
       display: block;
@@ -3699,7 +3703,10 @@
     // Lightbox Viewer + Before/After Split Comparison Slider
     function setCompareSplit(pct) {
       state.comparePos = Math.max(0, Math.min(100, pct));
-      $("compare-before-layer").style.clipPath = `inset(0 ${100 - state.comparePos}% 0 0)`;
+      const clip = `inset(0 ${100 - state.comparePos}% 0 0)`;
+      const layer = $("compare-before-layer");
+      layer.style.clipPath = clip;
+      layer.style.webkitClipPath = clip;
       $("compare-divider").style.left = `${state.comparePos}%`;
     }
 
@@ -3932,24 +3939,66 @@
       }
     };
 
-    // Smooth pointer drag for Before/After split slider
-    let draggingCompare = false;
-    function updateSplitFromPointer(e) {
-      const rect = $("compare-wrap").getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      setCompareSplit(pct);
+    // Gesture-aware horizontal split slider (ignores taps & vertical scrolls; drags smoothly on handle or horizontal swipe)
+    function bindGestureCompareSlider(boxEl, getPct, setPct) {
+      let activeId = null;
+      let startX = 0;
+      let startY = 0;
+      let mode = "idle"; // idle | pending | drag | scroll
+
+      const pctAt = (clientX) => {
+        const rect = boxEl.getBoundingClientRect();
+        if (rect.width <= 0) return getPct();
+        return ((clientX - rect.left) / rect.width) * 100;
+      };
+
+      boxEl.addEventListener("pointerdown", (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        const rect = boxEl.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        activeId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        const dividerX = rect.left + (getPct() / 100) * rect.width;
+        const nearHandle = Math.abs(e.clientX - dividerX) <= 26;
+        if (nearHandle) {
+          mode = "drag";
+          try { boxEl.setPointerCapture(e.pointerId); } catch {}
+        } else {
+          mode = "pending";
+        }
+      });
+
+      boxEl.addEventListener("pointermove", (e) => {
+        if (activeId !== e.pointerId || mode === "idle" || mode === "scroll") return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (mode === "pending") {
+          if (Math.hypot(dx, dy) < 8) return;
+          if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+            mode = "drag";
+            try { boxEl.setPointerCapture(e.pointerId); } catch {}
+          } else {
+            mode = "scroll";
+            return;
+          }
+        }
+        if (mode === "drag") {
+          e.preventDefault();
+          setPct(pctAt(e.clientX));
+        }
+      });
+
+      const end = (e) => {
+        if (activeId !== e.pointerId) return;
+        activeId = null;
+        mode = "idle";
+      };
+      boxEl.addEventListener("pointerup", end);
+      boxEl.addEventListener("pointercancel", end);
     }
-    $("compare-wrap").addEventListener("pointerdown", (e) => {
-      draggingCompare = true;
-      $("compare-wrap").setPointerCapture(e.pointerId);
-      updateSplitFromPointer(e);
-    });
-    $("compare-wrap").addEventListener("pointermove", (e) => {
-      if (draggingCompare) updateSplitFromPointer(e);
-    });
-    $("compare-wrap").addEventListener("pointerup", () => { draggingCompare = false; });
-    $("compare-wrap").addEventListener("pointercancel", () => { draggingCompare = false; });
+
+    bindGestureCompareSlider($("compare-wrap"), () => state.comparePos, setCompareSplit);
 
     function stepViewer(delta) {
       if (state.flatGallery.length <= 1 || state.viewerIndex < 0) return;
@@ -5801,7 +5850,10 @@ console.log(await res.json());`,
 
     function updateCutoutSplit(pct) {
       cutoutState.splitPct = Math.max(0, Math.min(100, pct));
-      $("cutout-cmp-after-wrap").style.clipPath = `inset(0 0 0 ${cutoutState.splitPct}%)`;
+      const clip = `inset(0 0 0 ${cutoutState.splitPct}%)`;
+      const after = $("cutout-cmp-after-wrap");
+      after.style.clipPath = clip;
+      after.style.webkitClipPath = clip;
       $("cutout-cmp-divider").style.left = `${cutoutState.splitPct}%`;
     }
 
@@ -5923,6 +5975,24 @@ console.log(await res.json());`,
         };
         strip.appendChild(btn);
       });
+    }
+
+    function pushCutoutHistory(entry) {
+      cutoutState.history.unshift(entry);
+      while (cutoutState.history.length > 12) {
+        const dropped = cutoutState.history.pop();
+        if (!dropped) continue;
+        const stillUsed = (u) =>
+          !u ||
+          u === cutoutState.sourceUrl ||
+          u === cutoutState.resultUrl ||
+          u === cutoutState.maskUrl ||
+          cutoutState.history.some((h) => h.sourceUrl === u || h.resultUrl === u || h.maskUrl === u);
+        if (!stillUsed(dropped.resultUrl)) URL.revokeObjectURL(dropped.resultUrl);
+        if (!stillUsed(dropped.maskUrl)) URL.revokeObjectURL(dropped.maskUrl);
+        if (!stillUsed(dropped.sourceUrl)) URL.revokeObjectURL(dropped.sourceUrl);
+      }
+      renderCutoutHistory();
     }
 
     function b64ToBlob(b64, contentType) {
@@ -6189,7 +6259,7 @@ console.log(await res.json());`,
 
           cutoutState.viewMode = "compare";
           cutoutState.splitPct = 50;
-          cutoutState.history.unshift({
+          pushCutoutHistory({
             name: cutoutState.sourceFile.name || "cutout.png",
             sourceFile: cutoutState.sourceFile,
             sourceUrl: cutoutState.sourceUrl,
@@ -6203,8 +6273,6 @@ console.log(await res.json());`,
             worker: workerLabel,
             size: sizeLabel,
           });
-          if (cutoutState.history.length > 12) cutoutState.history.pop();
-          renderCutoutHistory();
           toast(`本地 WASM 抠图完成 (${inferMs} ms · ${workerLabel})`);
           return;
         }
@@ -6281,7 +6349,7 @@ console.log(await res.json());`,
 
         cutoutState.viewMode = "compare";
         cutoutState.splitPct = 50;
-        cutoutState.history.unshift({
+        pushCutoutHistory({
           name: cutoutState.sourceFile.name || "cutout.png",
           sourceFile: cutoutState.sourceFile,
           sourceUrl: cutoutState.sourceUrl,
@@ -6295,8 +6363,6 @@ console.log(await res.json());`,
           worker,
           size: sizeLabel,
         });
-        if (cutoutState.history.length > 12) cutoutState.history.pop();
-        renderCutoutHistory();
         toast(`抠图完成 (${inferMs} ms · 端到端 ${(wallMs / 1000).toFixed(2)}s · ${worker})`);
       } catch (err) {
         toast(`抠图失败: ${err.message || err}`, "err");
@@ -6397,20 +6463,8 @@ console.log(await res.json());`,
         renderCutoutStage();
       };
     });
-    // Pointer drag for Before/After compare slider
-    (() => {
-      const box = $("cutout-compare-box");
-      let dragging = false;
-      const move = (clientX) => {
-        const rect = box.getBoundingClientRect();
-        if (!rect.width) return;
-        updateCutoutSplit(((clientX - rect.left) / rect.width) * 100);
-      };
-      box.addEventListener("pointerdown", (e) => { dragging = true; box.setPointerCapture(e.pointerId); move(e.clientX); });
-      box.addEventListener("pointermove", (e) => { if (dragging) move(e.clientX); });
-      box.addEventListener("pointerup", () => { dragging = false; });
-      box.addEventListener("pointercancel", () => { dragging = false; });
-    })();
+    // Gesture-aware horizontal split slider for Cutout (allows vertical scroll & ignores accidental taps)
+    bindGestureCompareSlider($("cutout-compare-box"), () => cutoutState.splitPct, updateCutoutSplit);
 
     $("cutout-run-btn").onclick = runSmartCutout;
     $("cutout-open-docs-btn").onclick = () => {
@@ -6439,11 +6493,15 @@ console.log(await res.json());`,
       try {
         let pngBlob = cutoutState.resultBlob;
         if (pngBlob.type !== "image/png") {
-          const bmp = await createImageBitmap(pngBlob);
-          const c = document.createElement("canvas");
-          c.width = bmp.width; c.height = bmp.height;
-          c.getContext("2d").drawImage(bmp, 0, 0);
-          pngBlob = await new Promise((resolve) => c.toBlob(resolve, "image/png"));
+          const loaded = await loadImageElement(pngBlob);
+          try {
+            const c = document.createElement("canvas");
+            c.width = loaded.width; c.height = loaded.height;
+            c.getContext("2d").drawImage(loaded.img, 0, 0);
+            pngBlob = await new Promise((resolve) => c.toBlob(resolve, "image/png"));
+          } finally {
+            loaded.cleanup();
+          }
         }
         await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
         toast("已复制 PNG 到剪贴板");
