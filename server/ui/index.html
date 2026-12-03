@@ -5844,6 +5844,67 @@ console.log(await res.json());`,
       return new Blob([bytes], { type: contentType });
     }
 
+    // BiRefNet_dynamic runs internally at 768x512; for large photos (>1024px),
+    // send a lightweight 1024px proxy JPEG (~60KB), receive a tiny transparent WebP matte (~40KB),
+    // and composite the upscaled alpha onto the ORIGINAL full-resolution image locally in ~30ms!
+    async function buildCutoutProxy(file, maxSide = 1024) {
+      const origBmp = await createImageBitmap(file);
+      const origW = origBmp.width;
+      const origH = origBmp.height;
+      const longest = Math.max(origW, origH);
+      if (longest <= maxSide) {
+        return { uploadFile: file, isProxy: false, origBmp, origW, origH };
+      }
+      const scale = maxSide / longest;
+      const pw = Math.max(16, Math.round(origW * scale));
+      const ph = Math.max(16, Math.round(origH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = pw;
+      canvas.height = ph;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(origBmp, 0, 0, pw, ph);
+      const proxyBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      const uploadFile = new File([proxyBlob], "proxy.jpg", { type: "image/jpeg" });
+      return { uploadFile, isProxy: true, origBmp, origW, origH };
+    }
+
+    async function compositeProxyAlphaToOriginal(origBmp, proxyCutoutBlob, bg, outputFormat) {
+      const origW = origBmp.width;
+      const origH = origBmp.height;
+      const matteBmp = await createImageBitmap(proxyCutoutBlob);
+
+      // Step 1: Apply upscaled alpha matte onto original full-resolution RGB
+      const fgCanvas = document.createElement("canvas");
+      fgCanvas.width = origW;
+      fgCanvas.height = origH;
+      const fgCtx = fgCanvas.getContext("2d");
+      fgCtx.imageSmoothingEnabled = true;
+      fgCtx.imageSmoothingQuality = "high";
+      fgCtx.drawImage(origBmp, 0, 0, origW, origH);
+      fgCtx.globalCompositeOperation = "destination-in";
+      fgCtx.drawImage(matteBmp, 0, 0, origW, origH);
+      matteBmp.close();
+
+      let outCanvas = fgCanvas;
+      if (bg === "white") {
+        const bgCanvas = document.createElement("canvas");
+        bgCanvas.width = origW;
+        bgCanvas.height = origH;
+        const bgCtx = bgCanvas.getContext("2d");
+        bgCtx.fillStyle = "#ffffff";
+        bgCtx.fillRect(0, 0, origW, origH);
+        bgCtx.drawImage(fgCanvas, 0, 0);
+        outCanvas = bgCanvas;
+      }
+
+      const mime = outputFormat === "jpeg" ? "image/jpeg" : outputFormat === "png" ? "image/png" : "image/webp";
+      const quality = outputFormat === "jpeg" ? 0.95 : outputFormat === "webp" ? 0.94 : undefined;
+      const fullBlob = await new Promise((resolve) => outCanvas.toBlob(resolve, mime, quality));
+      return { blob: fullBlob, contentType: mime };
+    }
+
     async function runSmartCutout() {
       if (!cutoutState.sourceFile || cutoutState.busy) return;
       cutoutState.busy = true;
@@ -5854,12 +5915,17 @@ console.log(await res.json());`,
       }, 100);
       renderCutoutStage();
 
+      let origBmp = null;
       try {
         const wantMask = $("cutout-return-mask").checked;
+        const proxy = await buildCutoutProxy(cutoutState.sourceFile, 1024);
+        origBmp = proxy.origBmp;
+
         const form = new FormData();
-        form.append("image", cutoutState.sourceFile);
-        form.append("bg", cutoutState.bg);
-        form.append("output_format", cutoutState.outputFormat);
+        form.append("image", proxy.uploadFile);
+        // When using proxy, always request transparent WebP matte (~40KB) and composite onto full-res original locally
+        form.append("bg", proxy.isProxy ? "transparent" : cutoutState.bg);
+        form.append("output_format", proxy.isProxy ? "webp" : cutoutState.outputFormat);
         form.append("response_format", wantMask ? "b64_json" : "binary");
         if (wantMask) form.append("return_mask", "1");
 
@@ -5873,34 +5939,51 @@ console.log(await res.json());`,
         let inferMs = res.headers.get("X-Inference-Ms") || String(Math.round(performance.now() - t0));
         let fgRatio = Number(res.headers.get("X-Foreground-Ratio") || "0");
         let worker = res.headers.get("X-Cutout-Worker") || "local";
-        let sizeLabel = cutoutState.sourceW ? `${cutoutState.sourceW}×${cutoutState.sourceH}` : "-";
+        let sizeLabel = `${proxy.origW}×${proxy.origH}`;
 
+        let returnedBlob;
+        let returnedType;
         if (wantMask) {
           const data = await res.json();
-          cutoutState.resultContentType = data.content_type || "image/png";
-          cutoutState.resultBlob = b64ToBlob(data.b64_json, cutoutState.resultContentType);
-          cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
+          returnedType = data.content_type || "image/webp";
+          returnedBlob = b64ToBlob(data.b64_json, returnedType);
           if (data.mask_b64) {
             cutoutState.maskBlob = b64ToBlob(data.mask_b64, "image/png");
             cutoutState.maskUrl = URL.createObjectURL(cutoutState.maskBlob);
+          } else {
+            cutoutState.maskBlob = null;
+            cutoutState.maskUrl = null;
           }
           inferMs = String(data.inference_ms ?? inferMs);
           fgRatio = Number(data.foreground_ratio ?? fgRatio);
-          if (data.width && data.height) sizeLabel = `${data.width}×${data.height}`;
         } else {
-          cutoutState.resultContentType = res.headers.get("Content-Type") || "image/png";
-          cutoutState.resultBlob = await res.blob();
-          cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
+          returnedType = res.headers.get("Content-Type") || "image/webp";
+          returnedBlob = await res.blob();
           cutoutState.maskBlob = null;
           cutoutState.maskUrl = null;
         }
+
+        if (proxy.isProxy) {
+          const composited = await compositeProxyAlphaToOriginal(
+            origBmp,
+            returnedBlob,
+            cutoutState.bg,
+            cutoutState.outputFormat
+          );
+          cutoutState.resultBlob = composited.blob;
+          cutoutState.resultContentType = composited.contentType;
+        } else {
+          cutoutState.resultBlob = returnedBlob;
+          cutoutState.resultContentType = returnedType;
+        }
+        cutoutState.resultUrl = URL.createObjectURL(cutoutState.resultBlob);
 
         const wallMs = Math.round(performance.now() - t0);
         const fgPct = `${(fgRatio * 100).toFixed(1)}%`;
         $("cutout-m-infer").textContent = `${inferMs} ms / 端到端 ${(wallMs / 1000).toFixed(2)}s`;
         $("cutout-m-fg").textContent = fgPct;
         $("cutout-m-worker").textContent = worker;
-        $("cutout-m-size").textContent = sizeLabel;
+        $("cutout-m-size").textContent = proxy.isProxy ? `${sizeLabel} (小图提速)` : sizeLabel;
         $("cutout-telemetry").classList.remove("hidden");
 
         cutoutState.viewMode = "compare";
@@ -5921,10 +6004,11 @@ console.log(await res.json());`,
         });
         if (cutoutState.history.length > 12) cutoutState.history.pop();
         renderCutoutHistory();
-        toast(`抠图完成 (${inferMs} ms · ${worker})`);
+        toast(`抠图完成 (${inferMs} ms · 端到端 ${(wallMs / 1000).toFixed(2)}s · ${worker})`);
       } catch (err) {
         toast(`抠图失败: ${err.message || err}`, "err");
       } finally {
+        if (origBmp) origBmp.close();
         clearInterval(timer);
         cutoutState.busy = false;
         $("cutout-loading").classList.add("hidden");
