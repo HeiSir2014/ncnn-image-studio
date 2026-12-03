@@ -6109,7 +6109,7 @@ console.log(await res.json());`,
     let cutoutWasmWorker = null;
     function getCutoutWasmWorker() {
       if (!cutoutWasmWorker) {
-        cutoutWasmWorker = new Worker("/wasm/cutout-worker.js");
+        cutoutWasmWorker = new Worker("/wasm/cutout-worker.js?v=3");
       }
       return cutoutWasmWorker;
     }

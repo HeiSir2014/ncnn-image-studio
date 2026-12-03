@@ -225,10 +225,11 @@ if (cfg.role === "worker") {
             const wasmFile = Bun.file(path.resolve(import.meta.dir, "..", "ui", "wasm", fname));
             if (await wasmFile.exists()) {
               const ct = fname.endsWith(".wasm") ? "application/wasm" : "application/javascript; charset=utf-8";
+              const cc = fname.endsWith(".wasm") ? "public, max-age=86400" : "no-cache";
               return new Response(wasmFile, {
                 headers: {
                   "Content-Type": ct,
-                  "Cache-Control": "public, max-age=86400",
+                  "Cache-Control": cc,
                   "Cross-Origin-Resource-Policy": "same-origin",
                   "Cross-Origin-Embedder-Policy": "credentialless",
                   "Cross-Origin-Opener-Policy": "same-origin",

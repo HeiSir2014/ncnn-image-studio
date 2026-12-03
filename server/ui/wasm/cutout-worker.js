@@ -83,9 +83,9 @@ async function ensureInitialized(preferSingleThread) {
         stage: "wasm",
         text: `加载 ncnn WASM 多线程引擎 (${usedThreads} 核)...`,
       });
-      importScripts("/wasm/birefnet-simd-threads.js");
+      importScripts("/wasm/birefnet-simd-threads.js?v=3");
       wasmMod = await self.createBiRefNetWasm({
-        locateFile: (path) => `/wasm/${path}`,
+        locateFile: (path) => `/wasm/${path}?v=3`,
       });
       loadedMulti = true;
     } catch {
@@ -101,9 +101,9 @@ async function ensureInitialized(preferSingleThread) {
       stage: "wasm",
       text: "加载 ncnn WASM SIMD128 引擎（单线程兼容模式）...",
     });
-    importScripts("/wasm/birefnet-simd.js");
+    importScripts("/wasm/birefnet-simd.js?v=3");
     wasmMod = await self.createBiRefNetWasm({
-      locateFile: (path) => `/wasm/${path}`,
+      locateFile: (path) => `/wasm/${path}?v=3`,
     });
   }
 
