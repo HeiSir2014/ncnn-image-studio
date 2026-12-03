@@ -93,6 +93,8 @@ interface WorkerSession {
   totalImages: number;
   totalJobMs: number;
   ewmaJobMs: number | null;
+  ewmaCutoutMs: number | null;
+  cutoutFailCooldownUntil: number;
   resumeCount: number;
   nextServerSeq: number;
   lastWorkerSeq: number;
@@ -417,6 +419,8 @@ export class WorkerHub {
         totalImages: 0,
         totalJobMs: 0,
         ewmaJobMs: this.historicalSpeeds.get(workerId) ?? null,
+        ewmaCutoutMs: null,
+        cutoutFailCooldownUntil: 0,
         resumeCount: 0,
         nextServerSeq: 1,
         lastWorkerSeq: 0,
@@ -523,6 +527,15 @@ export class WorkerHub {
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
+    session.cutoutFailCooldownUntil = 0;
+    const hotMs = Math.max(
+      50,
+      (header.timings?.totalMs ?? (Date.now() - pending.createdAt)) - (header.timings?.loadMs ?? 0)
+    );
+    if (Number.isFinite(hotMs)) {
+      session.ewmaCutoutMs =
+        session.ewmaCutoutMs === null ? hotMs : session.ewmaCutoutMs * 0.6 + hotMs * 0.4;
+    }
     pending.resolve({
       data: Buffer.from(payload),
       contentType: header.contentType,
@@ -543,7 +556,28 @@ export class WorkerHub {
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
+    session.cutoutFailCooldownUntil = Date.now() + 60_000;
     pending.reject(new Error(header.message || "Worker cutout failed"));
+  }
+
+  private estimateCutoutSpeedMs(s: WorkerSession): number {
+    if (s.ewmaCutoutMs !== null && Number.isFinite(s.ewmaCutoutMs) && s.ewmaCutoutMs > 0) {
+      return s.ewmaCutoutMs;
+    }
+    const gpu = (s.gpuName || "").toLowerCase();
+    if (/apple\s+m[1-9]|moltenvk/.test(gpu)) return 2200;
+    if (/4090|4080|4070|5090|5080|5070|a100|h100|l40/.test(gpu)) return 300;
+    if (/rtx|geforce|radeon\s+rx/.test(gpu)) return 850;
+    return 1500;
+  }
+
+  private estimateCutoutEtaMs(s: WorkerSession): number {
+    const estCutoutMs = this.estimateCutoutSpeedMs(s);
+    const cutoutWaitMs = s.pendingCutouts.size * estCutoutMs;
+    const activeGenJobs = Math.max(s.pendingJobs.size, s.queuedJobs);
+    const genContentionMs = activeGenJobs > 0 ? Math.min(20_000, activeGenJobs * 5_000) : 0;
+    const failPenaltyMs = Date.now() < s.cutoutFailCooldownUntil ? 60_000 : 0;
+    return Math.round(estCutoutMs + cutoutWaitMs + genContentionMs + failPenaltyMs + (s.rttMs ?? 20));
   }
 
   private estimateNodeSpeedMs(s: WorkerSession): number {
@@ -921,15 +955,19 @@ export class WorkerHub {
       return Promise.reject(new Error("cancelled"));
     }
 
-    // Prefer discrete GPU + lowest pending cutout/job load + lowest RTT
-    candidates.sort((a, b) => {
-      const aApple = /apple\s+m[1-9]|moltenvk/i.test(a.gpuName || "") ? 1 : 0;
-      const bApple = /apple\s+m[1-9]|moltenvk/i.test(b.gpuName || "") ? 1 : 0;
-      const aScore = a.pendingCutouts.size * 500 + a.pendingJobs.size * 150 + aApple * 1500 + (a.rttMs ?? 20);
-      const bScore = b.pendingCutouts.size * 500 + b.pendingJobs.size * 150 + bApple * 1500 + (b.rttMs ?? 20);
-      return aScore - bScore;
+    // Schedule via heterogeneous ETA routing (calibrated cutout EWMA + queue + diffusion contention + cooldown)
+    const ranked = candidates
+      .map((s) => ({ session: s, etaMs: this.estimateCutoutEtaMs(s) }))
+      .sort((a, b) => a.etaMs - b.etaMs);
+    const chosen = ranked[0];
+    const session = chosen.session;
+    this.logger?.info("cluster", "scheduled cutout via ETA routing", {
+      selected: session.workerId,
+      etaMs: chosen.etaMs,
+      candidates: ranked.map(
+        (r) => `${r.session.workerId}:${r.etaMs}ms(c=${r.session.pendingCutouts.size},g=${Math.max(r.session.pendingJobs.size, r.session.queuedJobs)})`
+      ),
     });
-    const session = candidates[0];
     const jobId = options.jobId || crypto.randomUUID();
 
     return new Promise<CutoutResult>((resolve, reject) => {

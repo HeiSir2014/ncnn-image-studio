@@ -2696,10 +2696,10 @@
               </div>
 
               <div>
-                <div class="field-label" style="margin-bottom:6px;">输出格式</div>
+                <div class="field-label" style="margin-bottom:6px;">输出格式（WebP 透明体积小 8×，极速）</div>
                 <div class="cutout-seg cols-3" id="cutout-fmt-seg">
-                  <button type="button" class="cutout-seg-btn active" data-fmt="png">PNG</button>
-                  <button type="button" class="cutout-seg-btn" data-fmt="webp">WebP</button>
+                  <button type="button" class="cutout-seg-btn active" data-fmt="webp">WebP</button>
+                  <button type="button" class="cutout-seg-btn" data-fmt="png">PNG</button>
                   <button type="button" class="cutout-seg-btn" data-fmt="jpeg" disabled title="透明背景不支持 JPEG">JPEG</button>
                 </div>
               </div>
@@ -5671,7 +5671,7 @@ console.log(await res.json());`,
       sourceW: 0,
       sourceH: 0,
       bg: "transparent",
-      outputFormat: "png",
+      outputFormat: "webp",
       backdrop: "checker",
       viewMode: "compare",
       splitPct: 50,
@@ -5895,8 +5895,9 @@ console.log(await res.json());`,
           cutoutState.maskUrl = null;
         }
 
+        const wallMs = Math.round(performance.now() - t0);
         const fgPct = `${(fgRatio * 100).toFixed(1)}%`;
-        $("cutout-m-infer").textContent = `${inferMs} ms`;
+        $("cutout-m-infer").textContent = `${inferMs} ms / 端到端 ${(wallMs / 1000).toFixed(2)}s`;
         $("cutout-m-fg").textContent = fgPct;
         $("cutout-m-worker").textContent = worker;
         $("cutout-m-size").textContent = sizeLabel;
