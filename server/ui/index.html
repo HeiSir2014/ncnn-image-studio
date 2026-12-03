@@ -2788,20 +2788,41 @@
       setTimeout(() => el.remove(), 3200);
     }
 
-    function setView(v) {
-      state.view = v;
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-      ["create", "works", "tasks", "nodes", "docs"].forEach((name) => {
-        $("view-" + name).classList.toggle("hidden", name !== v);
+    const VALID_VIEWS = ["create", "works", "tasks", "nodes", "docs"];
+    function viewFromLocation() {
+      const cleanPath = (location.pathname || "/")
+        .replace(/^\/studio(?:\/|$)/, "/")
+        .replace(/^\/+|\/+$/g, "")
+        .toLowerCase();
+      if (VALID_VIEWS.includes(cleanPath)) return cleanPath;
+      const hashView = (location.hash || "").replace(/^#\/?/, "").toLowerCase();
+      if (VALID_VIEWS.includes(hashView)) return hashView;
+      return "create";
+    }
+    function setView(v, opts = {}) {
+      const target = VALID_VIEWS.includes(v) ? v : "create";
+      state.view = target;
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === target));
+      VALID_VIEWS.forEach((name) => {
+        $("view-" + name).classList.toggle("hidden", name !== target);
       });
-      if (v === "nodes") {
+      if (opts.push !== false && window.history && typeof window.history.pushState === "function") {
+        const nextPath = target === "create" ? "/" : "/" + target;
+        if (location.pathname !== nextPath) {
+          window.history.pushState({ view: target }, "", nextPath);
+        }
+      }
+      if (target === "nodes") {
         fetchClusterNodes();
-      } else if (v === "docs") {
+      } else if (target === "docs") {
         renderApiDocs(currentDocsLang);
-      } else if (v === "works" || v === "tasks") {
+      } else if (target === "works" || target === "tasks") {
         renderAll();
       }
     }
+    window.addEventListener("popstate", () => {
+      setView(viewFromLocation(), { push: false });
+    });
     document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => setView(b.dataset.view); });
 
     // Theme & Mobile Topbar Quick Actions
@@ -5032,6 +5053,7 @@ console.log(await res.json());`,
         $("logout-btn").classList.remove("hidden");
         $("mobile-logout-btn").classList.remove("hidden");
         startStudioApp();
+        setView(viewFromLocation(), { push: false });
       } catch {
         $("auth-err").textContent = "网络请求失败";
       } finally {
@@ -5064,6 +5086,7 @@ console.log(await res.json());`,
         // Fallback to normal boot if endpoint unavailable
       }
       startStudioApp();
+      setView(viewFromLocation(), { push: false });
     })();
   </script>
 </body>

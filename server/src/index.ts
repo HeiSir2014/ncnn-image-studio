@@ -175,8 +175,12 @@ if (cfg.role === "worker") {
           }
         }
 
-        // Public Studio HTML shell (contains no user data; immediately checks /api/auth/me)
-        if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/studio")) {
+        // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
+        const spaPaths = new Set(["/", "/studio", "/create", "/works", "/tasks", "/nodes", "/docs"]);
+        if (
+          req.method === "GET" &&
+          (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))
+        ) {
           const htmlFile = Bun.file(uiIndexPath);
           if (await htmlFile.exists()) {
             return new Response(htmlFile, {
