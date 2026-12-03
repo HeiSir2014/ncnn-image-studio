@@ -170,6 +170,8 @@ int birefnet_init_inplace(const char* bb_full_param,
         net.opt.use_fp16_storage = false;
         net.opt.use_fp16_arithmetic = false;
         net.opt.lightmode = true;
+        // CRITICAL for WASM/mobile: prevent PoolAllocator from hoarding multiple 200MB DeformableConv2D im2col buffers!
+        net.opt.use_local_pool_allocator = false;
     };
     cfg(g_state.net_bb_full);
     cfg(g_state.net_bb_half);

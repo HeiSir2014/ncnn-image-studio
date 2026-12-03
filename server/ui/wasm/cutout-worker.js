@@ -5,7 +5,7 @@ const MODEL_BASE = "/wasm-models/birefnet-lite";
 const MODEL_FILES = [
   { key: "bbFullParam", name: "lite_bb_full.ncnn.param", type: "text" },
   { key: "bbHalfParam", name: "lite_bb_half.ncnn.param", type: "text" },
-  { key: "decParam", name: "lite_dec_native_fp16.param", type: "text" },
+  { key: "decParam", name: "lite_dec_native_fp16.param?v=2", type: "text" },
   { key: "bbBin", name: "lite_bb_shared_fp16.bin", type: "bin" },
   { key: "decBin", name: "lite_dec_native_fp16.bin", type: "bin" },
 ];
@@ -83,9 +83,9 @@ async function ensureInitialized(preferSingleThread) {
         stage: "wasm",
         text: `加载 ncnn WASM 多线程引擎 (${usedThreads} 核)...`,
       });
-      importScripts("/wasm/birefnet-simd-threads.js?v=3");
+      importScripts("/wasm/birefnet-simd-threads.js?v=4");
       wasmMod = await self.createBiRefNetWasm({
-        locateFile: (path) => `/wasm/${path}?v=3`,
+        locateFile: (path) => `/wasm/${path}?v=4`,
       });
       loadedMulti = true;
     } catch {
@@ -101,9 +101,9 @@ async function ensureInitialized(preferSingleThread) {
       stage: "wasm",
       text: "加载 ncnn WASM SIMD128 引擎（单线程兼容模式）...",
     });
-    importScripts("/wasm/birefnet-simd.js?v=3");
+    importScripts("/wasm/birefnet-simd.js?v=4");
     wasmMod = await self.createBiRefNetWasm({
-      locateFile: (path) => `/wasm/${path}?v=3`,
+      locateFile: (path) => `/wasm/${path}?v=4`,
     });
   }
 
