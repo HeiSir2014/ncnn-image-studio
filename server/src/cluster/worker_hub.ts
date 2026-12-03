@@ -481,8 +481,16 @@ export class WorkerHub {
     const isHot = s.modelsLoaded && s.activeModelId?.toLowerCase() === modelId.toLowerCase();
     const isApple = /apple\s+m[1-9]|moltenvk/i.test(s.gpuName || "");
     const coldPenaltyMs = isHot ? 0 : isApple ? 15_000 : 8_000;
+    // Penalize GPUs whose VRAM is heavily occupied by unrelated local processes (e.g. TTS/LLM)
+    const externalVramBusy =
+      !s.modelsLoaded &&
+      typeof s.vramTotalMb === "number" &&
+      typeof s.vramUsedMb === "number" &&
+      s.vramTotalMb > 0 &&
+      s.vramTotalMb - s.vramUsedMb < 11_000;
+    const vramPenaltyMs = externalVramBusy ? 180_000 : 0;
     const rttMs = s.rttMs ?? 20;
-    return Math.round(queueWaitMs + coldPenaltyMs + estJobMs + rttMs);
+    return Math.round(queueWaitMs + coldPenaltyMs + vramPenaltyMs + estJobMs + rttMs);
   }
 
   private selectWorker(modelId: string, requiresControlNet = false): WorkerSession | null {
@@ -496,10 +504,19 @@ export class WorkerHub {
     }
     if (candidates.length === 0) return null;
 
+    // ControlNet + multi-ref edit needs ~14.5 GB VRAM in resident mode; prefer >=15 GB GPUs when available.
+    let pool = candidates;
+    if (requiresControlNet) {
+      const highVram = candidates.filter((s) => (s.vramTotalMb ?? 0) >= 15_000);
+      if (highVram.length > 0) {
+        pool = highVram;
+      }
+    }
+
     // Heterogeneous ETA-Aware Scheduling (Least Expected Completion Time):
     // Minimizes total makespan across mixed GPUs (e.g. discrete GPU + unified-memory GPU)
-    // using per-node EWMA speed, in-flight remaining queue wait, hot-model stickiness, and RTT.
-    const scored = candidates.map((s) => ({
+    // using per-node EWMA speed, in-flight remaining queue wait, hot-model stickiness, VRAM headroom, and RTT.
+    const scored = pool.map((s) => ({
       session: s,
       etaMs: this.estimateWorkerEtaMs(s, modelId),
     }));
