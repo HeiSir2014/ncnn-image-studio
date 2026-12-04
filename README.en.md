@@ -4,7 +4,7 @@
 
 A **zero-Python, zero-compile** local AI Image Generation & Multi-Reference Editing Studio powered by **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)**.
 
-Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, featuring an **OpenAI-compatible Images API**, **native RGBA transparent image generation**, **Unified ControlNet**, **DeepSeek Vision Prompt Optimizer**, and an optional **Gateway + Heterogeneous GPU Worker Cluster** over reverse WebSocket.
+Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, featuring an **OpenAI-compatible Images API**, **native RGBA transparent image generation**, **Unified ControlNet**, **Dual-Mode Smart Cutout (Server BiRefNet Vulkan GPU + Browser-Local ncnn WASM)**, **DeepSeek Vision Prompt Optimizer**, and a **Gateway + Heterogeneous GPU Worker Cluster** with **Encode → Denoise pipeline disaggregation & direct LAN transfer**.
 
 ---
 
@@ -26,24 +26,33 @@ Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, fea
   - `POST /v1/images/edits` — Multipart Multi-Reference Editing (1–10 images).
   - `POST /v1/images/cutout` — High-precision background removal powered by `BiRefNet_dynamic` with custom Vulkan `MatMul` / `ExpandDims` / `DeformableConv2D` ops + BF16/FP16 CoopMat (**~165 ms** pure inference / **~211 ms** end-to-end on RTX 4070 Ti SUPER), supporting explicit `response_format` (`binary` / `b64_json`) + HTTP `Accept` content negotiation and optional grayscale mask output.
   - `GET /v1/models`, `GET /openapi.json`, `GET /health`, `POST /api/unload`, `POST /api/optimize-prompt`.
-- **Modern Studio WebUI** (`server/ui/index.html`):
-  - Before / After split comparison slider, zoom/pan Lightbox with filmstrip, DeepSeek Vision Prompt Optimizer with 1-click Undo, Style Presets, 1-Click Remix, Favorites, Dark/Light themes, interactive API Docs, and Cluster Monitor.
-- **Pluggable Multi-Engine & Distributed GPU Cluster**:
-  - Clean `EngineDriver` + `EngineRegistry` abstraction (`server/src/engines/`) for adding more `ncnn-vulkan` backends.
-  - Supports **Standalone**, **Gateway (CPU VPS, no GPU required)**, and **Worker (outbound WSS GPU nodes with ETA-aware scheduling)**.
+- **Modern Studio WebUI** (`server/ui/index.html` + `server/ui/wasm/`):
+  - History API SPA routing (`/`, `/works`, `/tasks`, `/cutout`, `/nodes`, `/docs`) with full reload and back/forward support;
+  - **Smart Cutout Studio (`/cutout`)**: Seamlessly switches between server-side `BiRefNet_dynamic` Vulkan GPU and **browser-local `BiRefNet_lite` ncnn WASM** (SIMD128 + pthreads with mobile single-thread zero-copy fallback, Cache Storage persistence, proxy downscale + full-resolution alpha compositing, backdrop swatches, gesture-aware split slider, and send-to-create);
+  - Before / After split comparison slider, full-original Lightbox with per-image node/seed/timings attribution, DeepSeek Vision Prompt Optimizer with 1-click Undo, Style Presets, 1-Click Remix, Favorites, Dark/Light themes, interactive API Docs, and Cluster Monitor.
+- **Pluggable Multi-Engine & Disaggregated Heterogeneous GPU Cluster**:
+  - Clean `EngineDriver` + `EngineRegistry` abstraction (`server/src/engines/`) with **L1 Vision/VAE & L2 Condition Disk LRU Cache** (`QI_DISK_CACHE_MB`) for fast reference-image and repeated-prompt reuse;
+  - Supports **Standalone**, **Gateway (CPU VPS, no GPU required)**, and **Worker (outbound WSS GPU nodes with ETA-aware scheduling & parallel batch fan-out)**;
+  - **Encode → Denoise Pipeline Disaggregation (`QI_WORKER_ROLES`)**: Run high-memory/unified-memory nodes as `encode` and 12 GB discrete GPUs as `denoise` (or `denoise,full`), transferring `QIC1` condition blobs directly over LAN HTTP (`QI_WORKER_LAN_PORT`) with cross-node KV cache affinity fast paths and pipeline overlap.
 
 ---
 
 ## Architecture
 
+> See the full technical architecture, `QIC1` disaggregated pipeline sequence, and browser WASM design in [docs/architecture.md](docs/architecture.md).
+
 ```mermaid
 flowchart LR
-    UI["Studio WebUI<br/>(Compare Slider · Presets · Cluster · API Docs)"] --> API["Bun HTTP Server<br/>(OpenAI /v1/images/* · Auth · SQLite · SSE)"]
+    UI["Studio WebUI (SPA)<br/>Create · Works · Cutout · Nodes · Docs"] --> API["Bun HTTP/WS Server<br/>OpenAI API · Auth · SQLite · SSE · COOP/COEP"]
+    UI -.->|"Zero-Server-Load Cutout"| WASM["Browser ncnn WASM<br/>BiRefNet_lite SIMD128+pthreads"]
     Client["OpenAI SDK / curl"] --> API
-    API -->|"Standalone"| Reg["EngineRegistry<br/>(Resident VRAM & Idle Unload)"]
-    API -.->|"Gateway Cluster (WSS)"| Hub["WorkerHub<br/>(ETA-Aware Scheduler)"]
-    Hub -.-> W1["GPU Worker Nodes 1..N"]
-    Reg --> Qwen["QwenDriver<br/>(qwenimage_native.node -> qwenimage_c)"]
+    API -->|"Standalone"| Reg["EngineRegistry<br/>Resident VRAM · L1/L2 Disk LRU · Idle Unload"]
+    API -.->|"Gateway Cluster (WSS)"| Hub["WorkerHub<br/>ETA Planner · Encode→Denoise · Batch Fan-Out"]
+    Hub -.-> WFull["Full GPU Worker<br/>(16GB+ Full Pipeline)"]
+    Hub -.-> WEnc["Encode Worker<br/>(Text/Vision/VAE Enc)"]
+    Hub -.-> WDen["Denoise Worker<br/>(12GB+ DiT+VAE Dec)"]
+    WEnc -.->|"Same-LAN QIC1 HTTP Direct"| WDen
+    Reg --> Qwen["QwenDriver & Cutout<br/>qwenimage_native.node -> libqwenimage_c"]
 ```
 
 ---
@@ -101,7 +110,7 @@ Hosted on HuggingFace: [`https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4`](
 bun run setup -- --help                        # Show all options
 bun run setup -- --preset 4step                # Download compact 14.4 GB pack
 bun run setup -- --role gateway                # Gateway setup (skips binaries & models)
-bun run setup -- --release v0.1.0              # Pin a specific GitHub Release tag
+bun run setup -- --release v0.2.0              # Pin a specific GitHub Release tag
 bun run setup -- --skip-models                 # Update prebuilt native binaries only
 bun run setup -- --skip-binaries               # Download/verify model weights only
 bun run setup -- --hf-endpoint https://hf-mirror.com
@@ -156,6 +165,8 @@ Start the worker:
 bun run worker
 ```
 
+> **Heterogeneous Pipeline Disaggregation (Optional)**: If your LAN has both a high-memory encoder node (e.g., Apple Silicon) and a 12 GB discrete GPU, set `QI_WORKER_ROLES=encode` and `QI_WORKER_ROLES=denoise,full` respectively. Workers auto-detect their private IPv4 `/24` LAN group and serve `QIC1` condition blobs directly over LAN HTTP (`QI_WORKER_LAN_PORT`, default `18790`) for overlapped encode/denoise execution.
+
 ---
 
 ## Environment Variables (`.env.example`)
@@ -182,6 +193,12 @@ bun run worker
 | `QI_GATEWAY_URL` | `ws://127.0.0.1:8787/ws/worker` | Gateway WebSocket endpoint for workers |
 | `QI_WORKER_ID` | hostname | Display ID for this worker node |
 | `QI_WORKER_TOKEN` | empty | Worker token matching gateway's `QI_WORKER_TOKENS` |
+| `QI_WORKER_ROLES` | `full` | Pipeline stage roles (comma-separated): `full` / `encode` / `denoise` |
+| `QI_WORKER_LAN_GROUP` | auto | LAN group label for direct transfer (auto-inferred from private IPv4 `/24`) |
+| `QI_WORKER_LAN_PORT` | `18790` | Encoder LAN HTTP port for direct `QIC1` transfer (`0` disables & uses WS fallback) |
+| `QI_WORKER_LAN_URL` | auto | Override encoder advertised LAN HTTP base URL |
+| `QI_DISK_CACHE_MB` | `2048` | L1/L2 Disk LRU cache size limit in MB (`0` to disable) |
+| `QI_DISK_CACHE_DIR` | auto | Custom disk cache directory path |
 
 ---
 
@@ -236,6 +253,7 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 
 ## Documentation & Benchmarks
 
+- [**System & Technical Architecture (v0.2.0)**](docs/architecture.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader Autotuning Report](docs/bf16-profiling-report.md)
 - [10-Case SOTA Studio Evaluation Report (T2I & Multi-Ref Editing)](docs/sota-evaluation-report.md)
 - [Quantization & Zero-Python API Design Plan](docs/quantization-and-api-plan.md)

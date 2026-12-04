@@ -4,7 +4,7 @@
 
 **零 Python、零本地编译**的高性能本地 AI 文生图与多图参考编辑工作台，基于 **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)** 构建。
 
-支持 **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** 跨平台 Vulkan GPU 推理，内置 **OpenAI 标准兼容接口**、**原生 RGBA 透明图生成**、**Unified ControlNet（白模/深度/线稿/姿态等）**、**DeepSeek 视觉提示词优化**，以及 **Gateway + 异构多 GPU Worker 反向 WebSocket 集群调度**。
+支持 **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** 跨平台 Vulkan GPU 推理，内置 **OpenAI 标准兼容接口**、**原生 RGBA 透明图生成**、**Unified ControlNet（白模/深度/线稿/姿态等）**、**双模智能抠图（服务端 BiRefNet Vulkan GPU + 浏览器本地 ncnn WASM）**、**DeepSeek 视觉提示词优化**，以及支持 **Encode → Denoise 流水线拆解与内网直传** 的异构多 GPU 反向 WebSocket 集群调度。
 
 ---
 
@@ -26,26 +26,33 @@
   - `POST /v1/images/edits`：标准 Multipart 多参考图编辑（1–10 张）；
   - `POST /v1/images/cutout`：高精度 `BiRefNet_dynamic` ncnn Vulkan 智能抠图（自研 `MatMul` / `ExpandDims` / `DeformableConv2D` Vulkan 算子 + BF16/FP16 CoopMat，RTX 4070 Ti SUPER 实测 **~165 ms** 纯推理 / **~211 ms** 端到端，支持白底/透明、显式 `response_format` + `Accept` 内容协商直出二进制或 JSON + 灰度 Mask）；
   - `GET /v1/models`、`GET /openapi.json`、`GET /health`、`POST /api/unload`、`POST /api/optimize-prompt`。
-- **现代 Studio WebUI**（`server/ui/index.html`）：
-  - 原图 / 成图分屏对比滑块（Before / After Slider）、滚轮缩放拖拽 Lightbox、底部胶片预览条；
-  - DeepSeek 视觉提示词优化（支持参考图理解 + 一键撤回）、风格预设、一键同款（Remix）、收藏筛选、暗黑/浅色主题；
-  - 内置交互式 API 文档、集群节点监控面板与 API Key 登录鉴权。
-- **可插拔多引擎 + 分布式异构集群**：
-  - 抽象 `EngineDriver` + `EngineRegistry`（`server/src/engines/`），便于扩展更多 `ncnn-vulkan` 模型引擎；
-  - 支持 **Standalone（单机）**、**Gateway（公网轻量网关，无需 GPU）**、**Worker（多台异构 GPU 节点通过出站 WSS 自动注册，基于 ETA 感知调度）**。
+- **现代 Studio WebUI**（`server/ui/index.html` + `server/ui/wasm/`）：
+  - History API 多页面路由（`/`、`/works`、`/tasks`、`/cutout`、`/nodes`、`/docs`），支持刷新与前进/后退；
+  - **Smart Cutout Studio（`/cutout`）**：同时支持服务端 `BiRefNet_dynamic` Vulkan GPU 与**浏览器本地 `BiRefNet_lite` ncnn WASM**（SIMD128 + pthreads 多线程 / 移动端单线程零拷贝回退、Cache Storage 持久化缓存、代理缩图推理 + 全分辨率原图合成、纯色/透明背景切换、手势分屏对比滑块与一键发送到创作）；
+  - 原图 / 成图分屏对比滑块（Before / After Slider）、全原图预览 Lightbox、单图节点/Seed/耗时精准归属与一键同款（Remix）、DeepSeek 视觉提示词优化（支持参考图理解 + 一键撤回）、风格预设、收藏筛选、暗黑/浅色主题与交互式 API 文档。
+- **可插拔多引擎 + 异构分布式集群与流水线拆解**：
+  - 抽象 `EngineDriver` + `EngineRegistry`（`server/src/engines/`），内置 **L1 Vision/VAE 与 L2 Condition 磁盘 LRU 缓存**（`QI_DISK_CACHE_MB`），显著加速参考图复用与重复提示词抽卡；
+  - 支持 **Standalone（单机）**、**Gateway（公网轻量网关，无需 GPU）**、**Worker（出站 WSS 反向注册，ETA 感知调度 + Batch 多图并行 Fan-out）**；
+  - **Encode → Denoise 流水线拆解（`QI_WORKER_ROLES`）**：支持将大内存/统一内存节点配置为 `encode`、12 GB 独显配置为 `denoise`（或 `denoise,full`），通过 `QIC1` 二进制条件包 + **同局域网 HTTP 直传（`QI_WORKER_LAN_PORT`）** 与 **跨节点 KV Cache 亲和快路径** 实现编码与去噪流水线重叠，避免 12 GB 显卡反复卸载/重载权重。
 
 ---
 
 ## 系统架构
 
+> 完整分层设计、QIC1 分布式流水线拆解时序与 WASM 抠图原理详见 [技术架构文档 (docs/architecture.md)](docs/architecture.md)。
+
 ```mermaid
 flowchart LR
-    UI["Studio WebUI<br/>(对比滑块 · 预设 · 集群监控 · API 文档)"] --> API["Bun HTTP Server<br/>(OpenAI /v1/images/* · Auth · SQLite · SSE)"]
+    UI["Studio WebUI (SPA)<br/>创作 · 作品 · 抠图 · 节点 · 文档"] --> API["Bun HTTP/WS Server<br/>OpenAI API · Auth · SQLite · SSE · COOP/COEP"]
+    UI -.->|"本地零负载抠图"| WASM["Browser ncnn WASM<br/>BiRefNet_lite SIMD128+pthreads"]
     Client["OpenAI SDK / curl"] --> API
-    API -->|"Standalone 本地模式"| Reg["EngineRegistry<br/>(单卡常驻 & 空闲自动卸载)"]
-    API -.->|"Gateway 集群模式 (WSS)"| Hub["WorkerHub<br/>(ETA 异构调度)"]
-    Hub -.-> W1["GPU Worker 节点 1..N"]
-    Reg --> Qwen["QwenDriver<br/>(qwenimage_native.node -> qwenimage_c)"]
+    API -->|"Standalone 本地"| Reg["EngineRegistry<br/>常驻显存 · L1/L2 Disk LRU · 空闲卸载"]
+    API -.->|"Gateway 集群 (反向 WSS)"| Hub["WorkerHub<br/>ETA 调度 · Encode→Denoise · Batch 并行"]
+    Hub -.-> WFull["Full GPU Worker<br/>(16GB+ 全链路)"]
+    Hub -.-> WEnc["Encode Worker<br/>(Text/Vision/VAE Enc)"]
+    Hub -.-> WDen["Denoise Worker<br/>(12GB+ DiT+VAE Dec)"]
+    WEnc -.->|"同局域网 QIC1 HTTP 直传"| WDen
+    Reg --> Qwen["QwenDriver & Cutout<br/>qwenimage_native.node -> libqwenimage_c"]
 ```
 
 ---
@@ -103,7 +110,7 @@ bun start
 bun run setup -- --help                        # 查看全部选项
 bun run setup -- --preset 4step                # 仅下载 14.4 GB 精简包
 bun run setup -- --role gateway                # 网关模式（跳过二进制与模型下载）
-bun run setup -- --release v0.1.0              # 指定 GitHub Release 版本号
+bun run setup -- --release v0.2.0              # 指定 GitHub Release 版本号
 bun run setup -- --skip-models                 # 仅更新预编译原生二进制
 bun run setup -- --skip-binaries               # 仅下载/校验模型权重
 bun run setup -- --hf-endpoint https://hf-mirror.com
@@ -158,6 +165,8 @@ QI_IDLE_UNLOAD_SEC=300
 bun run worker
 ```
 
+> **异构流水线拆解（可选）**：若同一局域网内同时拥有大内存编码节点（如 Apple Silicon）与 12 GB 独显，可分别设置 `QI_WORKER_ROLES=encode` 与 `QI_WORKER_ROLES=denoise,full`。节点会自动探测内网 `/24` 分组并开启 `QI_WORKER_LAN_PORT`（默认 `18790`）进行 `QIC1` 条件包局域网直传，实现编码与去噪流水线重叠加速。
+
 ---
 
 ## 环境变量说明（`.env.example`）
@@ -184,6 +193,12 @@ bun run worker
 | `QI_GATEWAY_URL` | `ws://127.0.0.1:8787/ws/worker` | Worker 连接 Gateway 的 WebSocket 地址 |
 | `QI_WORKER_ID` | 主机名 | Worker 在集群监控中显示的节点 ID |
 | `QI_WORKER_TOKEN` | 空 | Worker 鉴权 Token（需匹配 Gateway 的 `QI_WORKER_TOKENS`） |
+| `QI_WORKER_ROLES` | `full` | 流水线阶段角色（逗号分隔）：`full` / `encode` / `denoise` |
+| `QI_WORKER_LAN_GROUP` | 自动推导 | 局域网直传分组标识（默认根据私有 IPv4 `/24` 网段自动推断） |
+| `QI_WORKER_LAN_PORT` | `18790` | Encoder 节点内网直传 `QIC1` 条件包的 HTTP 端口（`0` 表示禁用直传并走 WS 回退） |
+| `QI_WORKER_LAN_URL` | 自动推导 | 手动覆盖 Encoder 对外宣告的局域网 HTTP 地址（如 `http://<lan-ip>:18790`） |
+| `QI_DISK_CACHE_MB` | `2048` | L1/L2 磁盘 LRU 缓存容量上限（MB，`0` 表示关闭） |
+| `QI_DISK_CACHE_DIR` | 自动推导 | 自定义磁盘缓存目录（默认位于模型目录同级 `.cache/qwenimage_disk_cache`） |
 
 ---
 
@@ -274,7 +289,7 @@ ncnn-image-studio/
 │   │   ├── routes/openai.ts        # /v1/images/generations & /v1/images/edits（含 SSE 流式）
 │   │   └── routes/cutout.ts        # /v1/images/cutout（BiRefNet 智能抠图，binary / b64_json 协商）
 │   ├── native/                     # Rust napi-rs 原生插件（封装 C ABI 动态库）
-│   └── ui/                         # 零构建 Studio WebUI（index.html, logo.png, favicon.png）
+│   └── ui/                         # 零构建 Studio WebUI（index.html + wasm/ 浏览器本地 BiRefNet_lite 抠图）
 ├── tools/
 │   └── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
 └── docs/                           # 量化方案、基准测试与工程技术文档
@@ -284,6 +299,7 @@ ncnn-image-studio/
 
 ## 技术文档与评测报告
 
+- [**最新系统技术架构总览（v0.2.0）**](docs/architecture.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader 调优基准报告](docs/bf16-profiling-report.md)
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
 - [量化加速与零 Python API 架构设计计划](docs/quantization-and-api-plan.md)
