@@ -132,6 +132,8 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     negative_prompt: { type: "string" },
                     aspect: { type: "string", example: "16:9" },
                     language: { type: "string", enum: ["zh", "en"], default: "zh" },
+                    transparent: { type: "boolean", description: "True when generating native RGBA transparent background output" },
+                    has_control_image: { type: "boolean", description: "True when a ControlNet guidance image is attached" },
                     images: { type: "array", items: { type: "string" }, description: "Optional base64 data URLs of reference images" },
                   },
                 },

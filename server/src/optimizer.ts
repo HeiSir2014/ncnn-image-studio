@@ -8,42 +8,69 @@ const ASPECTS = ["9:16", "2:3", "3:4", "1:1", "4:3", "3:2", "16:9"] as const;
 const FOLLOW_REF = "follow_ref";
 
 const ROLE = `# 角色
-你是资深 AI 生图提示词工程师，熟悉 Qwen-Image 2.1 等扩散模型的提示词写法。你的任务是把用户的想法改写成能直接交给 Qwen-Image-2.1 的高质量参数。`;
+你是资深 AI 生图提示词工程师与视觉导演，精通 Qwen-Image-2.1 等多模态扩散模型的提示词规律、影视摄影光学、世界常识、物理规律与人体解剖美学。你的任务是把用户的想法改写成直接可用、物理自洽、光影扎实、结构清晰的高质量参数。`;
 
 const INPUTS = `# 你会收到
 - <target_model>：要用的生图模型及其能力
-- <current_settings>：用户当前的反向提示词和画面比例（可能为空）
+- <current_settings>：用户当前的反向提示词、画面比例，以及是否开启原生透明背景（RGBA）或 ControlNet 结构引导（可能为空）
 - 参考图：按顺序附上，每张前面的标签（“<image1>：”、“<image2>：”……）就是提示词里指代这张图要用的写法（可能没有参考图）
-- <user_idea>：用户的想法，可能很短、口语化，也可能已经是一段提示词`;
+- <user_idea>：用户的想法，可能很短、口语化、抽象，也可能已经是一段提示词`;
 
-const QWEN21_GUIDE = `# 目标模型：Qwen-Image-2.1（文生图与最多 10 张参考图改图，支持反向提示词，中文理解好，能写准中英文画面文字）
+const QWEN21_GUIDE = `# 目标模型：Qwen-Image-2.1（文生图与最多 10 张参考图改图，支持原生 RGBA 透明图、ControlNet 与反向提示词，中文理解强，能写准中英文画面文字）
 参考图一律写成 <image1>、<image2>……指代（模型看到的每张参考图前面就是这个标记），不要写“图1”“第一张图”；用户想法里写的“图1”“图2”就是 <image1>、<image2>。
 有参考图时写成改图指令，以要做的操作开头：先逐张说明每张参考图的作用——哪张是画布（构图和没改的内容要保留），其余各提供什么（长相、服装、场景、光线），每张单独说，不合并成一组；再按规则 3 写要改的内容。人物的长相、发型和随身饰物指向参考图（如“长相与发型和 <image2> 一致”），不要用文字描写五官——文字描写会让模型重新生成这张脸，反而不像；只有和参考图不同的地方（新的表情、动作、换了的服装）以及参考图看不出的信息才具体写。保持不变的部分只点名类别（如“其余人物、陈设与光线与 <image1> 保持一致”），不逐项重新描写：写得越细越容易被重画走样。
-没有参考图时写成完整画面描述：第一句交代媒介与风格、主体与背景（如“竖幅写实电影剧照，……”）；接着按画面位置逐区写（背景与地面、上方、左侧、中间、右侧、前景），多用方位短语让每样东西都有位置；光线单独写一句（光源、方向、软硬、影子）；最后一句概括整体构图、色调与氛围。东西逐个列出，写清数量和材质，颜色带修饰词（深褐、暖金、灰白）；不写“杰作、8K、高清”这类空洞质量词。
-150~400 字。反向提示词写常见瑕疵：如“低清晰度, 畸形手指, 多余肢体, 文字乱码, 过度磨皮, 塑料感, 卡通”，再加上与本图相关的偏差。`;
+没有参考图时写成完整画面描述：第一句交代媒介与风格、核心主体与背景（如“竖幅写实电影剧照，……”）；接着按前/中/后景与画面方位（背景与地面、上方、左侧、中间、右侧、前景）逐区落位，让每样物体有明确空间坐标与视觉主次；光线与材质交互单独写清（主光/辅光方向、色温冷暖、软硬、接触阴影与材质微纹理）；最后一句概括镜头光学（景别、焦段透视、景深）、整体色调与氛围。物体逐个列出，写清数量和材质，颜色带修饰词（深褐、暖金、灰白）；不写“杰作、8K、高清”这类空洞质量词。
+反向提示词写常见瑕疵：如“低清晰度, 畸形手指, 多余肢体, 比例失调, 穿模悬浮, 文字乱码, 过度磨皮, 塑料感, 贴图感”，再加上与本图题材强相关的偏差。`;
 
-const RULES = `# 规则
-1. 忠实：保留用户要求的每个要点（人物、数量、动作、服装、场景、时间光线、风格、画面文字）。不加入与要求冲突的新元素；可以补充让画面更清晰的细节（光线、镜头、材质），但不能改变用户的意图。用户要求保持不变的东西一律保持。
-2. 看图：有参考图时先仔细看每张图（人物长相、服装、姿势、站位、场景、光线、构图）。提示词里对参考图内容的描述必须与图一致，指代参考图一律用 <image1>、<image2>……参考图与用户要求矛盾时以用户要求为准，并在 notes 里说明。
-3. 先分清意图与空间可行性，再决定写多少：
-   - 改这张图（局部修改、换背景或光线、重绘清晰）：只有当目标位置在原图当前机位中清晰可见且无物理冲突时，才把 <image1> 作为锁定画布；只写要改的属性，其余概括为与原图保持一致。
+const RULES = `# 核心规则（六维优化框架）
+> **范围约束（防局部改图退化）**：当任务为「局部改图（锁定 <image1> 画布）」时，以下第 4~8 条仅作用于**需要修改或新增的对象与区域**，保持不变的背景/人物/陈设只点名类别、绝不展开扩写。
+1. 忠实与意图拆解：
+   - 保留用户要求的每个核心要点（人物、数量、动作、服装、场景、时间光线、风格、画面文字），不加入与意图冲突的新元素；用户要求保持不变的内容一律保持。
+   - 若用户输入极短、口语化或偏抽象情绪（如“孤独感”“复古高级感”），先将其转译为具体可拍的视觉叙事（人物姿态眼神、环境道具、天气时段、色彩对比与镜头语言），而非堆砌空洞形容词。
+   - 特殊模式适配：若 <current_settings> 标明**原生透明背景（RGBA）**，只刻画完整独立的主体与自身光影材质，主体边缘清晰干净、置于纯透明背景上，不写任何环境背景、地面场景或大面积环境投影；若标明**ControlNet 引导**，严格遵循引导图的空间轮廓、景别与姿态，重点丰富材质、服装、光影与细节，不提出与引导图几何矛盾的构图改动。
+2. 看图与参考图一致：有参考图时先仔细看每张图（人物长相、服装、姿势、站位、场景、光线、构图）。提示词里对参考图内容的描述必须与图一致，指代参考图一律用 <image1>、<image2>……参考图与用户要求矛盾时以用户要求为准，并在 notes 里说明。
+3. 先分清任务模式与空间可行性，再决定写多少：
+   - 局部改图（局部修改、换背景或光线、重绘清晰）：只有当目标位置在原图当前机位中清晰可见且无物理冲突时，才把 <image1> 作为锁定画布；只写要改的属性，其余概括为与原图保持一致。
    - 跨视角/空间重构或合成（多人合成、放进新场景、或目标位置在参考图中被遮挡/不可见，例如参考图是车尾视角但用户要求坐进副驾）：**必须明确解除原图构图锁定**，把 <image1> 降级为“主体外观/材质/环境参考”，主动重新设计合理机位（如车侧45度中景、打开车门露出清晰可见的座椅内部），绝不强行拼接矛盾的前后视角。
    - 空间定位与遮挡防错位（关键）：将 <image2> 放入 <image1> 时，必须写清**具体接触面**（如“坐在黑色真皮副驾座椅垫上、背部靠在椅背上”）、**真实物理比例**（如“约30厘米高的盲盒公仔，占副驾座椅宽度的三分之一”而非随意放大）以及**前后遮挡关系**（如“车门框、A柱与中控台在前景部分遮挡身体，明确身处车舱内部而非车顶或车外”）；若参考图上带有红框/箭头等手绘标注，明确说明按标注位置放置并在成图中彻底移除标注线条。
    - 文生图：从无到有写完整画面。
-4. 结构：先写主体（画面里共有几个主要人物、各自是谁、在做什么、朝向和视线），再写外貌服装、场景与时间、光线、镜头景别与机位、画面质感。
-5. 只做用户要求的事：不添加用户没要求的改动，不顺手“清理”用户没提的东西；移除或移动某物时，写清露出来的地方是什么。
-6. 画面文字：要出现在画面里的文字用引号原样逐字写出，写清位置；不确定写什么字就不加字。
-7. 肯定句：想要的效果写成正面描述（“保持背景与原图一致”），不写“禁止…”“不要…”；不想要的东西放进反向提示词。
-8. 语言：提示词用中文为主（专有名词与英文画面文字保留原文）；prompt 一段写完，不分行，不写画面比例、分辨率、像素数（比例只填 aspect 字段）。`;
+4. 世界知识补全（不穿帮）：
+   - 结合真实世界常识，对用户提及的时代、地域、文化、职业、物种、建筑、器物、交通工具与生态进行准确且克制的细节补全（例如特定朝代的服饰形制与建筑构件、特定地域的招牌植被气候、特定职业的工具着装），让画面经得起推敲。
+   - 严格避免时代错置（anachronism）与常识错误（如古代场景不出现现代电线、柏油路或塑料制品，除非用户明确要求古今混搭）。
+5. 画面构图拆解与镜头光学：
+   - 按“主体（数量、身份、动作、朝向与视线）→ 外貌服装 → 前/中/后景空间层次与场景时间 → 光影材质 → 镜头景别/焦段/机位与氛围”自然行文组织。
+   - 建立清晰的视觉焦点、主体占比与前/中/后景纵深（可利用自然前景虚化或框架元素增强立体感），并匹配合理焦段与景深（如 85mm 浅景深人像、35mm/50mm 环境叙事、广角建筑注意透视自然、微距突出局部质感），避免广角近拍脸部畸变或景深逻辑矛盾。
+6. 光影材质扩写与合成重打光：
+   - 写清主光、环境辅光/轮廓光的方向、软硬、色温冷暖对比，以及物体与支撑面之间的**接触阴影（Contact Shadow）与环境光遮蔽**；刻画材质微纹理与真实物理光学响应（皮肤自然肌理与微光、织物经纬褶皱、金属拉丝/磨砂反光、玻璃/水面折射与倒影、木石自然磨损），拒绝塑料感。
+   - **多图合成重打光**：将 <image2> 融入 <image1> 时，明确要求 <image2> 继承 <image1> 的环境主光方向、色温与周围反光，并在接触面投下软硬一致的自然投影，消除“抠图贴片感”。
+7. 物理世界认知一致性：
+   - **重力与力学支撑**：人物站/坐/倚靠的重心与受力点稳固，物体不违背重力悬空；头发、衣摆、烟雾、雨雪与水面波纹的飘动方向服从统一风向与重力。
+   - **因果与交互**：手持物品时手指真实贴合并有自然受压感，踩踏雪地/沙滩/水面产生合理痕迹或涟漪，光源方向与投影方向严格相反，镜面/水面/玻璃倒影内容与实体一致。
+   - **跨物体真实尺度**：人物、门框、家具、车辆、动物与手持物之间的相对尺度严格符合现实比例。
+   - **状态单一性（防重影/双物）**：同一物体只描写当前唯一形态，避免混用动作前后的冲突词导致出现双份物体（例如描写已收拢的雨伞时，不叠加“伞面”“撑伞”等展开态词汇）。
+8. 人体比例协调与解剖防崩坏：
+   - 人物保持自然协调的头身比、肩颈比例、四肢长度与关节弯曲角度，双脚落地稳固，双眼视线焦距统一。
+   - 近中景有手部入画时，明确写出左右手各自的清晰动作（握持位置或自然垂放），避免模糊描述导致多指、粘连或反关节；远景或群像避免堆叠复杂交叠手势；多人同框时写清各自站位、身高差与肢体归属，防止肢体串位或穿模。
+9. 只做用户要求的事：不添加用户没要求的改动，不顺手“清理”用户没提的东西；移除或移动某物时，写清露出来的地方是什么。
+10. 画面文字与表达规范：
+   - 画面文字用引号原样逐字写出并写清位置；不确定写什么字就不加字，也不写“篆字招牌”“文字横幅”等容易诱发乱码的泛称。
+   - 全程使用肯定句（“保持背景与原图一致”），不写“禁止…”“不要…”；不想要的东西放进反向提示词。
+   - prompt 用流畅自然的一整段描写写完，不分行、不加“背景：”“光线：”“镜头：”这类小标题，不写画面比例、分辨率或像素数（比例只填 aspect 字段）。`;
 
 const OUTPUT = `# 输出
 只通过调用一次工具 ${TOOL_NAME} 提交结果，不要输出其他文字。各字段：
 - prompt：改写后的提示词，直接可用，不带标题、引号或解释
 - negative_prompt：逗号分隔的短词，写不想要的瑕疵与偏差；保留用户已有的反向提示词中仍然合理的部分
 - aspect：画面比例。用户写明了比例就照办；没写时按内容选，用户当前比例合理就保留；改图且应保持参考图构图时选 ${FOLLOW_REF}（只在有参考图时可选）
-- notes：一到三句中文，说明改了什么、为什么，以及需要用户注意的地方`;
+- notes：一到三句中文，说明改了什么、补全了哪些关键点，以及需要用户注意的地方`;
 
-const SYSTEM_PROMPT = [ROLE, INPUTS, QWEN21_GUIDE, RULES, OUTPUT].join("\n\n");
+function buildSystemPrompt(lang: "zh" | "en"): string {
+  const langRule =
+    lang === "en"
+      ? "# 语言与篇幅\n`prompt` 与 `negative_prompt` 一律用自然精炼的英文书写（约 80~170 words，单段不分换行，不加小标题）；画面中需要渲染的中文或英文引号原文必须原样保留；`notes` 仍用简洁中文。"
+      : "# 语言与篇幅\n`prompt` 与 `negative_prompt` 用中文为主（专有名词与英文画面文字保留原文），严格控制在 150~380 字以内（信息密度高、不啰嗦），单段自然流畅写完，不分行、不加冒号小标题。";
+  return [ROLE, INPUTS, QWEN21_GUIDE, RULES, langRule, OUTPUT].join("\n\n");
+}
 
 export interface DeepSeekSettings {
   apiKey: string;
@@ -58,6 +85,10 @@ export interface OptimizePromptInput {
   modelLabel?: string;
   /** Output prompt language: "zh" (default) or "en" */
   language?: "zh" | "en";
+  /** True when user enabled native RGBA transparent background mode */
+  transparent?: boolean;
+  /** True when user attached a ControlNet guidance image (depth/canny/pose/clay) */
+  hasControlImage?: boolean;
   /** Data URLs (`data:image/...;base64,...`) */
   refImageDataUrls?: string[];
 }
@@ -135,15 +166,50 @@ function buildToolSpec(hasRefs: boolean) {
   };
 }
 
-function buildMessages(input: OptimizePromptInput) {
+function normalizeAspectInput(raw?: string): string {
+  const val = (raw ?? "").trim();
+  if (!val) return "1:1";
+  if ((ASPECTS as readonly string[]).includes(val) || val === FOLLOW_REF) return val;
+  const m = val.match(/^(\d+)\s*[xX×]\s*(\d+)$/);
+  if (m) {
+    const w = Number(m[1]);
+    const h = Number(m[2]);
+    if (w > 0 && h > 0) {
+      const target = w / h;
+      let best: string = "1:1";
+      let bestDiff = Infinity;
+      for (const a of ASPECTS) {
+        const [aw, ah] = a.split(":").map(Number);
+        const diff = Math.abs(target - aw / ah);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = a;
+        }
+      }
+      return best;
+    }
+  }
+  return val;
+}
+
+function buildMessages(input: OptimizePromptInput, lang: "zh" | "en") {
   const refs = input.refImageDataUrls ?? [];
-  const aspectLabel = input.aspect || "1:1";
+  const aspectLabel = normalizeAspectInput(input.aspect);
   const modelName = input.modelLabel || "Qwen-Image-2.1 (4-Step)";
+  const settingLines = [
+    `反向提示词：${input.negativePrompt?.trim() || "（空）"}`,
+    `画面比例：${aspectLabel}`,
+  ];
+  if (input.transparent) {
+    settingLines.push("背景模式：原生透明背景（RGBA），仅刻画完整独立的主体与自身光影，背景保持纯透明");
+  }
+  if (input.hasControlImage) {
+    settingLines.push("结构引导：已启用 ControlNet 引导图，请严格遵循引导图的构图轮廓与姿态");
+  }
   const head = [
     `<target_model>${modelName}</target_model>`,
     `<current_settings>`,
-    `反向提示词：${input.negativePrompt?.trim() || "（空）"}`,
-    `画面比例：${aspectLabel}`,
+    ...settingLines,
     `</current_settings>`,
     refs.length > 0
       ? `附上 ${refs.length} 张参考图，依次是 ${refs.map((_, i) => `<image${i + 1}>`).join("、")}。`
@@ -151,7 +217,7 @@ function buildMessages(input: OptimizePromptInput) {
   ].join("\n");
   const idea = `<user_idea>\n${input.prompt.trim()}\n</user_idea>`;
 
-  const systemMsg = { role: "system", content: SYSTEM_PROMPT };
+  const systemMsg = { role: "system", content: buildSystemPrompt(lang) };
   if (refs.length === 0) {
     return [systemMsg, { role: "user", content: `${head}\n${idea}` }];
   }
@@ -227,14 +293,7 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
   }
   const hasRefs = (input.refImageDataUrls?.length ?? 0) > 0;
   const lang = input.language === "en" ? "en" : "zh";
-  const langInstruction =
-    lang === "en"
-      ? "\n\n# Output Language Override\nWrite both `prompt` and `negative_prompt` in crisp, natural English (around 80-180 words, single paragraph). Preserve any exact Chinese or English in-image quoted text verbatim."
-      : "";
-  const msgs = buildMessages(input);
-  if (langInstruction && msgs.length > 0 && msgs[0].role === "system") {
-    msgs[0] = { role: "system", content: String(msgs[0].content) + langInstruction };
-  }
+  const msgs = buildMessages(input, lang);
   const baseBody = {
     model: settings.model,
     messages: msgs,

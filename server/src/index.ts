@@ -486,6 +486,8 @@ if (cfg.role === "worker") {
             aspect?: string;
             model?: string;
             language?: "zh" | "en";
+            transparent?: boolean;
+            has_control_image?: boolean;
             images?: string[];
           };
           const result = await optimizePromptWithDeepSeek({
@@ -494,6 +496,8 @@ if (cfg.role === "worker") {
             aspect: body.aspect,
             modelLabel: body.model ?? getActivePreset().label,
             language: body.language === "en" ? "en" : "zh",
+            transparent: Boolean(body.transparent),
+            hasControlImage: Boolean(body.has_control_image),
             refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
           });
           return jsonResponse(result);

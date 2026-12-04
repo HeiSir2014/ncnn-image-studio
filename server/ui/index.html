@@ -4450,6 +4450,64 @@
       });
     }
 
+    function fileToResizedDataUrl(file, maxEdge = 1024, quality = 0.85) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const w = img.naturalWidth || img.width;
+            const h = img.naturalHeight || img.height;
+            const scale = Math.min(1, maxEdge / Math.max(w, h, 1));
+            const tw = Math.max(1, Math.round(w * scale));
+            const th = Math.max(1, Math.round(h * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = tw;
+            canvas.height = th;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              URL.revokeObjectURL(url);
+              fileToDataUrl(file).then(resolve, reject);
+              return;
+            }
+            const keepPng = file.type === "image/png";
+            if (!keepPng) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, tw, th);
+            }
+            ctx.drawImage(img, 0, 0, tw, th);
+            URL.revokeObjectURL(url);
+            resolve(keepPng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", quality));
+          } catch (e) {
+            URL.revokeObjectURL(url);
+            fileToDataUrl(file).then(resolve, reject);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          fileToDataUrl(file).then(resolve, reject);
+        };
+        img.src = url;
+      });
+    }
+
+    function sizeToAspectRatio(sizeStr) {
+      const m = String(sizeStr || "").match(/^(\d+)x(\d+)$/i);
+      if (!m) return "1:1";
+      const target = Number(m[1]) / Math.max(1, Number(m[2]));
+      let best = "1:1";
+      let bestDiff = Infinity;
+      for (const [ratio] of Object.entries(ASPECT_TO_SIZE)) {
+        const [rw, rh] = ratio.split(":").map(Number);
+        const diff = Math.abs(target - rw / rh);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = ratio;
+        }
+      }
+      return best;
+    }
+
     $("opt-notes-close").onclick = () => $("opt-notes").classList.add("hidden");
 
     $("opt-undo-btn").onclick = () => {
@@ -4482,7 +4540,7 @@
         };
         const refUrls = [];
         for (const f of state.refs.slice(0, 6)) {
-          refUrls.push(await fileToDataUrl(f));
+          refUrls.push(await fileToResizedDataUrl(f, 1024, 0.85));
         }
         const res = await fetch("/api/optimize-prompt", {
           method: "POST",
@@ -4490,8 +4548,10 @@
           body: JSON.stringify({
             prompt,
             negative_prompt: $("neg-prompt-input").value.trim() || undefined,
-            aspect: state.size,
+            aspect: sizeToAspectRatio(state.size),
             model: $("model-select").selectedOptions[0]?.textContent || "Qwen-Image-2.1",
+            transparent: Boolean($("transparent-bg-toggle")?.checked),
+            has_control_image: Boolean(state.controlFile),
             images: refUrls.length > 0 ? refUrls : undefined,
           }),
         });
