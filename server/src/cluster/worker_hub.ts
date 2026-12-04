@@ -160,6 +160,22 @@ const DEFAULT_CAPABILITIES: EngineCapabilities = {
 export class WorkerHub {
   private readonly sessions = new Map<string, WorkerSession>();
   private readonly historicalSpeeds = new Map<string, number>();
+  private readonly inflightEncodes = new Map<
+    string,
+    {
+      promise: Promise<{
+        conditionKey: string;
+        isEdit: boolean;
+        conditionBytes: number;
+        conditionUrl?: string;
+        conditionData?: Buffer;
+        timings: StageTimings;
+        backend: string;
+      }>;
+      controller: AbortController;
+      waiters: number;
+    }
+  >();
   private readonly onJobAssigned?: (jobId: string, workerId: string) => void;
   private readonly logger?: RotatingLogger;
   private readonly graceMs: number;
@@ -1265,7 +1281,59 @@ export class WorkerHub {
     };
 
     try {
-      encResult = await this.dispatchEncodeToWorker(encoder, encJobId, modelId, options, conditionKey, sameLan);
+      const flightKey = `${encoder.workerId}:${conditionKey}:${sameLan ? "lan" : "ws"}`;
+      let entry = this.inflightEncodes.get(flightKey);
+      if (!entry) {
+        const controller = new AbortController();
+        const promise = this.dispatchEncodeToWorker(
+          encoder,
+          encJobId,
+          modelId,
+          { ...options, signal: controller.signal },
+          conditionKey,
+          sameLan
+        ).finally(() => {
+          if (this.inflightEncodes.get(flightKey)?.promise === promise) {
+            this.inflightEncodes.delete(flightKey);
+          }
+        });
+        entry = { promise, controller, waiters: 0 };
+        this.inflightEncodes.set(flightKey, entry);
+      } else {
+        this.logger?.info("cluster", "coalesced concurrent encode_condition request", {
+          jobId,
+          encoder: encoder.workerId,
+          conditionKey: conditionKey.slice(0, 12),
+          waiters: entry.waiters + 1,
+        });
+      }
+
+      entry.waiters += 1;
+      const curEntry = entry;
+      const onCallerAbort = () => {
+        curEntry.waiters = Math.max(0, curEntry.waiters - 1);
+        if (curEntry.waiters === 0) {
+          curEntry.controller.abort();
+        }
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onCallerAbort();
+          throw new Error("cancelled");
+        }
+        options.signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+      try {
+        encResult = await curEntry.promise;
+        if (options.signal?.aborted) {
+          throw new Error("cancelled");
+        }
+      } finally {
+        if (options.signal) {
+          options.signal.removeEventListener("abort", onCallerAbort);
+        }
+        curEntry.waiters = Math.max(0, curEntry.waiters - 1);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {

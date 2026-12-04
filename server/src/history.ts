@@ -60,6 +60,7 @@ export class HistoryStore {
   private staticDir: string;
   private refsDir: string;
   private readonly listeners = new Set<HistoryChangeListener>();
+  private readonly dashboardCache = new Map<string, { ts: number; data: unknown }>();
 
   subscribe(listener: HistoryChangeListener): () => void {
     this.listeners.add(listener);
@@ -69,6 +70,7 @@ export class HistoryStore {
   }
 
   private emit(type: HistoryChangeType, id: string, includeRecord = true): void {
+    this.dashboardCache.clear();
     if (this.listeners.size === 0) return;
     const record = includeRecord ? this.getById(id) : null;
     const event: HistoryChangeEvent = { type, id, record, ts: Date.now() };
@@ -595,6 +597,7 @@ export class HistoryStore {
         entry.errorMessage ?? null,
         Date.now()
       );
+    this.dashboardCache.clear();
   }
 
   recordCutoutUsage(entry: {
@@ -623,6 +626,7 @@ export class HistoryStore {
         entry.status,
         Date.now()
       );
+    this.dashboardCache.clear();
   }
 
   getDashboardAnalytics(opts?: {
@@ -634,7 +638,12 @@ export class HistoryStore {
     const range = opts?.range === "7d" || opts?.range === "90d" || opts?.range === "all" ? opts.range : "30d";
     const workerFilter = (opts?.worker ?? "").trim();
 
+    const cacheKey = `${granularity}:${range}:${workerFilter}`;
     const now = Date.now();
+    const cached = this.dashboardCache.get(cacheKey);
+    if (cached && now - cached.ts < 15_000) {
+      return cached.data as any;
+    }
     const rangeDays = range === "7d" ? 7 : range === "30d" ? 30 : range === "90d" ? 90 : 0;
     const sinceMs = rangeDays > 0 ? now - rangeDays * 86_400_000 : 0;
 
@@ -1205,7 +1214,7 @@ export class HistoryStore {
         optCostCny: Math.round(b.optCostCny * 10000) / 10000,
       }));
 
-    return {
+    const result = {
       granularity,
       range,
       worker: workerFilter || null,
@@ -1270,6 +1279,12 @@ export class HistoryStore {
         .slice(0, 10),
       sources: [...sourceMap.values()].sort((a, b) => b.jobs - a.jobs),
     };
+    if (this.dashboardCache.size >= 16) {
+      const oldest = this.dashboardCache.keys().next().value;
+      if (oldest) this.dashboardCache.delete(oldest);
+    }
+    this.dashboardCache.set(cacheKey, { ts: now, data: result });
+    return result;
   }
 }
 

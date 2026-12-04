@@ -6761,7 +6761,10 @@ console.log(await res.json());`,
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && $("auth-gate").classList.contains("hidden")) {
+        fetchHealth();
         loadHistory($("search-input")?.value || "");
+        if (state.view === "nodes") fetchClusterNodes();
+        if (state.view === "dashboard") fetchDashboard();
       }
     });
 
@@ -6788,6 +6791,7 @@ console.log(await res.json());`,
       if (state.view === "dashboard") fetchDashboard();
       if (!healthTimer) {
         healthTimer = setInterval(() => {
+          if (document.visibilityState === "hidden") return;
           fetchHealth();
           if (state.view === "nodes") fetchClusterNodes();
         }, 3500);
