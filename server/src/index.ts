@@ -254,6 +254,7 @@ if (cfg.role === "worker") {
             return new Response(htmlFile, {
               headers: {
                 "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-cache",
                 "Cross-Origin-Opener-Policy": "same-origin",
                 "Cross-Origin-Embedder-Policy": "credentialless",
               },

@@ -5286,12 +5286,17 @@
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
         if (!w || !h) return await fileToDataUrl(file);
+        // If already within target dimensions and small enough, send raw data URL directly without touching Canvas
+        if (Math.max(w, h) <= maxEdge && file.size <= 1.5 * 1024 * 1024 && /^(image\/jpeg|image\/png|image\/webp)$/i.test(file.type)) {
+          return await fileToDataUrl(file);
+        }
         const scale = Math.min(1, maxEdge / Math.max(w, h, 1));
         const tw = Math.max(1, Math.round(w * scale));
         const th = Math.max(1, Math.round(h * scale));
         canvas.width = tw;
         canvas.height = th;
-        const ctx = canvas.getContext("2d");
+        // willReadFrequently forces CPU software rasterization, avoiding Android Chrome GPU 2D canvas blank draws
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return await fileToDataUrl(file);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
@@ -5483,6 +5488,7 @@
     const canvasState = {
       refIdx: -1,
       img: null,
+      objectUrl: null,
       tool: "view",
       color: "#ef4444",
       lineWidth: 6,
@@ -5493,7 +5499,8 @@
 
     function redrawRefCanvas() {
       const cvs = $("ref-canvas");
-      const ctx = cvs.getContext("2d");
+      // willReadFrequently forces CPU software 2D canvas, preventing Android Chrome GPU drawImage blank/transparent bug
+      const ctx = cvs.getContext("2d", { willReadFrequently: true });
       if (!canvasState.img) return;
       ctx.clearRect(0, 0, cvs.width, cvs.height);
       ctx.drawImage(canvasState.img, 0, 0, cvs.width, cvs.height);
@@ -5543,7 +5550,7 @@
     }
 
     let canvasLoadSeq = 0;
-    function openRefEditor(idx) {
+    async function openRefEditor(idx) {
       const file = state.refs[idx];
       if (!file) return;
       const loadId = ++canvasLoadSeq;
@@ -5556,32 +5563,52 @@
       $("canvas-insert-tag-btn").textContent = `插入 ${tag} 到 Prompt`;
       $("canvas-save-replace-btn").textContent = `💾 保存标注覆盖 ${tag}`;
 
+      if (canvasState.objectUrl) {
+        URL.revokeObjectURL(canvasState.objectUrl);
+        canvasState.objectUrl = null;
+      }
       const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        if (loadId !== canvasLoadSeq) return;
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+        if (typeof img.decode === "function") {
+          await img.decode();
+        } else {
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = () => reject(new Error("参考图加载失败"));
+          });
+        }
+        if (loadId !== canvasLoadSeq) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        canvasState.objectUrl = url;
         canvasState.img = img;
         const cvs = $("ref-canvas");
-        cvs.width = img.naturalWidth;
-        cvs.height = img.naturalHeight;
+        cvs.width = img.naturalWidth || img.width;
+        cvs.height = img.naturalHeight || img.height;
         cvs.classList.remove("zoomed");
-        $("ref-editor-dim").textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+        $("ref-editor-dim").textContent = `${cvs.width} × ${cvs.height}`;
         redrawRefCanvas();
         $("ref-editor-modal").classList.add("open");
-      };
-      img.onerror = () => {
+      } catch {
         URL.revokeObjectURL(url);
         if (loadId === canvasLoadSeq) toast("参考图加载失败", "err");
-      };
-      img.src = url;
+      }
     }
 
     function closeRefEditor() {
       $("ref-editor-modal").classList.remove("open");
       canvasState.refIdx = -1;
+      canvasState.img = null;
       canvasState.drawing = false;
       canvasState.activeOp = null;
+      if (canvasState.objectUrl) {
+        URL.revokeObjectURL(canvasState.objectUrl);
+        canvasState.objectUrl = null;
+      }
     }
 
     function getCanvasPoint(e) {
@@ -5745,7 +5772,8 @@
           const newH = Math.max(1, Math.round(height * scale));
           canvas.width = newW;
           canvas.height = newH;
-          const ctx = canvas.getContext("2d");
+          // willReadFrequently forces CPU software rasterization, avoiding Android Chrome GPU 2D canvas blank draws
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
           if (!ctx) {
             return { file, resized: false, origW: width, origH: height, newW: width, newH: height };
           }
