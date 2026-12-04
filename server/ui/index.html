@@ -2,7 +2,8 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
   <title>Yt.AGI Studio</title>
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <script>
@@ -17,12 +18,17 @@
       document.documentElement.dataset.view = view;
       try {
         var savedTheme = localStorage.getItem("qi-theme");
-        if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+        if (savedTheme === "dark" || savedTheme === "light") {
+          document.documentElement.dataset.theme = savedTheme;
+          var metaCs = document.querySelector('meta[name="color-scheme"]');
+          if (metaCs) metaCs.content = savedTheme;
+        }
       } catch (e) {}
     })();
   </script>
   <style>
     :root {
+      color-scheme: dark light;
       --bg: #0b0d12;
       --surface-1: #12151e;
       --surface-2: #181c27;
@@ -743,6 +749,8 @@
       grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
       gap: 18px;
     }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
     .card {
       background: var(--surface-1);
       border: 1px solid var(--border);
@@ -751,7 +759,58 @@
       cursor: pointer;
       display: flex;
       flex-direction: column;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 320px;
       transition: transform 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+    }
+    .card.is-running {
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+    .card-running-stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 16px;
+      text-align: center;
+      background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.2), rgba(10, 12, 16, 0.96));
+      color: #e2e8f0;
+    }
+    .viewer-status-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 32px;
+      max-width: 460px;
+      text-align: center;
+      color: #e2e8f0;
+    }
+    .viewer-status-stage .status-icon {
+      font-size: 36px;
+      line-height: 1;
+    }
+    .viewer-status-stage .status-title {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .viewer-status-stage .status-sub {
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
     .card:hover {
       transform: translateY(-3px);
@@ -2490,7 +2549,7 @@
   </style>
 </head>
 <body>
-  <div id="auth-gate" class="auth-gate hidden">
+  <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-label="登录 Studio">
     <form class="auth-card" id="auth-form">
       <h2><img class="brand-logo" src="/assets/logo.png" alt="Yt.AGI" /><span>Yt.AGI Studio 登录</span></h2>
       <p>请输入 API Key 以访问 Yt.AGI Studio 控制台与 GPU 集群生图能力。</p>
@@ -3183,7 +3242,7 @@
   </div>
 
   <!-- LIGHTBOX VIEWER MODAL -->
-  <div class="modal-bg" id="viewer-modal">
+  <div class="modal-bg" id="viewer-modal" role="dialog" aria-modal="true" aria-label="作品与任务详情">
     <div class="modal">
       <div class="modal-stage" id="viewer-stage">
         <button type="button" class="stage-close-btn" id="viewer-stage-close" title="关闭">✕</button>
@@ -3194,6 +3253,11 @@
         </div>
         <button type="button" class="stage-nav prev" id="viewer-prev" title="上一张 (←)">‹</button>
         <img id="viewer-img" src="" alt="" />
+        <div class="viewer-status-stage hidden" id="viewer-status-stage">
+          <div class="status-icon" id="viewer-status-icon">⏳</div>
+          <div class="status-title" id="viewer-status-title">任务正在生成中...</div>
+          <div class="status-sub" id="viewer-status-sub">实时连接已开启，生成完成后将自动切换为成图</div>
+        </div>
         <div class="compare-wrap hidden" id="compare-wrap">
           <img id="compare-after-img" src="" alt="编辑后" />
           <div class="compare-before-layer" id="compare-before-layer">
@@ -3247,6 +3311,7 @@
 
         <div class="modal-actions">
           <button type="button" class="btn sm" id="viewer-reuse">🔁 复现参数</button>
+          <button type="button" class="btn danger sm hidden" id="viewer-cancel-job">⏹ 取消任务</button>
           <button type="button" class="btn ghost sm" id="viewer-fav-btn">☆ 收藏</button>
           <button type="button" class="btn ghost sm" id="viewer-send-edit">发送到编辑</button>
           <button type="button" class="btn ghost sm" id="viewer-send-cutout">✂️ 去抠图</button>
@@ -3258,7 +3323,7 @@
   </div>
 
   <!-- REF IMAGE REVIEW & CANVAS ANNOTATOR MODAL -->
-  <div class="modal-bg" id="ref-editor-modal">
+  <div class="modal-bg" id="ref-editor-modal" role="dialog" aria-modal="true" aria-label="参考图查看与标注">
     <div class="canvas-modal">
       <div class="canvas-toolbar">
         <strong id="ref-editor-title" style="font-size:13.5px;margin-right:4px;">&lt;image1&gt; 预览与标注</strong>
@@ -3298,13 +3363,15 @@
     </div>
   </div>
 
-  <div class="toasts" id="toasts"></div>
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 
   <script>
     const state = {
       items: [],
       flatGallery: [],
       viewerIndex: -1,
+      viewerRecord: null,
+      lastFocusedEl: null,
       refs: [],
       controlFile: null,
       controlObjectUrl: null,
@@ -3347,6 +3414,7 @@
     function toast(msg, kind = "ok") {
       const el = document.createElement("div");
       el.className = `toast ${kind}`;
+      if (kind === "err") el.setAttribute("role", "alert");
       el.textContent = msg;
       $("toasts").appendChild(el);
       setTimeout(() => el.remove(), 3200);
@@ -3393,15 +3461,28 @@
     document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => setView(b.dataset.view); });
 
     // Theme & Mobile Topbar Quick Actions
+    const applyTheme = (next) => {
+      const val = next === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = val;
+      const metaCs = document.querySelector('meta[name="color-scheme"]');
+      if (metaCs) metaCs.content = val;
+    };
     const toggleTheme = () => {
       const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      localStorage.setItem("qi-theme", next);
+      applyTheme(next);
+      try { localStorage.setItem("qi-theme", next); } catch {}
     };
     $("theme-btn").onclick = toggleTheme;
     $("mobile-theme-btn").onclick = toggleTheme;
-    const savedTheme = localStorage.getItem("qi-theme");
-    if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+    try {
+      const savedTheme = localStorage.getItem("qi-theme");
+      if (savedTheme === "dark" || savedTheme === "light") applyTheme(savedTheme);
+    } catch {}
+    window.addEventListener("storage", (e) => {
+      if (e.key === "qi-theme" && (e.newValue === "dark" || e.newValue === "light")) {
+        applyTheme(e.newValue);
+      }
+    });
 
     // Mobile Advanced Options Accordion Toggle
     function updateMobileAdvBadge() {
@@ -3652,16 +3733,43 @@
       $("works-total-label").textContent = `共 ${flat.length} 张`;
 
       const recent = $("recent-gallery");
-      recent.innerHTML = "";
+      recent.replaceChildren();
       const RECENT_LIMIT = 12;
-      $("recent-count").textContent = String(Math.min(flat.length, RECENT_LIMIT));
-      if (flat.length === 0) {
+      const runningItems = state.items.filter((i) => i.status === "running");
+      $("recent-count").textContent = String(Math.min(flat.length + runningItems.length, RECENT_LIMIT));
+      if (flat.length === 0 && runningItems.length === 0) {
         recent.innerHTML = `<div class="empty">暂无生成作品，在左侧输入 Prompt 开始创作，最新成图会自动置顶显示在这里。</div>`;
       } else {
-        flat.slice(0, RECENT_LIMIT).forEach((entry, idx) => {
+        runningItems.slice(0, 4).forEach((item) => {
+          const card = document.createElement("div");
+          card.className = "card is-running";
+          const nodeName = extractNodeName(item);
+          const hasRef = Array.isArray(item.refFiles) && item.refFiles.length > 0;
+          const partialFile = item.files && item.files[0];
+          const stageHtml = partialFile
+            ? `<img src="/files/${encodeURIComponent(partialFile)}" loading="lazy" decoding="async" /><span class="tag tl" style="background:rgba(245,158,11,0.85);color:#0b0d12;">⏳ 生成中 (${item.files.length} 张已出)</span>`
+            : `<div class="card-running-stage"><div class="spinner"></div><div style="font-size:13px;font-weight:600;">正在生成中...</div><div style="font-size:11px;color:#94a3b8;">点击查看任务参数与提示词</div></div><span class="tag tl" style="background:rgba(245,158,11,0.85);color:#0b0d12;">⏳ running</span>`;
+          card.innerHTML = `
+            <div class="card-img-wrap">
+              ${stageHtml}
+              <span class="tag br">${Number(item.width)}×${Number(item.height)}</span>
+            </div>
+            <div class="card-body">
+              <div class="card-prompt"></div>
+              <div class="card-meta">
+                <span class="node-pill" title="执行节点">🖥️ ${esc(nodeName)}</span>
+                <span>${hasRef ? `📎 ${item.refFiles.length} 图` : esc(item.source)}</span>
+              </div>
+            </div>
+          `;
+          card.querySelector(".card-prompt").textContent = item.prompt;
+          card.onclick = () => openViewerForRecord(item);
+          recent.appendChild(card);
+        });
+        flat.slice(0, Math.max(1, RECENT_LIMIT - Math.min(runningItems.length, 4))).forEach((entry, idx) => {
           const card = renderCard(entry, idx);
           const wrap = card.querySelector(".card-img-wrap");
-          if (wrap && idx === 0) {
+          if (wrap && idx === 0 && runningItems.length === 0) {
             const tag = document.createElement("span");
             tag.className = "recent-latest-tag";
             tag.textContent = "最新";
@@ -3690,7 +3798,7 @@
       const worksList = state.favoritesOnly ? flat.filter((e) => e.item.favorite) : flat;
       $("works-total-label").textContent = `共 ${worksList.length} 张${state.favoritesOnly ? "（仅收藏）" : ""}`;
       if (state.view === "works") {
-        works.innerHTML = "";
+        works.replaceChildren();
         if (worksList.length === 0) {
           works.innerHTML = `<div class="empty" style="grid-column:1/-1;">${state.favoritesOnly ? "暂无收藏作品" : "没有匹配的作品"}</div>`;
         } else {
@@ -3700,7 +3808,7 @@
 
       const tlist = $("task-list");
       if (state.view === "tasks") {
-        tlist.innerHTML = "";
+        tlist.replaceChildren();
         if (state.items.length === 0) {
           tlist.innerHTML = `<div class="empty">暂无任务记录</div>`;
         } else {
@@ -3710,7 +3818,9 @@
             const nodeName = extractNodeName(item);
             const thumbHtml = item.files[0]
               ? `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
-              : `<div class="task-thumb"></div>`;
+              : item.status === "running"
+                ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(245,158,11,0.12);"><div class="spinner" style="width:18px;height:18px;"></div></div>`
+                : `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--err);">✕</div>`;
             const errHtml = item.status === "error" && item.errorMessage
               ? `<div class="task-err-line">❌ ${esc(item.errorMessage)}</div>`
               : "";
@@ -3730,13 +3840,17 @@
               </div>
             `;
             row.querySelector(".task-prompt").textContent = item.prompt;
-            if (item.files[0]) {
-              const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
-              if (idx >= 0) {
-                row.style.cursor = "pointer";
-                row.onclick = () => openViewerAt(idx);
+            row.style.cursor = "pointer";
+            row.onclick = () => {
+              if (item.status === "done" && item.files[0]) {
+                const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
+                if (idx >= 0) {
+                  openViewerAt(idx);
+                  return;
+                }
               }
-            }
+              openViewerForRecord(item);
+            };
             tlist.appendChild(row);
           }
         }
@@ -3785,7 +3899,7 @@
       $("viewer-zoom-hud").classList.toggle("hidden", state.compareActive);
 
       const pillsEl = $("compare-ref-pills");
-      pillsEl.innerHTML = "";
+      pillsEl.replaceChildren();
       if (hasRefs && refs.length > 1) {
         refs.forEach((rf, idx) => {
           const b = document.createElement("button");
@@ -3822,12 +3936,34 @@
       });
     }
 
+    function getActiveViewerContext() {
+      if (state.viewerIndex >= 0 && state.flatGallery[state.viewerIndex]) {
+        return state.flatGallery[state.viewerIndex];
+      }
+      if (state.viewerRecord) {
+        return { item: state.viewerRecord, file: state.viewerRecord.files?.[0] || "" };
+      }
+      return null;
+    }
+
     function openViewerAt(index) {
       if (index < 0 || index >= state.flatGallery.length) return;
+      if (!$("viewer-modal").classList.contains("open")) {
+        state.lastFocusedEl = document.activeElement;
+      }
       state.viewerIndex = index;
+      state.viewerRecord = state.flatGallery[index].item;
       const { item, file } = state.flatGallery[index];
       const imgUrl = `/files/${encodeURIComponent(file)}`;
       const imgEl = $("viewer-img");
+      $("viewer-status-stage").classList.add("hidden");
+      imgEl.classList.remove("hidden");
+      $("viewer-zoom-hud").classList.remove("hidden");
+      $("viewer-cancel-job").classList.add("hidden");
+      $("viewer-fav-btn").classList.remove("hidden");
+      $("viewer-send-edit").classList.remove("hidden");
+      $("viewer-send-cutout").classList.remove("hidden");
+      $("viewer-download").classList.remove("hidden");
       resetViewerZoom(false);
       imgEl.src = imgUrl;
       $("viewer-download").href = imgUrl;
@@ -3840,7 +3976,7 @@
 
       // Render bottom filmstrip thumbnail bar (highlights same-batch siblings when n > 1, or nearby gallery)
       const strip = $("viewer-filmstrip");
-      strip.innerHTML = "";
+      strip.replaceChildren();
       const isBatch = item.files.length > 1;
       let stripEntries = [];
       if (isBatch) {
@@ -3886,7 +4022,7 @@
       // Render reference/original thumbnails in sidebar so users can always inspect full unclipped originals
       const refsWrap = $("viewer-refs-wrap");
       const refsGrid = $("viewer-refs-grid");
-      refsGrid.innerHTML = "";
+      refsGrid.replaceChildren();
       if (hasRefs) {
         refsWrap.classList.remove("hidden");
         item.refFiles.forEach((rf, idx) => {
@@ -3942,6 +4078,115 @@
         ? `Text Encoder: ${(t.textEncoderMs ?? 0).toFixed(0)} ms\nVision / VAE Enc: ${(t.visionMs ?? 0).toFixed(0)} / ${(t.vaeEncoderMs ?? 0).toFixed(0)} ms\nDiT Transformer: ${(t.transformerMs ?? 0).toFixed(0)} ms\nVAE Decoder: ${(t.vaeDecoderMs ?? 0).toFixed(0)} ms\nThis Image: ${(t.totalMs ?? 0).toFixed(0)} ms${batchNote}`
         : "暂无耗时数据";
 
+      updateViewerFullscreenBtn();
+      $("viewer-modal").classList.add("open");
+    }
+
+    function openViewerForRecord(item) {
+      if (!item) return;
+      if (item.status === "done" && item.files && item.files[0]) {
+        const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
+        if (idx >= 0) {
+          openViewerAt(idx);
+          return;
+        }
+      }
+      if (!$("viewer-modal").classList.contains("open")) {
+        state.lastFocusedEl = document.activeElement;
+      }
+      state.viewerIndex = -1;
+      state.viewerRecord = item;
+      state.compareActive = false;
+      state.viewingOriginal = false;
+
+      const isRunning = item.status === "running";
+      const partialFile = item.files && item.files[0];
+      const imgEl = $("viewer-img");
+      const statusStage = $("viewer-status-stage");
+      $("compare-toolbar").classList.add("hidden");
+      $("compare-wrap").classList.add("hidden");
+      $("viewer-filmstrip").classList.add("hidden");
+      $("viewer-prev").classList.add("hidden");
+      $("viewer-next").classList.add("hidden");
+      $("viewer-counter").textContent = isRunning ? "⏳ 生成中" : "❌ 生成失败";
+
+      if (partialFile) {
+        statusStage.classList.add("hidden");
+        imgEl.classList.remove("hidden");
+        $("viewer-zoom-hud").classList.remove("hidden");
+        resetViewerZoom(false);
+        imgEl.src = `/files/${encodeURIComponent(partialFile)}`;
+      } else {
+        imgEl.classList.add("hidden");
+        imgEl.src = "";
+        $("viewer-zoom-hud").classList.add("hidden");
+        statusStage.classList.remove("hidden");
+        $("viewer-status-icon").textContent = isRunning ? "⏳" : "❌";
+        $("viewer-status-title").textContent = isRunning ? "任务正在生成中..." : "任务执行失败";
+        $("viewer-status-sub").textContent = isRunning
+          ? "实时推送已开启，生成完成后将自动切换展示成图；你可以先查看右侧完整提示词与参数"
+          : (item.errorMessage || "未知错误");
+      }
+
+      const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      const refsWrap = $("viewer-refs-wrap");
+      const refsGrid = $("viewer-refs-grid");
+      refsGrid.replaceChildren();
+      if (hasRefs) {
+        refsWrap.classList.remove("hidden");
+        item.refFiles.forEach((rf, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "viewer-ref-thumb";
+          btn.title = `参考图 ${idx + 1}`;
+          btn.style.cssText = "position:relative;width:62px;height:62px;padding:0;border-radius:8px;overflow:hidden;border:2px solid var(--border);background:var(--surface-2);cursor:pointer;";
+          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="原图 ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">原图${idx + 1}</span>`;
+          btn.onclick = () => {
+            statusStage.classList.add("hidden");
+            imgEl.classList.remove("hidden");
+            $("viewer-zoom-hud").classList.remove("hidden");
+            resetViewerZoom(false);
+            imgEl.src = `/files/refs/${encodeURIComponent(rf)}`;
+          };
+          refsGrid.appendChild(btn);
+        });
+      } else {
+        refsWrap.classList.add("hidden");
+      }
+
+      $("viewer-prompt").textContent = item.prompt || "";
+      if (item.negativePrompt) {
+        $("viewer-neg-wrap").classList.remove("hidden");
+        $("viewer-neg-prompt").textContent = item.negativePrompt;
+      } else {
+        $("viewer-neg-wrap").classList.add("hidden");
+      }
+
+      const nodeName = extractNodeName(item);
+      $("viewer-kv").innerHTML = `
+        <div class="kv"><span>任务状态</span><span class="pill ${esc(item.status)}">${esc(item.status)}</span></div>
+        <div class="kv"><span>生成节点</span><span class="node-pill">🖥️ ${esc(nodeName)}</span></div>
+        <div class="kv"><span>模型 / 来源</span>${esc(item.model)} · ${esc(item.source)}</div>
+        <div class="kv"><span>分辨率</span>${Number(item.width)} × ${Number(item.height)}</div>
+        <div class="kv"><span>Seed / Steps</span>${esc(item.seed != null ? item.seed : "随机")} · ${esc(item.steps ?? "-")} 步</div>
+        <div class="kv"><span>参考图 / 创建时间</span>${Number(item.refCount || 0)} 张 · ${esc(fmtTime(item.createdAt))}</div>
+      `;
+
+      const elapsedSec = Math.max(0, (Date.now() - Number(item.createdAt || Date.now())) / 1000).toFixed(1);
+      $("viewer-timings").textContent = isRunning
+        ? `任务 ID: ${item.id}\n已运行: ${elapsedSec} s（等待引擎返回分阶段耗时...）`
+        : (item.errorMessage ? `错误信息: ${item.errorMessage}` : "暂无耗时数据");
+
+      $("viewer-cancel-job").classList.toggle("hidden", !isRunning);
+      $("viewer-fav-btn").classList.add("hidden");
+      $("viewer-send-edit").classList.add("hidden");
+      $("viewer-send-cutout").classList.add("hidden");
+      $("viewer-download").classList.add("hidden");
+
+      const modal = $("viewer-modal").querySelector(".modal");
+      if (modal && isMobileViewport()) {
+        modal.classList.add("mobile-details-open");
+      }
       updateViewerFullscreenBtn();
       $("viewer-modal").classList.add("open");
     }
@@ -4075,6 +4320,11 @@
       }
       $("viewer-modal").classList.remove("open");
       state.viewerIndex = -1;
+      state.viewerRecord = null;
+      if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === "function") {
+        try { state.lastFocusedEl.focus(); } catch {}
+      }
+      state.lastFocusedEl = null;
     }
 
     // Pro Lightbox Zoom & Pan (Cursor-anchored wheel zoom, center zoom, double-click toggle, drag pan)
@@ -4361,17 +4611,29 @@
     });
 
     $("viewer-copy-prompt").onclick = async () => {
-      const cur = state.flatGallery[state.viewerIndex];
+      const cur = getActiveViewerContext();
       if (!cur) return;
       await navigator.clipboard.writeText(cur.item.prompt);
       toast("已复制 Prompt");
     };
 
+    $("viewer-cancel-job").onclick = async () => {
+      const cur = getActiveViewerContext();
+      if (!cur || cur.item.status !== "running") return;
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(cur.item.id)}/cancel`, { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        toast(data.cancelled ? "已发送取消指令" : "任务已不在运行队列中");
+      } catch {
+        toast("取消任务失败", "err");
+      }
+    };
+
     $("viewer-reuse").onclick = () => {
-      const cur = state.flatGallery[state.viewerIndex];
+      const cur = getActiveViewerContext();
       if (!cur) return;
       const it = cur.item;
-      const meta = getEntryMeta(it, cur.file);
+      const meta = cur.file ? getEntryMeta(it, cur.file) : { seed: it.seed };
       $("prompt-input").value = it.prompt;
       $("neg-prompt-input").value = it.negativePrompt || "";
       $("seed-input").value = meta.seed != null ? String(meta.seed) : "";
@@ -4594,7 +4856,7 @@
     };
 
     $("viewer-delete").onclick = async () => {
-      const cur = state.flatGallery[state.viewerIndex];
+      const cur = getActiveViewerContext();
       if (!cur) return;
       const res = await fetch(`/api/history/${encodeURIComponent(cur.item.id)}`, { method: "DELETE" });
       if (!res.ok) {
@@ -5448,8 +5710,7 @@ bun run server/src/index.ts`;
           }
           grid.appendChild(card);
         }
-        container.innerHTML = "";
-        container.appendChild(grid);
+        container.replaceChildren(grid);
       } catch {
         // ignore transient poll errors
       }
@@ -5857,9 +6118,84 @@ console.log(await res.json());`,
       });
 
     let healthTimer = null;
+    let historyEventSource = null;
+
+    function disconnectHistoryEvents() {
+      if (historyEventSource) {
+        try { historyEventSource.close(); } catch {}
+        historyEventSource = null;
+      }
+    }
+
+    function applyHistoryEvent(ev) {
+      if (!ev || !ev.id) return;
+      const searchQ = ($("search-input")?.value || "").trim().toLowerCase();
+      if (ev.type === "deleted") {
+        state.items = state.items.filter((it) => it.id !== ev.id);
+        if (state.viewerRecord && state.viewerRecord.id === ev.id) {
+          closeViewer();
+        }
+        renderAll();
+        return;
+      }
+      const rec = ev.record;
+      if (!rec) return;
+      const matchesSearch =
+        !searchQ ||
+        String(rec.prompt || "").toLowerCase().includes(searchQ) ||
+        String(rec.model || "").toLowerCase().includes(searchQ) ||
+        String(rec.source || "").toLowerCase().includes(searchQ);
+
+      const idx = state.items.findIndex((it) => it.id === rec.id);
+      if (idx >= 0) {
+        if (matchesSearch) state.items[idx] = rec;
+        else state.items.splice(idx, 1);
+      } else if (matchesSearch) {
+        state.items.unshift(rec);
+        if (state.items.length > 200) state.items.length = 200;
+      }
+      renderAll();
+
+      // If the user currently has this running/pending task open in Lightbox, live-update it in place!
+      if ($("viewer-modal").classList.contains("open") && state.viewerRecord && state.viewerRecord.id === rec.id) {
+        if (rec.status === "done" && rec.files && rec.files.length > 0) {
+          const newIdx = state.flatGallery.findIndex((e) => e.item.id === rec.id && e.file === rec.files[0]);
+          if (newIdx >= 0) {
+            openViewerAt(newIdx);
+            return;
+          }
+        }
+        openViewerForRecord(rec);
+      }
+    }
+
+    function connectHistoryEvents() {
+      disconnectHistoryEvents();
+      if (typeof EventSource === "undefined") return;
+      const es = new EventSource("/api/events");
+      historyEventSource = es;
+      es.addEventListener("history", (e) => {
+        try {
+          applyHistoryEvent(JSON.parse(e.data));
+        } catch {
+          // ignore malformed event
+        }
+      });
+      es.onerror = () => {
+        // Browser EventSource auto-reconnects automatically
+      };
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && $("auth-gate").classList.contains("hidden")) {
+        loadHistory($("search-input")?.value || "");
+      }
+    });
+
     function showAuthGate(errText = "") {
       $("auth-gate").classList.remove("hidden");
       $("auth-err").textContent = errText;
+      disconnectHistoryEvents();
       if (healthTimer) {
         clearInterval(healthTimer);
         healthTimer = null;
@@ -5874,6 +6210,7 @@ console.log(await res.json());`,
       hideAuthGate();
       fetchHealth();
       loadHistory();
+      connectHistoryEvents();
       if (state.view === "nodes") fetchClusterNodes();
       if (!healthTimer) {
         healthTimer = setInterval(() => {
@@ -6069,7 +6406,7 @@ console.log(await res.json());`,
         return;
       }
       strip.classList.remove("hidden");
-      strip.innerHTML = "";
+      strip.replaceChildren();
       cutoutState.history.forEach((h, idx) => {
         const btn = document.createElement("button");
         btn.type = "button";

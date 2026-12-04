@@ -58,6 +58,7 @@ interface PendingJob {
   reject: (err: Error) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
+  decoupled?: boolean;
   createdAt: number;
 }
 
@@ -76,6 +77,7 @@ interface PendingEncode {
   reject: (err: Error) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
+  decoupled?: boolean;
   createdAt: number;
 }
 
@@ -86,6 +88,7 @@ interface PendingCutout {
   reject: (err: Error) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
+  decoupled?: boolean;
   createdAt: number;
 }
 
@@ -120,6 +123,7 @@ interface WorkerSession {
   totalImages: number;
   totalJobMs: number;
   ewmaJobMs: number | null;
+  ewmaDenoiseMs: number | null;
   ewmaEncodeMs: number | null;
   ewmaCutoutMs: number | null;
   cutoutFailCooldownUntil: number;
@@ -485,6 +489,7 @@ export class WorkerHub {
         totalImages: 0,
         totalJobMs: 0,
         ewmaJobMs: this.historicalSpeeds.get(workerId) ?? null,
+        ewmaDenoiseMs: null,
         ewmaEncodeMs: null,
         ewmaCutoutMs: null,
         cutoutFailCooldownUntil: 0,
@@ -562,9 +567,14 @@ export class WorkerHub {
       // Update EWMA with pure per-image inference time (excludes queue wait)
       const pureMs = job.lastTimings?.totalMs > 0 ? job.lastTimings.totalMs : Math.max(1000, wallMs);
       const perImgMs = pureMs / Math.max(1, receivedCount);
-      session.ewmaJobMs =
-        session.ewmaJobMs === null ? perImgMs : Math.round(0.35 * perImgMs + 0.65 * session.ewmaJobMs);
-      this.historicalSpeeds.set(session.workerId, session.ewmaJobMs);
+      if (job.decoupled) {
+        session.ewmaDenoiseMs =
+          session.ewmaDenoiseMs === null ? perImgMs : Math.round(0.35 * perImgMs + 0.65 * session.ewmaDenoiseMs);
+      } else {
+        session.ewmaJobMs =
+          session.ewmaJobMs === null ? perImgMs : Math.round(0.35 * perImgMs + 0.65 * session.ewmaJobMs);
+        this.historicalSpeeds.set(session.workerId, session.ewmaJobMs);
+      }
       if (session.activeJobId === header.jobId) session.activeJobId = null;
       if (job.signal && job.onAbort) {
         job.signal.removeEventListener("abort", job.onAbort);
@@ -850,15 +860,20 @@ export class WorkerHub {
 
     const plans: PlanCandidate[] = [];
 
-    // 1. Evaluate full workers (e.g. RTX 4070 Ti SUPER, or RTX 3060 fallback when encoder is offline)
+    // 1. Evaluate full workers (e.g. 16GB+ dedicated full GPUs, or denoise+full fallback when no encoder is online)
     for (const w of fullWorkers) {
+      const hasPairedEncoder =
+        w.workerRoles.includes("denoise") && encodeWorkers.some((e) => e.workerId !== w.workerId);
+      if (hasPairedEncoder) {
+        // Dual-role denoise+full workers (e.g. 12GB GPUs) keep `full` strictly as a fallback
+        // when no encoder is online or when the encoder stage fails; never run `full` while
+        // an encoder is available, otherwise loading text_encoder evicts resident DiT weights.
+        continue;
+      }
       let eta = this.estimateWorkerEtaMs(w, modelId);
       // If this full worker already has conditionKey hot (condition_cache + Edit KV cache), reward cache affinity
       if (w.modelsLoaded && w.cachedConditionKeys.has(conditionKey)) {
         eta = Math.max(5_000, eta - (isEdit ? 15_000 : 3_000));
-      } else if (w.workerRoles.includes("denoise") && encodeWorkers.length > 0) {
-        // A dual-role denoise+full worker (e.g. 12GB 3060) pays heavy weight reload penalty if forced to run full
-        eta += isEdit ? 25_000 : 18_000;
       }
       plans.push({
         mode: "full",
@@ -871,13 +886,18 @@ export class WorkerHub {
     // 2. Evaluate decoupled (encode -> denoise) pairs and KV-cache-hot denoise fast paths
     for (const den of denoiseWorkers) {
       const denInFlight = Math.max(den.pendingJobs.size, den.queuedJobs);
-      const denBaseSpeed = this.estimateNodeSpeedMs(den);
-      const denQueueWait = denInFlight * denBaseSpeed;
+      const denPureSpeed =
+        den.ewmaDenoiseMs !== null && Number.isFinite(den.ewmaDenoiseMs) && den.ewmaDenoiseMs > 0
+          ? den.ewmaDenoiseMs
+          : den.workerRoles.includes("full")
+            ? Math.max(8_000, Math.round(this.estimateNodeSpeedMs(den) * 0.55))
+            : this.estimateNodeSpeedMs(den);
+      const denQueueWait = denInFlight * denPureSpeed;
       const denCold = den.modelsLoaded && den.activeModelId?.toLowerCase() === modelId.toLowerCase() ? 0 : 10_000;
 
       // Fast path: denoiser already has conditionKey in RAM (+ likely Edit KV cache!) -> zero encode, zero transfer
       if (den.modelsLoaded && den.cachedConditionKeys.has(conditionKey)) {
-        const fastRun = Math.max(5_000, Math.round(denBaseSpeed * (isEdit ? 0.65 : 0.85)));
+        const fastRun = Math.max(5_000, Math.round(denPureSpeed * (isEdit ? 0.65 : 0.85)));
         const eta = Math.round(denQueueWait + fastRun + (den.rttMs ?? 20));
         const fallbackEnc = encodeWorkers.find((e) => e.workerId !== den.workerId && e.lanGroup && e.lanGroup === den.lanGroup)
           ?? encodeWorkers.find((e) => e.workerId !== den.workerId);
@@ -898,11 +918,7 @@ export class WorkerHub {
         const transferPenalty = sameLan ? 50 : 1_500;
         // Pipeline overlap: encoding runs concurrently with denoiser's existing queue
         const startDenoiseAt = Math.max(encodeEta + transferPenalty, denQueueWait);
-        // Dual-role denoise+full workers' EWMA may still include historical full runs; pure denoise workers already reflect pure DiT+VAE
-        const denPureRun = den.workerRoles.includes("full")
-          ? Math.max(8_000, Math.round(denBaseSpeed * 0.75))
-          : denBaseSpeed;
-        const eta = Math.round(startDenoiseAt + denCold + denPureRun + (den.rttMs ?? 20));
+        const eta = Math.round(startDenoiseAt + denCold + denPureSpeed + (den.rttMs ?? 20));
         plans.push({
           mode: "split",
           encoder: enc,
@@ -973,6 +989,7 @@ export class WorkerHub {
       totalImages: s.totalImages,
       avgJobMs: s.completedJobs > 0 ? Math.round(s.totalJobMs / s.completedJobs) : null,
       ewmaJobMs: s.ewmaJobMs !== null ? Math.round(s.ewmaJobMs) : null,
+      ewmaDenoiseMs: s.ewmaDenoiseMs !== null ? Math.round(s.ewmaDenoiseMs) : null,
       estJobMs: Math.round(this.estimateNodeSpeedMs(s)),
       resumeCount: s.resumeCount,
       outboxSize: s.outbox.size,
@@ -1382,6 +1399,7 @@ export class WorkerHub {
         resolve,
         reject,
         signal: options.signal,
+        decoupled: Boolean(precomputed),
         createdAt: Date.now(),
       };
 

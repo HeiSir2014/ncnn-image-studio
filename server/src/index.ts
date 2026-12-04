@@ -464,6 +464,52 @@ if (cfg.role === "worker") {
         }
 
         // Studio History & Gallery API
+        if (req.method === "GET" && url.pathname === "/api/events") {
+          const encoder = new TextEncoder();
+          let cleanup: (() => void) | null = null;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const send = (chunk: string) => {
+                try {
+                  controller.enqueue(encoder.encode(chunk));
+                } catch {
+                  cleanup?.();
+                }
+              };
+              send(`: connected\n\n`);
+              const unsub = history.subscribe((ev) => {
+                send(`event: history\ndata: ${JSON.stringify(ev)}\n\n`);
+              });
+              const heartbeat = setInterval(() => {
+                send(`: ping ${Date.now()}\n\n`);
+              }, 20_000);
+              cleanup = () => {
+                if (!cleanup) return;
+                cleanup = null;
+                clearInterval(heartbeat);
+                unsub();
+                try {
+                  controller.close();
+                } catch {
+                  // already closed
+                }
+              };
+              req.signal.addEventListener("abort", () => cleanup?.(), { once: true });
+            },
+            cancel() {
+              cleanup?.();
+            },
+          });
+          return new Response(stream, {
+            headers: {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Cache-Control": "no-cache, no-transform",
+              Connection: "keep-alive",
+              "X-Accel-Buffering": "no",
+            },
+          });
+        }
+
         if (req.method === "GET" && url.pathname === "/api/history") {
           const limit = Number(url.searchParams.get("limit") ?? 100);
           const offset = Number(url.searchParams.get("offset") ?? 0);

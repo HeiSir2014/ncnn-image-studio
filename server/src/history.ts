@@ -12,6 +12,24 @@ export interface HistoryItemMeta {
   backend?: string;
 }
 
+export type HistoryChangeType =
+  | "created"
+  | "worker_assigned"
+  | "progress"
+  | "completed"
+  | "failed"
+  | "favorite"
+  | "deleted";
+
+export interface HistoryChangeEvent {
+  type: HistoryChangeType;
+  id: string;
+  record?: HistoryRecord | null;
+  ts: number;
+}
+
+export type HistoryChangeListener = (event: HistoryChangeEvent) => void;
+
 export interface HistoryRecord {
   id: string;
   source: "openai_gen" | "openai_edit" | "studio";
@@ -41,6 +59,27 @@ export class HistoryStore {
   private db: Database;
   private staticDir: string;
   private refsDir: string;
+  private readonly listeners = new Set<HistoryChangeListener>();
+
+  subscribe(listener: HistoryChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(type: HistoryChangeType, id: string, includeRecord = true): void {
+    if (this.listeners.size === 0) return;
+    const record = includeRecord ? this.getById(id) : null;
+    const event: HistoryChangeEvent = { type, id, record, ts: Date.now() };
+    for (const fn of this.listeners) {
+      try {
+        fn(event);
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  }
 
   constructor(dbPath: string, staticDir: string) {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -153,6 +192,7 @@ export class HistoryStore {
         JSON.stringify(input.refFiles ?? []),
         Date.now()
       );
+    this.emit("created", id);
     return id;
   }
 
@@ -225,6 +265,7 @@ export class HistoryStore {
     if (!row) return null;
     const next = row.favorite ? 0 : 1;
     this.db.query(`UPDATE generations SET favorite = ? WHERE id = ?`).run(next, id);
+    this.emit("favorite", id);
     return next === 1;
   }
 
@@ -233,6 +274,7 @@ export class HistoryStore {
     this.db
       .query(`UPDATE generations SET worker_id = ? WHERE id = ?`)
       .run(workerId, id);
+    this.emit("worker_assigned", id);
   }
 
   getRecentWorkerAvgMs(limitPerWorker = 10): Record<string, number> {
@@ -313,6 +355,7 @@ export class HistoryStore {
         )
         .run(JSON.stringify(files), JSON.stringify(timings), id);
     }
+    this.emit("progress", id);
   }
 
   completeJob(
@@ -343,6 +386,7 @@ export class HistoryStore {
         )
         .run(JSON.stringify(files), JSON.stringify(timings), Date.now(), itemsJson, firstSeed, id);
     }
+    this.emit("completed", id);
   }
 
   getClusterStats(): {
@@ -407,6 +451,7 @@ export class HistoryStore {
          WHERE id = ?`
       )
       .run(errorMessage, Date.now(), id);
+    this.emit("failed", id);
   }
 
   list(limit = 100, offset = 0, query?: string): HistoryRecord[] {
@@ -453,6 +498,7 @@ export class HistoryStore {
     } catch {
       // ignore cleanup error
     }
+    this.emit("deleted", id, false);
     return true;
   }
 }
