@@ -1,3 +1,4 @@
+import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor } from "../engines/driver";
 import type { CutoutTimings, StageTimings } from "../types";
 
@@ -17,10 +18,14 @@ export type ClusterMessageType =
   | "ack"
   | "job.ref"
   | "job.control"
+  | "job.condition"
   | "job.dispatch"
   | "job.cancel"
   | "job.image"
   | "job.error"
+  | "job.encode.dispatch"
+  | "job.encode.result"
+  | "job.encode.error"
   | "worker.unload"
   | "cutout.dispatch"
   | "cutout.mask"
@@ -66,6 +71,9 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   controlnetAvailable?: boolean;
   cutoutAvailable?: boolean;
   availableLoras?: string[];
+  workerRoles?: WorkerPipelineRole[];
+  lanGroup?: string;
+  lanUrl?: string;
 }
 
 export interface WorkerWelcomeHeader extends EnvelopeHeader {
@@ -88,6 +96,46 @@ export interface JobControlHeader extends EnvelopeHeader {
   jobId: string;
 }
 
+export interface JobConditionHeader extends EnvelopeHeader {
+  type: "job.condition";
+  jobId: string;
+  conditionKey: string;
+  isEdit: boolean;
+}
+
+export interface JobEncodeDispatchHeader extends EnvelopeHeader {
+  type: "job.encode.dispatch";
+  jobId: string;
+  modelId: string;
+  prompt: string;
+  negativePrompt?: string;
+  guidanceScale?: number;
+  width: number;
+  height: number;
+  steps?: number;
+  refCount: number;
+  conditionKey: string;
+  preferLan?: boolean;
+}
+
+export interface JobEncodeResultHeader extends EnvelopeHeader {
+  type: "job.encode.result";
+  jobId: string;
+  conditionKey: string;
+  isEdit: boolean;
+  conditionBytes: number;
+  conditionUrl?: string;
+  timings: StageTimings;
+  backend: string;
+}
+
+export interface JobEncodeErrorHeader extends EnvelopeHeader {
+  type: "job.encode.error";
+  jobId: string;
+  message: string;
+  cancelled?: boolean;
+}
+
 export interface JobDispatchHeader extends EnvelopeHeader {
   type: "job.dispatch";
   jobId: string;
@@ -107,6 +155,15 @@ export interface JobDispatchHeader extends EnvelopeHeader {
   refCount: number;
   hasControlImage?: boolean;
   controlScale?: number;
+  /** Optional precomputed condition metadata for decoupled denoise execution */
+  conditionKey?: string;
+  conditionIsEdit?: boolean;
+  /** Direct LAN HTTP URL to fetch QIC1 condition blob from encoder worker */
+  conditionUrl?: string;
+  /** True when condition blob is delivered via preceding job.condition WS frame */
+  conditionInline?: boolean;
+  /** True when gateway believes conditionKey is already hot in this worker's local cache / KV cache */
+  conditionCachedOnWorker?: boolean;
 }
 
 export interface JobCancelHeader extends EnvelopeHeader {

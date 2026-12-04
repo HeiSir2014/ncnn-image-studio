@@ -5,6 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Yt.AGI Studio</title>
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <script>
+    (function () {
+      var valid = ["create", "cutout", "works", "tasks", "nodes", "docs"];
+      var clean = (location.pathname || "/")
+        .replace(/^\/studio(?:\/|$)/, "/")
+        .replace(/^\/+|\/+$/g, "")
+        .toLowerCase();
+      var hash = (location.hash || "").replace(/^#\/?/, "").toLowerCase();
+      var view = valid.indexOf(clean) >= 0 ? clean : (valid.indexOf(hash) >= 0 ? hash : "create");
+      document.documentElement.dataset.view = view;
+      try {
+        var savedTheme = localStorage.getItem("qi-theme");
+        if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+      } catch (e) {}
+    })();
+  </script>
   <style>
     :root {
       --bg: #0b0d12;
@@ -201,11 +217,25 @@
     .mobile-adv-toggle { display: none; }
     .mobile-only { display: none; }
     .nav-btn:hover { background: var(--surface-3); color: var(--text); }
-    .nav-btn.active {
+    .nav-btn.active,
+    html[data-view="create"] .nav-btn[data-view="create"],
+    html[data-view="cutout"] .nav-btn[data-view="cutout"],
+    html[data-view="works"] .nav-btn[data-view="works"],
+    html[data-view="tasks"] .nav-btn[data-view="tasks"],
+    html[data-view="nodes"] .nav-btn[data-view="nodes"],
+    html[data-view="docs"] .nav-btn[data-view="docs"] {
       background: var(--accent-soft);
       color: var(--text);
       border-color: rgba(99, 102, 241, 0.28);
       font-weight: 600;
+    }
+    html[data-view]:not([data-view="create"]) #view-create,
+    html[data-view]:not([data-view="cutout"]) #view-cutout,
+    html[data-view]:not([data-view="works"]) #view-works,
+    html[data-view]:not([data-view="tasks"]) #view-tasks,
+    html[data-view]:not([data-view="nodes"]) #view-nodes,
+    html[data-view]:not([data-view="docs"]) #view-docs {
+      display: none !important;
     }
     .badge {
       font-size: 11px;
@@ -2490,7 +2520,7 @@
         <img class="brand-logo" src="/assets/logo.png" alt="Yt.AGI" />
         <span>Yt.AGI Studio</span>
       </div>
-      <button class="nav-btn active" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
+      <button class="nav-btn" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
       <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
       <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb">日志</span></span><span class="badge" id="tasks-count">0</span></button>
@@ -2659,7 +2689,7 @@
       </section>
 
       <!-- CUTOUT VIEW -->
-      <section id="view-cutout" class="view-scroll hidden">
+      <section id="view-cutout" class="view-scroll">
         <div class="container">
           <div class="page-head">
             <h1>✂️ 智能抠图 Studio</h1>
@@ -2818,7 +2848,7 @@
       </section>
 
       <!-- WORKS VIEW -->
-      <section id="view-works" class="view-scroll hidden">
+      <section id="view-works" class="view-scroll">
         <div class="container">
           <div class="page-head">
             <h1>作品库</h1>
@@ -2833,7 +2863,7 @@
       </section>
 
       <!-- TASKS VIEW -->
-      <section id="view-tasks" class="view-scroll hidden">
+      <section id="view-tasks" class="view-scroll">
         <div class="container">
           <div class="page-head">
             <h1>任务与 API 调用日志</h1>
@@ -2845,7 +2875,7 @@
       </section>
 
       <!-- CLUSTER NODES VIEW -->
-      <section id="view-nodes" class="view-scroll hidden">
+      <section id="view-nodes" class="view-scroll">
         <div class="container">
           <div class="page-head">
             <h1>GPU 算力节点管理</h1>
@@ -2894,7 +2924,7 @@
       </section>
 
       <!-- WIKI API DOCS VIEW -->
-      <section id="view-docs" class="view-scroll hidden">
+      <section id="view-docs" class="view-scroll">
         <div class="container">
           <div class="page-head">
             <h1>API 开发文档 &amp; Wiki 教程</h1>
@@ -3336,6 +3366,7 @@
     function setView(v, opts = {}) {
       const target = VALID_VIEWS.includes(v) ? v : "create";
       state.view = target;
+      document.documentElement.dataset.view = target;
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === target));
       VALID_VIEWS.forEach((name) => {
         $("view-" + name).classList.toggle("hidden", name !== target);
@@ -3536,7 +3567,30 @@
 
     function fmtSec(ms) { return ms ? (ms / 1000).toFixed(1) + "s" : "-"; }
     function fmtTime(ts) { return new Date(ts).toLocaleString("zh-CN", { hour12: false }); }
-    function extractNodeName(item) {
+    function getEntryMeta(item, file) {
+      if (item && Array.isArray(item.items) && item.items.length > 0) {
+        const hit = item.items.find((x) => x && x.file === file);
+        if (hit) return hit;
+      }
+      const batchIdx = item && Array.isArray(item.files) ? Math.max(0, item.files.indexOf(file)) : 0;
+      const fallbackSeed = item && item.seed != null ? Number(item.seed) + batchIdx : null;
+      return {
+        file,
+        seed: fallbackSeed,
+        timings: item?.timings || null,
+        workerId: item?.workerId || null,
+        backend: item?.backend || null,
+      };
+    }
+
+    function extractNodeName(item, meta) {
+      if (meta && meta.workerId && String(meta.workerId).trim()) return String(meta.workerId).trim();
+      const mb = String(meta?.backend || "");
+      if (mb.includes("split(") && mb.includes(":")) {
+        return mb.slice(mb.indexOf(":") + 1).replace("->", "+").trim();
+      }
+      const matIdx = mb.indexOf("@");
+      if (matIdx >= 0 && matIdx < mb.length - 1) return mb.slice(matIdx + 1).trim();
       if (item && item.workerId && String(item.workerId).trim()) return String(item.workerId).trim();
       const b = String(item?.backend || "");
       const atIdx = b.indexOf("@");
@@ -3546,12 +3600,13 @@
 
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
+      const meta = getEntryMeta(item, file);
       const batchIdx = item.files.indexOf(file);
       const totalInBatch = Math.max(item.files.length, item.batch || 1);
       const batchBadge = totalInBatch > 1
         ? `<span class="tag bl">${item.status === "running" ? "⏳" : "🖼️"} ${batchIdx + 1}/${totalInBatch}</span>`
         : "";
-      const nodeName = extractNodeName(item);
+      const nodeName = extractNodeName(item, meta);
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
@@ -3559,7 +3614,7 @@
           <img src="/files/${encodeURIComponent(file)}" loading="lazy" decoding="async" />
           <span class="tag tl">${esc(item.source)}</span>
           ${batchBadge}
-          <span class="tag br">${esc(fmtSec(item.timings?.totalMs))}</span>
+          <span class="tag br">${esc(fmtSec(meta.timings?.totalMs))}</span>
         </div>
         <div class="card-body">
           <div class="card-prompt"></div>
@@ -3867,18 +3922,24 @@
         $("viewer-neg-wrap").classList.add("hidden");
       }
 
-      const nodeName = extractNodeName(item);
+      const meta = getEntryMeta(item, file);
+      const nodeName = extractNodeName(item, meta);
+      const shownBackend = meta.backend || item.backend;
       $("viewer-kv").innerHTML = `
         <div class="kv"><span>生成节点</span><span class="node-pill">🖥️ ${esc(nodeName)}</span></div>
         <div class="kv"><span>模型 / 来源</span>${esc(item.model)} · ${esc(item.source)}</div>
         <div class="kv"><span>分辨率</span>${Number(item.width)} × ${Number(item.height)}</div>
-        <div class="kv"><span>Seed / Steps</span>${esc(item.seed ?? "随机")} · ${esc(item.steps ?? "-")} 步</div>
-        <div class="kv"><span>参考图 / 后端</span>${Number(item.refCount || 0)} 张 · ${esc(item.backend)}</div>
+        <div class="kv"><span>Seed / Steps</span>${esc(meta.seed != null ? meta.seed : "随机")} · ${esc(item.steps ?? "-")} 步</div>
+        <div class="kv"><span>参考图 / 后端</span>${Number(item.refCount || 0)} 张 · ${esc(shownBackend)}</div>
       `;
 
-      const t = item.timings;
+      const t = meta.timings;
+      const batchNote =
+        item.files.length > 1 && item.timings?.totalMs && t?.totalMs && Math.abs(item.timings.totalMs - t.totalMs) > 100
+          ? `\nBatch Total (${item.files.length} 张): ${item.timings.totalMs.toFixed(0)} ms`
+          : "";
       $("viewer-timings").textContent = t
-        ? `Text Encoder: ${(t.textEncoderMs ?? 0).toFixed(0)} ms\nVision / VAE Enc: ${(t.visionMs ?? 0).toFixed(0)} / ${(t.vaeEncoderMs ?? 0).toFixed(0)} ms\nDiT Transformer: ${(t.transformerMs ?? 0).toFixed(0)} ms\nVAE Decoder: ${(t.vaeDecoderMs ?? 0).toFixed(0)} ms\nTotal: ${(t.totalMs ?? 0).toFixed(0)} ms`
+        ? `Text Encoder: ${(t.textEncoderMs ?? 0).toFixed(0)} ms\nVision / VAE Enc: ${(t.visionMs ?? 0).toFixed(0)} / ${(t.vaeEncoderMs ?? 0).toFixed(0)} ms\nDiT Transformer: ${(t.transformerMs ?? 0).toFixed(0)} ms\nVAE Decoder: ${(t.vaeDecoderMs ?? 0).toFixed(0)} ms\nThis Image: ${(t.totalMs ?? 0).toFixed(0)} ms${batchNote}`
         : "暂无耗时数据";
 
       updateViewerFullscreenBtn();
@@ -4310,9 +4371,10 @@
       const cur = state.flatGallery[state.viewerIndex];
       if (!cur) return;
       const it = cur.item;
+      const meta = getEntryMeta(it, cur.file);
       $("prompt-input").value = it.prompt;
       $("neg-prompt-input").value = it.negativePrompt || "";
-      $("seed-input").value = it.seed != null ? String(it.seed) : "";
+      $("seed-input").value = meta.seed != null ? String(meta.seed) : "";
       const sel = $("model-select");
       if (it.model && [...sel.options].some((o) => o.value === it.model)) {
         sel.value = it.model;
@@ -6109,7 +6171,7 @@ console.log(await res.json());`,
     let cutoutWasmWorker = null;
     function getCutoutWasmWorker() {
       if (!cutoutWasmWorker) {
-        cutoutWasmWorker = new Worker("/wasm/cutout-worker.js?v=4");
+        cutoutWasmWorker = new Worker("/wasm/cutout-worker.js?v=5");
       }
       return cutoutWasmWorker;
     }

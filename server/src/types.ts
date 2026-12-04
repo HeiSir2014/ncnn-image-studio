@@ -34,6 +34,20 @@ export interface GenerateOptions {
   source?: "openai_gen" | "openai_edit" | "studio";
   /** Optional logical model preset ID for Worker routing & local DB record. */
   modelId?: string;
+  /** Optional precomputed QIC1 condition blob from a remote encoder worker. */
+  precomputedConditionData?: Buffer;
+  /** Deterministic cache key for KV cache & condition_cache reuse across workers. */
+  precomputedConditionKey?: string;
+  /** True when the precomputed condition is for Edit mode (false for T2I). */
+  precomputedConditionIsEdit?: boolean;
+}
+
+export interface EncodeConditionResult {
+  conditionData: Buffer;
+  conditionKey: string;
+  isEdit: boolean;
+  timings: StageTimings;
+  backend: string;
 }
 
 export interface StageTimings {
@@ -80,6 +94,8 @@ export interface NativeQwenEngine {
   unload(): void;
   cancelCurrent?(): void;
   generate(options: GenerateOptions): Promise<GenerateResult>;
+  encodeCondition?(options: GenerateOptions): Promise<EncodeConditionResult>;
+  hasCondition?(conditionKey: string, isEdit: boolean): boolean;
 }
 
 export interface CutoutEngineConfig {

@@ -1,7 +1,8 @@
+import crypto from "node:crypto";
 import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../config";
-import type { HistoryStore } from "../history";
+import type { HistoryItemMeta, HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
-import type { GenerateOptions, NativeQwenEngine, StageTimings } from "../types";
+import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings } from "../types";
 import {
   errorResponse,
   jsonResponse,
@@ -19,6 +20,105 @@ type EngineResolver = (preset: ModelPreset) => NativeQwenEngine;
 
 let inFlightJobs = 0;
 const activeStudioCancelers = new Map<string, () => void>();
+
+function resolveBaseSeed(seedVal?: number): number {
+  if (typeof seedVal === "number" && Number.isFinite(seedVal) && seedVal > 0) {
+    return Math.trunc(seedVal);
+  }
+  // 31-bit positive integer: exact match for C++ mt19937 (uint32) and lossless in JS Number / SQLite / HTML inputs.
+  return crypto.randomInt(1, 0x7fffffff);
+}
+
+function extractWorkerIdFromBackend(backend?: string): string | undefined {
+  if (!backend) return undefined;
+  const splitIdx = backend.indexOf("split(");
+  if (splitIdx >= 0) {
+    const colon = backend.indexOf(":", splitIdx);
+    if (colon >= 0) {
+      return backend.slice(colon + 1).replace("->", "+").trim() || undefined;
+    }
+  }
+  const atIdx = backend.indexOf("@");
+  if (atIdx >= 0 && atIdx < backend.length - 1) {
+    return backend.slice(atIdx + 1).trim() || undefined;
+  }
+  return undefined;
+}
+
+interface SingleItemRunResult {
+  image: GeneratedImage;
+  seed: number;
+  timings: StageTimings;
+  backend: string;
+}
+
+async function generateBatchPerItem(params: {
+  engine: NativeQwenEngine;
+  cfg: ServerConfig;
+  baseOptions: Omit<GenerateOptions, "batch" | "seed" | "jobId" | "signal">;
+  n: number;
+  baseSeed: number;
+  jobId: string;
+  signal: AbortSignal;
+}): Promise<{ items: SingleItemRunResult[]; accTimings: StageTimings; backend: string }> {
+  const { engine, cfg, baseOptions, n, baseSeed, jobId, signal } = params;
+  const runOne = async (i: number): Promise<SingleItemRunResult> => {
+    const itemSeed = baseSeed + i;
+    const res = await engine.generate({
+      ...baseOptions,
+      batch: 1,
+      seed: itemSeed,
+      jobId: n > 1 ? `${jobId}:${i}` : jobId,
+      signal,
+    });
+    const img = res.images[0];
+    if (!img) {
+      throw new Error(`Engine returned no image for item ${i}`);
+    }
+    const resolvedSeed =
+      typeof img.seed === "number" && Number.isSafeInteger(img.seed) && img.seed > 0 ? img.seed : itemSeed;
+    return {
+      image: { ...img, seed: resolvedSeed },
+      seed: resolvedSeed,
+      timings: res.timings,
+      backend: res.backend,
+    };
+  };
+
+  let items: SingleItemRunResult[];
+  if (cfg.role === "gateway" && n > 1) {
+    items = await Promise.all(Array.from({ length: n }, (_, i) => runOne(i)));
+  } else {
+    items = [];
+    for (let i = 0; i < n; i++) {
+      if (signal.aborted) throw new Error("cancelled");
+      items.push(await runOne(i));
+    }
+  }
+
+  const accTimings: StageTimings = {
+    visionMs: 0,
+    textEncoderMs: 0,
+    vaeEncoderMs: 0,
+    transformerMs: 0,
+    vaeDecoderMs: 0,
+    totalMs: 0,
+  };
+  for (const it of items) {
+    accTimings.visionMs += it.timings.visionMs;
+    accTimings.textEncoderMs += it.timings.textEncoderMs;
+    accTimings.vaeEncoderMs += it.timings.vaeEncoderMs;
+    accTimings.transformerMs += it.timings.transformerMs;
+    accTimings.vaeDecoderMs += it.timings.vaeDecoderMs;
+    accTimings.totalMs += it.timings.totalMs;
+  }
+
+  return {
+    items,
+    accTimings,
+    backend: items[items.length - 1]?.backend ?? cfg.backend,
+  };
+}
 
 export function cancelActiveJob(jobId: string): boolean {
   const fn = activeStudioCancelers.get(jobId);
@@ -138,10 +238,12 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
       };
       const jobStart = performance.now();
       let backendName: string = cfg.backend;
+      const savedItems: HistoryItemMeta[] = [];
+      const resolvedBaseSeed = resolveBaseSeed(baseSeed);
 
       const runOneItem = async (i: number): Promise<void> => {
         if (cancelled) return;
-        const itemSeed = baseSeed !== undefined ? baseSeed + i : undefined;
+        const itemSeed = resolvedBaseSeed + i;
         const result = await engine.generate({
           ...baseOptions,
           batch: 1,
@@ -159,10 +261,19 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
         accTimings.totalMs += result.timings.totalMs;
 
         const img = result.images[0];
+        const effectiveSeed =
+          typeof img.seed === "number" && Number.isSafeInteger(img.seed) && img.seed > 0 ? img.seed : itemSeed;
         const url = saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat);
         const fileName = url.slice(url.lastIndexOf("/") + 1);
         savedFileNames.push(fileName);
-        history.updateJobProgress(jobId, savedFileNames, accTimings);
+        savedItems.push({
+          file: fileName,
+          seed: effectiveSeed,
+          timings: result.timings,
+          workerId: extractWorkerIdFromBackend(result.backend),
+          backend: result.backend,
+        });
+        history.updateJobProgress(jobId, savedFileNames, accTimings, savedItems);
         if (cfg.maxStorageMb > 0) {
           history.enforceStorageQuota(cfg.maxStorageMb);
         }
@@ -172,7 +283,8 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           index: i,
           total: n,
           created_at: Math.floor(Date.now() / 1000),
-          seed: img.seed,
+          seed: effectiveSeed,
+          elapsed_ms: Math.round(result.timings.totalMs),
           size: `${width}x${height}`,
           output_format: outputFormat,
           revised_prompt: prompt,
@@ -191,6 +303,7 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
         logger?.info("http", `stream image ${savedFileNames.length}/${n} ready`, {
           jobId,
           itemIndex: i,
+          seed: effectiveSeed,
           backend: result.backend,
           size: `${width}x${height}`,
           totalMs: Math.round(result.timings.totalMs),
@@ -223,9 +336,9 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
         }
 
         if (cancelled) {
-          const workerIdFromBackend = backendName.includes("@") ? backendName.split("@").pop() : undefined;
+          const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
           if (savedFileNames.length > 0) {
-            history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend);
+            history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
           } else {
             history.failJob(jobId, "Cancelled by client");
           }
@@ -235,8 +348,8 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
             requested: n,
           });
         } else {
-          const workerIdFromBackend = backendName.includes("@") ? backendName.split("@").pop() : undefined;
-          history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend);
+          const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
+          history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
           const totalWallMs = Math.round(performance.now() - jobStart);
           safeEnqueue(
             formatEvent("done", {
@@ -260,9 +373,9 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (cancelled || msg.toLowerCase().includes("cancel")) {
-          const workerIdFromBackend = backendName.includes("@") ? backendName.split("@").pop() : undefined;
+          const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
           if (savedFileNames.length > 0) {
-            history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend);
+            history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
           } else {
             history.failJob(jobId, "Cancelled by client");
           }
@@ -452,6 +565,7 @@ export async function handleOpenAIGenerations(
         }
       }
     }
+    const resolvedSeed = resolveBaseSeed(seedVal);
     const jobId = history.startJob({
       source,
       model: preset.id,
@@ -461,7 +575,7 @@ export async function handleOpenAIGenerations(
       width,
       height,
       steps,
-      seed: seedVal,
+      seed: resolvedSeed,
       batch: n,
       refCount: refBuffers.length,
       refFiles,
@@ -505,7 +619,7 @@ export async function handleOpenAIGenerations(
           source,
           modelId: preset.id,
         },
-        baseSeed: seedVal,
+        baseSeed: resolvedSeed,
         n,
         responseFormat,
         outputFormat,
@@ -527,28 +641,32 @@ export async function handleOpenAIGenerations(
     const reqStart = performance.now();
     const onReqAbort = () => engine.cancelCurrent?.();
     req.signal.addEventListener("abort", onReqAbort, { once: true });
-    let result;
+    let batchRun;
     try {
-      result = await engine.generate({
-        prompt: effectivePrompt,
-        negativePrompt: body.negative_prompt,
-        guidanceScale: guidanceVal,
-        width,
-        height,
-        steps,
-        batch: n,
-        seed: seedVal,
-        outputFormat,
-        loraPath,
-        loraScale,
-        controlImagePath: localControlImagePath,
-        controlImageBuffer: controlBuffer,
-        controlScale,
-        refImageBuffers: isEdit ? refBuffers : undefined,
+      batchRun = await generateBatchPerItem({
+        engine,
+        cfg,
+        baseOptions: {
+          prompt: effectivePrompt,
+          negativePrompt: body.negative_prompt,
+          guidanceScale: guidanceVal,
+          width,
+          height,
+          steps,
+          outputFormat,
+          loraPath,
+          loraScale,
+          controlImagePath: localControlImagePath,
+          controlImageBuffer: controlBuffer,
+          controlScale,
+          refImageBuffers: isEdit ? refBuffers : undefined,
+          source,
+          modelId: preset.id,
+        },
+        n,
+        baseSeed: resolvedSeed,
         jobId,
         signal: req.signal,
-        source,
-        modelId: preset.id,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -559,38 +677,43 @@ export async function handleOpenAIGenerations(
       req.signal.removeEventListener("abort", onReqAbort);
     }
 
-    const savedUrls = result.images.map((img) =>
-      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat)
+    const savedUrls = batchRun.items.map((it) =>
+      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
     );
-    const workerIdFromBackend = result.backend.includes("@") ? result.backend.split("@").pop() : undefined;
-    history.completeJob(
-      jobId,
-      savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1)),
-      result.timings,
-      workerIdFromBackend
-    );
+    const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({
+      file: savedFileNames[idx],
+      seed: it.seed,
+      timings: it.timings,
+      workerId: extractWorkerIdFromBackend(it.backend),
+      backend: it.backend,
+    }));
+    const workerIdFromBackend = extractWorkerIdFromBackend(batchRun.backend);
+    history.completeJob(jobId, savedFileNames, batchRun.accTimings, workerIdFromBackend, savedItems);
     if (cfg.maxStorageMb > 0) {
       history.enforceStorageQuota(cfg.maxStorageMb);
     }
+    const wallMs = Math.round(performance.now() - reqStart);
     logger?.info("http", isEdit ? "edit completed" : "generation completed", {
       jobId,
       count: savedUrls.length,
-      wallMs: Math.round(performance.now() - reqStart),
-      totalMs: Math.round(result.timings.totalMs),
-      transformerMs: Math.round(result.timings.transformerMs),
+      wallMs,
+      totalMs: Math.round(batchRun.accTimings.totalMs),
+      transformerMs: Math.round(batchRun.accTimings.transformerMs),
     });
 
-    const data = result.images.map((img, idx) => {
-      if (responseFormat === "url") {
-        return {
-          url: savedUrls[idx],
-          revised_prompt: body.prompt,
-        };
-      }
-      return {
-        b64_json: img.data.toString("base64"),
+    const data = batchRun.items.map((it, idx) => {
+      const common = {
+        seed: it.seed,
+        elapsed_ms: Math.round(it.timings.totalMs),
+        timings_ms: it.timings,
+        backend: it.backend,
         revised_prompt: body.prompt,
       };
+      if (responseFormat === "url") {
+        return { url: savedUrls[idx], ...common };
+      }
+      return { b64_json: it.image.data.toString("base64"), ...common };
     });
 
     return jsonResponse(
@@ -598,14 +721,15 @@ export async function handleOpenAIGenerations(
         created: Math.floor(Date.now() / 1000),
         data,
         usage: {
-          timings_ms: result.timings,
-          backend: result.backend,
+          timings_ms: batchRun.accTimings,
+          total_wall_ms: wallMs,
+          backend: batchRun.backend,
         },
       },
       200,
       {
-        "X-Inference-Total-Ms": String(Math.round(result.timings.totalMs)),
-        "X-Inference-Backend": result.backend,
+        "X-Inference-Total-Ms": String(Math.round(batchRun.accTimings.totalMs)),
+        "X-Inference-Backend": batchRun.backend,
         "X-History-Id": jobId,
       }
     );
@@ -734,6 +858,7 @@ export async function handleOpenAIEdits(
         }
       }
     }
+    const resolvedEditSeed = resolveBaseSeed(seedVal);
     const jobId = history.startJob({
       source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
       model: preset.id,
@@ -743,7 +868,7 @@ export async function handleOpenAIEdits(
       width,
       height,
       steps,
-      seed: seedVal,
+      seed: resolvedEditSeed,
       batch: n,
       refCount: refBuffers.length,
       refFiles,
@@ -787,7 +912,7 @@ export async function handleOpenAIEdits(
           source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
           modelId: preset.id,
         },
-        baseSeed: seedVal,
+        baseSeed: resolvedEditSeed,
         n,
         responseFormat,
         outputFormat,
@@ -809,28 +934,32 @@ export async function handleOpenAIEdits(
     const reqStart = performance.now();
     const onReqAbort = () => engine.cancelCurrent?.();
     req.signal.addEventListener("abort", onReqAbort, { once: true });
-    let result;
+    let batchRun;
     try {
-      result = await engine.generate({
-        prompt: effectiveEditPrompt,
-        negativePrompt: negVal,
-        guidanceScale: guidanceVal,
-        width,
-        height,
-        steps,
-        batch: n,
-        seed: seedVal,
-        outputFormat,
-        loraPath,
-        loraScale,
-        controlImagePath: localControlImagePath,
-        controlImageBuffer: controlBuffer,
-        controlScale,
-        refImageBuffers: refBuffers.length > 0 ? refBuffers : undefined,
+      batchRun = await generateBatchPerItem({
+        engine,
+        cfg,
+        baseOptions: {
+          prompt: effectiveEditPrompt,
+          negativePrompt: negVal,
+          guidanceScale: guidanceVal,
+          width,
+          height,
+          steps,
+          outputFormat,
+          loraPath,
+          loraScale,
+          controlImagePath: localControlImagePath,
+          controlImageBuffer: controlBuffer,
+          controlScale,
+          refImageBuffers: refBuffers.length > 0 ? refBuffers : undefined,
+          source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
+          modelId: preset.id,
+        },
+        n,
+        baseSeed: resolvedEditSeed,
         jobId,
         signal: req.signal,
-        source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
-        modelId: preset.id,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -841,36 +970,42 @@ export async function handleOpenAIEdits(
       req.signal.removeEventListener("abort", onReqAbort);
     }
 
-    const savedUrls = result.images.map((img) =>
-      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat)
+    const savedUrls = batchRun.items.map((it) =>
+      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
     );
-    const workerIdFromBackend = result.backend.includes("@") ? result.backend.split("@").pop() : undefined;
-    history.completeJob(
-      jobId,
-      savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1)),
-      result.timings,
-      workerIdFromBackend
-    );
+    const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({
+      file: savedFileNames[idx],
+      seed: it.seed,
+      timings: it.timings,
+      workerId: extractWorkerIdFromBackend(it.backend),
+      backend: it.backend,
+    }));
+    const workerIdFromBackend = extractWorkerIdFromBackend(batchRun.backend);
+    history.completeJob(jobId, savedFileNames, batchRun.accTimings, workerIdFromBackend, savedItems);
     if (cfg.maxStorageMb > 0) {
       history.enforceStorageQuota(cfg.maxStorageMb);
     }
+    const wallMs = Math.round(performance.now() - reqStart);
     logger?.info("http", "edit completed", {
       jobId,
       count: savedUrls.length,
-      wallMs: Math.round(performance.now() - reqStart),
-      totalMs: Math.round(result.timings.totalMs),
-      transformerMs: Math.round(result.timings.transformerMs),
+      wallMs,
+      totalMs: Math.round(batchRun.accTimings.totalMs),
+      transformerMs: Math.round(batchRun.accTimings.transformerMs),
     });
 
-    const data = result.images.map((img, idx) => {
-      if (responseFormat === "url") {
-        return {
-          url: savedUrls[idx],
-        };
-      }
-      return {
-        b64_json: img.data.toString("base64"),
+    const data = batchRun.items.map((it, idx) => {
+      const common = {
+        seed: it.seed,
+        elapsed_ms: Math.round(it.timings.totalMs),
+        timings_ms: it.timings,
+        backend: it.backend,
       };
+      if (responseFormat === "url") {
+        return { url: savedUrls[idx], ...common };
+      }
+      return { b64_json: it.image.data.toString("base64"), ...common };
     });
 
     return jsonResponse(
@@ -878,14 +1013,15 @@ export async function handleOpenAIEdits(
         created: Math.floor(Date.now() / 1000),
         data,
         usage: {
-          timings_ms: result.timings,
-          backend: result.backend,
+          timings_ms: batchRun.accTimings,
+          total_wall_ms: wallMs,
+          backend: batchRun.backend,
         },
       },
       200,
       {
-        "X-Inference-Total-Ms": String(Math.round(result.timings.totalMs)),
-        "X-Inference-Backend": result.backend,
+        "X-Inference-Total-Ms": String(Math.round(batchRun.accTimings.totalMs)),
+        "X-Inference-Backend": batchRun.backend,
         "X-History-Id": jobId,
       }
     );

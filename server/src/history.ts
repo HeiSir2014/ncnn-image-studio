@@ -4,6 +4,14 @@ import crypto from "node:crypto";
 import { Database } from "bun:sqlite";
 import type { StageTimings } from "./types";
 
+export interface HistoryItemMeta {
+  file: string;
+  seed: number;
+  timings: StageTimings;
+  workerId?: string;
+  backend?: string;
+}
+
 export interface HistoryRecord {
   id: string;
   source: "openai_gen" | "openai_edit" | "studio";
@@ -21,6 +29,7 @@ export interface HistoryRecord {
   refFiles: string[];
   favorite: boolean;
   files: string[];
+  items: HistoryItemMeta[];
   timings: StageTimings | null;
   status: "running" | "done" | "error";
   errorMessage: string | null;
@@ -77,6 +86,9 @@ export class HistoryStore {
     }
     if (!colNames.has("worker_id")) {
       this.db.exec(`ALTER TABLE generations ADD COLUMN worker_id TEXT`);
+    }
+    if (!colNames.has("items_json")) {
+      this.db.exec(`ALTER TABLE generations ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]'`);
     }
     // Recover any stale running jobs left over from an unexpected process crash
     this.db
@@ -282,33 +294,54 @@ export class HistoryStore {
     return out;
   }
 
-  updateJobProgress(id: string, files: string[], timings: StageTimings): void {
-    this.db
-      .query(
-        `UPDATE generations
-         SET files_json = ?, timings_json = ?
-         WHERE id = ?`
-      )
-      .run(JSON.stringify(files), JSON.stringify(timings), id);
-  }
-
-  completeJob(id: string, files: string[], timings: StageTimings, workerId?: string): void {
-    if (workerId) {
+  updateJobProgress(id: string, files: string[], timings: StageTimings, items?: HistoryItemMeta[]): void {
+    const firstSeed = items && items.length > 0 && Number.isFinite(items[0].seed) ? items[0].seed : null;
+    if (items) {
       this.db
         .query(
           `UPDATE generations
-           SET status = 'done', files_json = ?, timings_json = ?, worker_id = ?, finished_at = ?
+           SET files_json = ?, timings_json = ?, items_json = ?, seed = COALESCE(seed, ?)
            WHERE id = ?`
         )
-        .run(JSON.stringify(files), JSON.stringify(timings), workerId, Date.now(), id);
+        .run(JSON.stringify(files), JSON.stringify(timings), JSON.stringify(items), firstSeed, id);
     } else {
       this.db
         .query(
           `UPDATE generations
-           SET status = 'done', files_json = ?, timings_json = ?, finished_at = ?
+           SET files_json = ?, timings_json = ?
            WHERE id = ?`
         )
-        .run(JSON.stringify(files), JSON.stringify(timings), Date.now(), id);
+        .run(JSON.stringify(files), JSON.stringify(timings), id);
+    }
+  }
+
+  completeJob(
+    id: string,
+    files: string[],
+    timings: StageTimings,
+    workerId?: string,
+    items?: HistoryItemMeta[]
+  ): void {
+    const itemsJson = items ? JSON.stringify(items) : null;
+    const firstSeed = items && items.length > 0 && Number.isFinite(items[0].seed) ? items[0].seed : null;
+    if (workerId) {
+      this.db
+        .query(
+          `UPDATE generations
+           SET status = 'done', files_json = ?, timings_json = ?, worker_id = ?, finished_at = ?,
+               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?)
+           WHERE id = ?`
+        )
+        .run(JSON.stringify(files), JSON.stringify(timings), workerId, Date.now(), itemsJson, firstSeed, id);
+    } else {
+      this.db
+        .query(
+          `UPDATE generations
+           SET status = 'done', files_json = ?, timings_json = ?, finished_at = ?,
+               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?)
+           WHERE id = ?`
+        )
+        .run(JSON.stringify(files), JSON.stringify(timings), Date.now(), itemsJson, firstSeed, id);
     }
   }
 
@@ -442,6 +475,14 @@ function mapRow(r: Record<string, unknown>): HistoryRecord {
     refFiles: JSON.parse(String(r.ref_files_json ?? "[]")),
     favorite: Boolean(r.favorite),
     files: JSON.parse(String(r.files_json ?? "[]")),
+    items: (() => {
+      try {
+        const parsed = JSON.parse(String(r.items_json ?? "[]"));
+        return Array.isArray(parsed) ? (parsed as HistoryItemMeta[]) : [];
+      } catch {
+        return [];
+      }
+    })(),
     timings: r.timings_json ? (JSON.parse(String(r.timings_json)) as StageTimings) : null,
     status: r.status as HistoryRecord["status"],
     errorMessage: r.error_message ? String(r.error_message) : null,

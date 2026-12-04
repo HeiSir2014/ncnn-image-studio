@@ -128,6 +128,12 @@ pub struct GenerateOptions {
     pub ref_image_paths: Option<Vec<String>>,
     /// Optional inline reference image buffers (PNG/JPEG/WebP bytes from HTTP upload)
     pub ref_image_buffers: Option<Vec<Buffer>>,
+    /// Optional precomputed QIC1 condition blob from a remote encoder worker
+    pub precomputed_condition_data: Option<Buffer>,
+    /// Deterministic cache key for KV cache & condition_cache reuse
+    pub precomputed_condition_key: Option<String>,
+    /// True if the precomputed condition is for Edit mode (false for T2I)
+    pub precomputed_condition_is_edit: Option<bool>,
 }
 
 #[napi(object)]
@@ -151,6 +157,15 @@ pub struct GeneratedImage {
 #[napi(object)]
 pub struct GenerateResult {
     pub images: Vec<GeneratedImage>,
+    pub timings: StageTimings,
+    pub backend: String,
+}
+
+#[napi(object)]
+pub struct EncodeConditionResult {
+    pub condition_data: Buffer,
+    pub condition_key: String,
+    pub is_edit: bool,
     pub timings: StageTimings,
     pub backend: String,
 }
@@ -182,6 +197,16 @@ pub struct InternalRequest {
     pub control_scale: f32,
     pub ref_image_paths: Vec<String>,
     pub ref_image_buffers: Vec<Vec<u8>>,
+    pub precomputed_condition_data: Option<Vec<u8>>,
+    pub precomputed_condition_key: Option<String>,
+    pub precomputed_condition_is_edit: bool,
+}
+
+pub struct InternalEncodeResponse {
+    pub condition_data: Vec<u8>,
+    pub condition_key: String,
+    pub is_edit: bool,
+    pub timings: QiTimings,
 }
 
 pub struct InternalImage {
@@ -217,8 +242,20 @@ struct WorkerJob {
     _guard: QueueGuard,
 }
 
+struct EncodeJob {
+    req: InternalRequest,
+    reply: mpsc::Sender<std::result::Result<InternalEncodeResponse, String>>,
+    _guard: QueueGuard,
+}
+
 enum WorkerCommand {
     Generate(Box<WorkerJob>),
+    EncodeCondition(Box<EncodeJob>),
+    HasCondition {
+        key: String,
+        is_edit: bool,
+        reply: mpsc::Sender<bool>,
+    },
     Unload(mpsc::Sender<()>),
 }
 
@@ -338,6 +375,26 @@ impl QwenEngine {
                             };
                             let _ = job.reply.send(result);
                         }
+                        WorkerCommand::EncodeCondition(job) => {
+                            let result = match &mut backend {
+                                WorkerBackend::Cli(_) => {
+                                    Err("encode_condition is only supported on c_api backend".to_string())
+                                }
+                                WorkerBackend::CApi(api) => {
+                                    let r = api.encode_condition(&job.req);
+                                    loaded_worker.store(api.is_loaded(), Ordering::SeqCst);
+                                    r
+                                }
+                            };
+                            let _ = job.reply.send(result);
+                        }
+                        WorkerCommand::HasCondition { key, is_edit, reply } => {
+                            let hit = match &backend {
+                                WorkerBackend::Cli(_) => false,
+                                WorkerBackend::CApi(api) => api.has_condition(&key, is_edit),
+                            };
+                            let _ = reply.send(hit);
+                        }
                         WorkerCommand::Unload(done_tx) => {
                             if let WorkerBackend::CApi(api) = &mut backend {
                                 api.unload();
@@ -420,6 +477,9 @@ impl QwenEngine {
                 .into_iter()
                 .map(|b| b.to_vec())
                 .collect(),
+            precomputed_condition_data: options.precomputed_condition_data.map(|b| b.to_vec()),
+            precomputed_condition_key: options.precomputed_condition_key,
+            precomputed_condition_is_edit: options.precomputed_condition_is_edit.unwrap_or(false),
         };
 
         self.queued.fetch_add(1, Ordering::SeqCst);
@@ -429,6 +489,114 @@ impl QwenEngine {
             guard: Some(guard),
             backend_name: self.backend_name.clone(),
             req: Some(internal_req),
+        })
+    }
+
+    #[napi(ts_return_type = "Promise<EncodeConditionResult>")]
+    pub fn encode_condition(&self, options: GenerateOptions) -> AsyncTask<EncodeTask> {
+        let internal_req = InternalRequest {
+            prompt: options.prompt,
+            negative_prompt: options.negative_prompt,
+            guidance_scale: options.guidance_scale.unwrap_or(1.0) as f32,
+            width: options.width.unwrap_or(1024),
+            height: options.height.unwrap_or(1024),
+            steps: options.steps.unwrap_or(0),
+            batch: options.batch.unwrap_or(1).max(1),
+            seed: options.seed.unwrap_or(0).max(0) as u64,
+            output_format: options.output_format.unwrap_or_else(|| "png".to_string()),
+            lora_path: None,
+            lora_scale: 1.0,
+            control_image_path: None,
+            controlnet_path: None,
+            control_scale: 1.0,
+            ref_image_paths: options.ref_image_paths.unwrap_or_default(),
+            ref_image_buffers: options
+                .ref_image_buffers
+                .unwrap_or_default()
+                .into_iter()
+                .map(|b| b.to_vec())
+                .collect(),
+            precomputed_condition_data: None,
+            precomputed_condition_key: options.precomputed_condition_key,
+            precomputed_condition_is_edit: options.precomputed_condition_is_edit.unwrap_or(false),
+        };
+
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        let guard = QueueGuard(Arc::clone(&self.queued));
+        AsyncTask::new(EncodeTask {
+            tx: self.tx.clone(),
+            guard: Some(guard),
+            backend_name: self.backend_name.clone(),
+            req: Some(internal_req),
+        })
+    }
+
+    #[napi]
+    pub fn has_condition(&self, condition_key: String, is_edit: bool) -> Result<bool> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCommand::HasCondition {
+                key: condition_key,
+                is_edit,
+                reply: tx,
+            })
+            .map_err(|e| Error::from_reason(format!("GPU worker unavailable: {e}")))?;
+        rx.recv()
+            .map_err(|e| Error::from_reason(format!("GPU worker failed during has_condition: {e}")))
+    }
+}
+
+pub struct EncodeTask {
+    tx: mpsc::Sender<WorkerCommand>,
+    guard: Option<QueueGuard>,
+    backend_name: String,
+    req: Option<InternalRequest>,
+}
+
+#[napi]
+impl Task for EncodeTask {
+    type Output = InternalEncodeResponse;
+    type JsValue = EncodeConditionResult;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let req = self
+            .req
+            .take()
+            .ok_or_else(|| Error::from_reason("internal encode request already consumed"))?;
+        let guard = self
+            .guard
+            .take()
+            .ok_or_else(|| Error::from_reason("queue guard already consumed"))?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if let Err(e) = self.tx.send(WorkerCommand::EncodeCondition(Box::new(EncodeJob {
+            req,
+            reply: reply_tx,
+            _guard: guard,
+        }))) {
+            return Err(Error::from_reason(format!("GPU worker unavailable: {e}")));
+        }
+
+        match reply_rx.recv() {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(msg)) => Err(Error::from_reason(msg)),
+            Err(e) => Err(Error::from_reason(format!("GPU worker crashed: {e}"))),
+        }
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(EncodeConditionResult {
+            condition_data: Buffer::from(output.condition_data),
+            condition_key: output.condition_key,
+            is_edit: output.is_edit,
+            timings: StageTimings {
+                vision_ms: output.timings.vision_ms,
+                text_encoder_ms: output.timings.text_encoder_ms,
+                vae_encoder_ms: output.timings.vae_encoder_ms,
+                transformer_ms: output.timings.transformer_ms,
+                vae_decoder_ms: output.timings.vae_decoder_ms,
+                total_ms: output.timings.total_ms,
+            },
+            backend: self.backend_name.clone(),
         })
     }
 }

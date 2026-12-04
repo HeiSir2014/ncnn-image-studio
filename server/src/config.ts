@@ -5,6 +5,7 @@ import type { EngineDescriptor } from "./engines/driver";
 
 export type ModelPreset = EngineDescriptor;
 export type ServerRole = "standalone" | "gateway" | "worker";
+export type WorkerPipelineRole = "full" | "encode" | "denoise";
 
 export interface ServerConfig {
   role: ServerRole;
@@ -38,6 +39,14 @@ export interface ServerConfig {
   workerId: string;
   workerToken: string;
   workerResumeGraceMs: number;
+  /** Pipeline stage roles this worker accepts: "full", "encode", "denoise". Default: ["full"]. */
+  workerRoles: WorkerPipelineRole[];
+  /** Optional LAN group label (e.g. "lan-home"); auto-inferred from private IPv4 /24 if omitted. */
+  workerLanGroup: string;
+  /** Local LAN HTTP base URL advertised by encoder workers for direct condition blob fetch. */
+  workerLanUrl: string;
+  /** Local HTTP port for direct LAN condition blob server on encoder workers (0 disables). */
+  workerLanPort: number;
 }
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
@@ -179,6 +188,42 @@ export function loadConfig(): ServerConfig {
     return candidates[0];
   };
 
+  const parseWorkerRoles = (val?: string): WorkerPipelineRole[] => {
+    const valid = new Set<WorkerPipelineRole>(["full", "encode", "denoise"]);
+    const items = parseCsv(val)
+      .map((s) => s.toLowerCase() as WorkerPipelineRole)
+      .filter((s) => valid.has(s));
+    return items.length > 0 ? [...new Set(items)] : ["full"];
+  };
+  const detectLanIpv4 = (): string => {
+    const ifaces = os.networkInterfaces();
+    const candidates: string[] = [];
+    for (const [name, addrs] of Object.entries(ifaces)) {
+      if (!addrs) continue;
+      const lower = name.toLowerCase();
+      if (/vethernet|wsl|docker|hyper-v|vmware|virtualbox|utun|awdl|llw|bridge|tailscale|clash|tun/.test(lower)) {
+        continue;
+      }
+      for (const a of addrs) {
+        if (a.family !== "IPv4" || a.internal) continue;
+        if (/^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/.test(a.address)) {
+          candidates.push(a.address);
+        }
+      }
+    }
+    return candidates[0] ?? "";
+  };
+  const workerRoles = parseWorkerRoles(process.env.QI_WORKER_ROLES);
+  const workerLanPort = Math.max(0, Number(process.env.QI_WORKER_LAN_PORT ?? 18790));
+  const detectedLanIp = (process.env.QI_WORKER_LAN_HOST ?? "").trim() || detectLanIpv4();
+  const inferredLanGroup = detectedLanIp
+    ? detectedLanIp.split(".").slice(0, 3).join(".")
+    : "";
+  const workerLanGroup = (process.env.QI_WORKER_LAN_GROUP ?? "").trim() || inferredLanGroup;
+  const workerLanUrl =
+    (process.env.QI_WORKER_LAN_URL ?? "").trim() ||
+    (detectedLanIp && workerLanPort > 0 ? `http://${detectedLanIp}:${workerLanPort}` : "");
+
   return {
     role,
     port,
@@ -214,5 +259,9 @@ export function loadConfig(): ServerConfig {
     workerId: process.env.QI_WORKER_ID ?? os.hostname(),
     workerToken: process.env.QI_WORKER_TOKEN ?? workerTokens[0] ?? "",
     workerResumeGraceMs: Math.max(5000, Number(process.env.QI_WORKER_RESUME_GRACE_MS ?? 90000)),
+    workerRoles,
+    workerLanGroup,
+    workerLanUrl,
+    workerLanPort,
   };
 }

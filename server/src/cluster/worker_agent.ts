@@ -18,8 +18,12 @@ import {
   type CutoutResultHeader,
   type EnvelopeHeader,
   type JobCancelHeader,
+  type JobConditionHeader,
   type JobControlHeader,
   type JobDispatchHeader,
+  type JobEncodeDispatchHeader,
+  type JobEncodeErrorHeader,
+  type JobEncodeResultHeader,
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
@@ -27,11 +31,21 @@ import {
   type WorkerWelcomeHeader,
 } from "./protocol";
 
+type QueuedClusterJob = JobDispatchHeader | JobEncodeDispatchHeader;
+
+interface CachedLanCondition {
+  id: string;
+  data: Buffer;
+  createdAt: number;
+}
+
 interface OutboxEntry {
   seq: number;
   header: EnvelopeHeader;
   /** Disk-backed payload path for job.image so replay buffer uses near-zero RAM */
   payloadFilePath?: string;
+  /** In-memory payload for non-disk reliable frames (e.g. WS-relayed condition blobs) */
+  inlinePayload?: Buffer;
 }
 
 export class WorkerAgent {
@@ -54,8 +68,12 @@ export class WorkerAgent {
   private readonly outbox = new Map<number, OutboxEntry>();
   private readonly stagedRefs = new Map<string, Buffer[]>();
   private readonly stagedControls = new Map<string, Buffer>();
-  private readonly jobQueue: JobDispatchHeader[] = [];
+  private readonly stagedConditions = new Map<string, { data: Buffer; key: string; isEdit: boolean }>();
+  private readonly jobQueue: QueuedClusterJob[] = [];
   private readonly cancelledJobs = new Set<string>();
+  private readonly lanConditions = new Map<string, CachedLanCondition>();
+  private lanConditionBytes = 0;
+  private lanServer: ReturnType<typeof Bun.serve> | null = null;
   private processingQueue = false;
   private activeJobId: string | null = null;
   private activeDriver: EngineDriver | null = null;
@@ -172,6 +190,7 @@ export class WorkerAgent {
 
   start(): void {
     this.stopped = false;
+    this.startLanConditionServerIfNeeded();
     this.refreshGpuMetricsAsync();
     this.connect();
     this.pingTimer = setInterval(() => {
@@ -209,6 +228,9 @@ export class WorkerAgent {
           controlnetAvailable: extras.controlnetAvailable,
           cutoutAvailable: Boolean(this.cutoutEngine),
           availableLoras: extras.availableLoras,
+          workerRoles: this.cfg.workerRoles,
+          lanGroup: this.cfg.workerLanGroup || undefined,
+          lanUrl: this.lanServer && this.cfg.workerLanUrl ? this.cfg.workerLanUrl : undefined,
         });
       }
     }, 15_000);
@@ -232,6 +254,96 @@ export class WorkerAgent {
       }
       this.ws = null;
     }
+    if (this.lanServer) {
+      try {
+        this.lanServer.stop(true);
+      } catch {
+        // ignore
+      }
+      this.lanServer = null;
+    }
+    this.lanConditions.clear();
+    this.lanConditionBytes = 0;
+  }
+
+  private startLanConditionServerIfNeeded(): void {
+    if (this.lanServer) return;
+    if (!this.cfg.workerRoles.includes("encode") || this.cfg.workerLanPort <= 0) return;
+    try {
+      const token = this.cfg.workerToken;
+      this.lanServer = Bun.serve({
+        hostname: "0.0.0.0",
+        port: this.cfg.workerLanPort,
+        fetch: (req) => {
+          const url = new URL(req.url);
+          if (req.method === "GET" && url.pathname === "/health") {
+            return new Response("ok");
+          }
+          if (req.method === "GET" && url.pathname.startsWith("/conditions/")) {
+            if (token) {
+              const auth = req.headers.get("authorization") ?? "";
+              if (auth !== `Bearer ${token}`) {
+                return new Response("unauthorized", { status: 401 });
+              }
+            }
+            const id = url.pathname.slice("/conditions/".length);
+            const entry = this.lanConditions.get(id);
+            if (!entry) {
+              return new Response("not found", { status: 404 });
+            }
+            return new Response(new Uint8Array(entry.data), {
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "Cache-Control": "no-store",
+              },
+            });
+          }
+          return new Response("not found", { status: 404 });
+        },
+      });
+      this.logger.info("worker", "LAN condition HTTP server listening", {
+        port: this.cfg.workerLanPort,
+        lanUrl: this.cfg.workerLanUrl,
+        lanGroup: this.cfg.workerLanGroup,
+      });
+    } catch (err) {
+      this.lanServer = null;
+      this.logger.warn("worker", "failed to start LAN condition HTTP server; will fall back to WS relay", {
+        port: this.cfg.workerLanPort,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private storeLanCondition(data: Buffer): string {
+    const now = Date.now();
+    const maxAgeMs = 10 * 60_000;
+    const maxBytes = 256 * 1024 * 1024;
+    const maxEntries = 16;
+
+    for (const [k, v] of this.lanConditions.entries()) {
+      if (now - v.createdAt > maxAgeMs) {
+        this.lanConditions.delete(k);
+        this.lanConditionBytes = Math.max(0, this.lanConditionBytes - v.data.byteLength);
+      }
+    }
+    while (
+      (this.lanConditions.size >= maxEntries || this.lanConditionBytes + data.byteLength > maxBytes) &&
+      this.lanConditions.size > 0
+    ) {
+      const oldestKey = this.lanConditions.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = this.lanConditions.get(oldestKey);
+      this.lanConditions.delete(oldestKey);
+      if (oldest) {
+        this.lanConditionBytes = Math.max(0, this.lanConditionBytes - oldest.data.byteLength);
+      }
+    }
+
+    const id = crypto.randomUUID();
+    this.lanConditions.set(id, { id, data, createdAt: now });
+    this.lanConditionBytes += data.byteLength;
+    return id;
   }
 
   /** Exposed for local loopback resume testing: forcibly drops only the physical WS without stopping inference */
@@ -303,6 +415,9 @@ export class WorkerAgent {
         controlnetAvailable: extras.controlnetAvailable,
         cutoutAvailable: Boolean(this.cutoutEngine),
         availableLoras: extras.availableLoras,
+        workerRoles: this.cfg.workerRoles,
+        lanGroup: this.cfg.workerLanGroup || undefined,
+        lanUrl: this.lanServer && this.cfg.workerLanUrl ? this.cfg.workerLanUrl : undefined,
       };
       this.sendRaw(hello);
     };
@@ -372,7 +487,12 @@ export class WorkerAgent {
   private sendReliable(header: EnvelopeHeader, payloadFilePath?: string, immediatePayload?: Buffer): number {
     const seq = this.nextWorkerSeq++;
     const fullHeader: EnvelopeHeader = { ...header, seq, ack: this.lastServerSeq };
-    this.outbox.set(seq, { seq, header: fullHeader, payloadFilePath });
+    this.outbox.set(seq, {
+      seq,
+      header: fullHeader,
+      payloadFilePath,
+      inlinePayload: payloadFilePath ? undefined : immediatePayload,
+    });
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       let payload = immediatePayload;
       if (!payload && payloadFilePath && fs.existsSync(payloadFilePath)) {
@@ -397,8 +517,8 @@ export class WorkerAgent {
     const pending = [...this.outbox.values()].sort((a, b) => a.seq - b.seq);
     for (const entry of pending) {
       if (entry.seq <= lastWorkerSeq) continue;
-      let payload: Buffer | undefined;
-      if (entry.payloadFilePath && fs.existsSync(entry.payloadFilePath)) {
+      let payload: Buffer | undefined = entry.inlinePayload;
+      if (!payload && entry.payloadFilePath && fs.existsSync(entry.payloadFilePath)) {
         payload = fs.readFileSync(entry.payloadFilePath);
       }
       this.sendRaw({ ...entry.header, ack: this.lastServerSeq }, payload);
@@ -423,6 +543,7 @@ export class WorkerAgent {
         this.outbox.clear();
         this.stagedRefs.clear();
         this.stagedControls.clear();
+        this.stagedConditions.clear();
         this.jobQueue.length = 0;
         if (this.activeJobId && this.activeDriver) {
           this.cancelledJobs.add(this.activeJobId);
@@ -489,10 +610,21 @@ export class WorkerAgent {
       return;
     }
 
+    if (header.type === "job.condition") {
+      const condHdr = header as JobConditionHeader;
+      this.stagedConditions.set(condHdr.jobId, {
+        data: Buffer.from(payload),
+        key: condHdr.conditionKey,
+        isEdit: condHdr.isEdit,
+      });
+      return;
+    }
+
     if (header.type === "job.cancel") {
       const cancelHdr = header as JobCancelHeader;
       this.stagedRefs.delete(cancelHdr.jobId);
       this.stagedControls.delete(cancelHdr.jobId);
+      this.stagedConditions.delete(cancelHdr.jobId);
       this.logger.info("worker", "received job.cancel from gateway", {
         jobId: cancelHdr.jobId,
         activeJobId: this.activeJobId,
@@ -500,13 +632,22 @@ export class WorkerAgent {
       // Immediately evict if still waiting in queue
       const qIdx = this.jobQueue.findIndex((j) => j.jobId === cancelHdr.jobId);
       if (qIdx >= 0) {
-        this.jobQueue.splice(qIdx, 1);
-        this.sendReliable({
-          type: "job.error",
-          jobId: cancelHdr.jobId,
-          message: "cancelled",
-          cancelled: true,
-        } as JobErrorHeader);
+        const evicted = this.jobQueue.splice(qIdx, 1)[0];
+        if (evicted.type === "job.encode.dispatch") {
+          this.sendReliable({
+            type: "job.encode.error",
+            jobId: cancelHdr.jobId,
+            message: "cancelled",
+            cancelled: true,
+          } as JobEncodeErrorHeader);
+        } else {
+          this.sendReliable({
+            type: "job.error",
+            jobId: cancelHdr.jobId,
+            message: "cancelled",
+            cancelled: true,
+          } as JobErrorHeader);
+        }
         return;
       }
       if (this.activeJobId === cancelHdr.jobId && this.activeDriver) {
@@ -527,6 +668,13 @@ export class WorkerAgent {
       const dispatch = header as JobDispatchHeader;
       this.jobQueue.push(dispatch);
       void this.drainQueue();
+      return;
+    }
+
+    if (header.type === "job.encode.dispatch") {
+      const encDispatch = header as JobEncodeDispatchHeader;
+      this.jobQueue.push(encDispatch);
+      void this.drainQueue();
     }
   }
 
@@ -536,10 +684,113 @@ export class WorkerAgent {
     try {
       while (this.jobQueue.length > 0 && !this.stopped) {
         const job = this.jobQueue.shift()!;
-        await this.executeJob(job);
+        if (job.type === "job.encode.dispatch") {
+          await this.executeEncodeJob(job);
+        } else {
+          await this.executeJob(job);
+        }
       }
     } finally {
       this.processingQueue = false;
+    }
+  }
+
+  private async executeEncodeJob(job: JobEncodeDispatchHeader): Promise<void> {
+    const refs = (this.stagedRefs.get(job.jobId) ?? []).filter(Boolean);
+    this.stagedRefs.delete(job.jobId);
+
+    if (this.cancelledJobs.has(job.jobId)) {
+      this.cancelledJobs.delete(job.jobId);
+      this.sendReliable({
+        type: "job.encode.error",
+        jobId: job.jobId,
+        message: "cancelled",
+        cancelled: true,
+      } as JobEncodeErrorHeader);
+      return;
+    }
+
+    const t0 = performance.now();
+    try {
+      const preset = this.registry.resolveDescriptor(job.modelId);
+      const driver = this.registry.acquire(preset);
+      if (!driver.encodeCondition) {
+        throw new Error("worker native addon does not support encodeCondition");
+      }
+
+      this.activeJobId = job.jobId;
+      this.activeDriver = driver;
+
+      this.logger.info("worker", "executing remote encode_condition job", {
+        jobId: job.jobId,
+        model: preset.id,
+        size: `${job.width}x${job.height}`,
+        refs: refs.length,
+        preferLan: Boolean(job.preferLan),
+      });
+
+      const enc = await driver.encodeCondition({
+        prompt: job.prompt,
+        negativePrompt: job.negativePrompt,
+        guidanceScale: job.guidanceScale,
+        width: job.width,
+        height: job.height,
+        steps: job.steps,
+        refImageBuffers: refs.length > 0 ? refs : undefined,
+        precomputedConditionKey: job.conditionKey,
+        precomputedConditionIsEdit: refs.length > 0,
+      });
+
+      const useLan = Boolean(job.preferLan && this.lanServer && this.cfg.workerLanUrl);
+      let conditionUrl: string | undefined;
+      let wsPayload: Buffer | undefined;
+      if (useLan) {
+        const condId = this.storeLanCondition(enc.conditionData);
+        conditionUrl = `${this.cfg.workerLanUrl.replace(/\/+$/, "")}/conditions/${condId}`;
+      } else {
+        wsPayload = enc.conditionData;
+      }
+
+      this.logger.info("worker", "remote encode_condition completed", {
+        jobId: job.jobId,
+        isEdit: enc.isEdit,
+        bytes: enc.conditionData.byteLength,
+        transport: useLan ? "lan_http" : "ws_relay",
+        wallMs: Math.round(performance.now() - t0),
+        totalMs: Math.round(enc.timings.totalMs),
+      });
+
+      const resHdr: JobEncodeResultHeader = {
+        type: "job.encode.result",
+        jobId: job.jobId,
+        conditionKey: enc.conditionKey || job.conditionKey,
+        isEdit: enc.isEdit,
+        conditionBytes: enc.conditionData.byteLength,
+        conditionUrl,
+        timings: enc.timings,
+        backend: enc.backend,
+      };
+      this.sendReliable(resHdr, undefined, wsPayload);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isCancelled = this.cancelledJobs.has(job.jobId) || msg.toLowerCase().includes("cancel");
+      this.logger.info("worker", isCancelled ? "remote encode_condition cancelled" : "remote encode_condition failed", {
+        jobId: job.jobId,
+        wallMs: Math.round(performance.now() - t0),
+        error: msg,
+      });
+      this.sendReliable({
+        type: "job.encode.error",
+        jobId: job.jobId,
+        message: isCancelled ? "cancelled" : msg,
+        cancelled: isCancelled,
+      } as JobEncodeErrorHeader);
+    } finally {
+      this.cancelledJobs.delete(job.jobId);
+      if (this.activeJobId === job.jobId) {
+        this.activeJobId = null;
+        this.activeDriver = null;
+      }
     }
   }
 
@@ -548,6 +799,8 @@ export class WorkerAgent {
     this.stagedRefs.delete(job.jobId);
     const controlBuf = this.stagedControls.get(job.jobId);
     this.stagedControls.delete(job.jobId);
+    const stagedCond = this.stagedConditions.get(job.jobId);
+    this.stagedConditions.delete(job.jobId);
 
     if (this.cancelledJobs.has(job.jobId)) {
       this.cancelledJobs.delete(job.jobId);
@@ -601,6 +854,46 @@ export class WorkerAgent {
       this.activeJobId = job.jobId;
       this.activeDriver = driver;
 
+      let precomputedConditionData: Buffer | undefined;
+      let precomputedConditionKey: string | undefined;
+      let precomputedConditionIsEdit: boolean | undefined;
+
+      if (job.conditionKey) {
+        precomputedConditionKey = job.conditionKey;
+        precomputedConditionIsEdit = Boolean(job.conditionIsEdit);
+        const alreadyCached = driver.hasCondition?.(precomputedConditionKey, precomputedConditionIsEdit) ?? false;
+        if (alreadyCached) {
+          this.logger.info("worker", "precomputed condition hit local cache (skipping fetch)", {
+            jobId: job.jobId,
+            conditionKey: precomputedConditionKey.slice(0, 12),
+            isEdit: precomputedConditionIsEdit,
+          });
+        } else if (stagedCond && stagedCond.data.byteLength > 0) {
+          precomputedConditionData = stagedCond.data;
+        } else if (job.conditionUrl) {
+          const fetchBegin = performance.now();
+          const headers: Record<string, string> = {};
+          if (this.cfg.workerToken) {
+            headers["Authorization"] = `Bearer ${this.cfg.workerToken}`;
+          }
+          const resp = await fetch(job.conditionUrl, {
+            headers,
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!resp.ok) {
+            throw new Error(`LAN condition fetch failed (${resp.status}) from ${job.conditionUrl}`);
+          }
+          precomputedConditionData = Buffer.from(await resp.arrayBuffer());
+          this.logger.info("worker", "fetched condition blob over LAN HTTP", {
+            jobId: job.jobId,
+            bytes: precomputedConditionData.byteLength,
+            fetchMs: Math.round(performance.now() - fetchBegin),
+          });
+        } else if (!job.conditionCachedOnWorker) {
+          throw new Error("missing precomputed condition payload and conditionUrl");
+        }
+      }
+
       this.logger.info("worker", "executing remote job", {
         jobId: job.jobId,
         model: preset.id,
@@ -608,6 +901,7 @@ export class WorkerAgent {
         steps: job.steps,
         batch: job.batch,
         refs: refs.length,
+        decoupled: Boolean(precomputedConditionKey),
       });
 
       const result = await driver.generate({
@@ -624,7 +918,10 @@ export class WorkerAgent {
         loraScale: job.loraScale ?? preset.defaultLoraScale,
         controlImagePath,
         controlScale: controlImagePath ? (job.controlScale ?? 1.0) : undefined,
-        refImageBuffers: refs.length > 0 ? refs : undefined,
+        refImageBuffers: precomputedConditionKey ? undefined : (refs.length > 0 ? refs : undefined),
+        precomputedConditionData,
+        precomputedConditionKey,
+        precomputedConditionIsEdit,
       });
 
       // Save all generated images locally BEFORE sending over WS (guarantees local archive + disk-backed replay!)

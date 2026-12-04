@@ -1,4 +1,4 @@
-import type { EngineStatus, GenerateOptions, GenerateResult } from "../types";
+import type { EncodeConditionResult, EngineStatus, GenerateOptions, GenerateResult } from "../types";
 
 /**
  * Pluggable native inference driver contract (Google-style modular interface).
@@ -24,6 +24,8 @@ export interface EngineDriver {
   unload(): void;
   cancelCurrent?(): void;
   generate(options: GenerateOptions): Promise<GenerateResult>;
+  encodeCondition?(options: GenerateOptions): Promise<EncodeConditionResult>;
+  hasCondition?(conditionKey: string, isEdit: boolean): boolean;
 }
 
 export interface EngineDescriptor {

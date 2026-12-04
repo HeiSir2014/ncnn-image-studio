@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import type { ServerWebSocket } from "bun";
+import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver } from "../engines/driver";
 import type { RotatingLogger } from "../logger";
 import type {
@@ -19,8 +21,12 @@ import {
   type CutoutResultHeader,
   type EnvelopeHeader,
   type JobCancelHeader,
+  type JobConditionHeader,
   type JobControlHeader,
   type JobDispatchHeader,
+  type JobEncodeDispatchHeader,
+  type JobEncodeErrorHeader,
+  type JobEncodeResultHeader,
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
@@ -49,6 +55,24 @@ interface PendingJob {
   lastTimings: StageTimings;
   backend: string;
   resolve: (result: GenerateResult) => void;
+  reject: (err: Error) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  createdAt: number;
+}
+
+interface PendingEncode {
+  jobId: string;
+  modelId: string;
+  resolve: (result: {
+    conditionKey: string;
+    isEdit: boolean;
+    conditionBytes: number;
+    conditionUrl?: string;
+    conditionData?: Buffer;
+    timings: StageTimings;
+    backend: string;
+  }) => void;
   reject: (err: Error) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
@@ -85,6 +109,9 @@ interface WorkerSession {
   controlnetAvailable: boolean;
   cutoutAvailable: boolean;
   availableLoras: string[];
+  workerRoles: WorkerPipelineRole[];
+  lanGroup: string;
+  lanUrl: string;
   connectedAt: number;
   lastSeenAt: number;
   rttMs?: number;
@@ -93,6 +120,7 @@ interface WorkerSession {
   totalImages: number;
   totalJobMs: number;
   ewmaJobMs: number | null;
+  ewmaEncodeMs: number | null;
   ewmaCutoutMs: number | null;
   cutoutFailCooldownUntil: number;
   resumeCount: number;
@@ -100,7 +128,9 @@ interface WorkerSession {
   lastWorkerSeq: number;
   outbox: Map<number, OutboxItem>;
   pendingJobs: Map<string, PendingJob>;
+  pendingEncodes: Map<string, PendingEncode>;
   pendingCutouts: Map<string, PendingCutout>;
+  cachedConditionKeys: Set<string>;
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -222,6 +252,13 @@ export class WorkerHub {
       job.reject(new Error(reason));
     }
     session.pendingJobs.clear();
+    for (const pj of session.pendingEncodes.values()) {
+      if (pj.signal && pj.onAbort) {
+        pj.signal.removeEventListener("abort", pj.onAbort);
+      }
+      pj.reject(new Error(reason));
+    }
+    session.pendingEncodes.clear();
     for (const cj of session.pendingCutouts.values()) {
       if (cj.signal && cj.onAbort) {
         cj.signal.removeEventListener("abort", cj.onAbort);
@@ -280,7 +317,12 @@ export class WorkerHub {
     this.pruneOutbox(session, typeof header.ack === "number" ? header.ack : undefined);
 
     if (header.type === "ping") {
-      if (typeof header.modelsLoaded === "boolean") session.modelsLoaded = header.modelsLoaded;
+      if (typeof header.modelsLoaded === "boolean") {
+        if (!header.modelsLoaded && session.modelsLoaded) {
+          session.cachedConditionKeys.clear();
+        }
+        session.modelsLoaded = header.modelsLoaded;
+      }
       if (typeof header.queuedJobs === "number") session.queuedJobs = header.queuedJobs;
       if (typeof header.activeModelId === "string") session.activeModelId = header.activeModelId;
       if (typeof header.gpuName === "string") session.gpuName = header.gpuName;
@@ -292,6 +334,11 @@ export class WorkerHub {
       if (typeof header.controlnetAvailable === "boolean") session.controlnetAvailable = header.controlnetAvailable;
       if (typeof header.cutoutAvailable === "boolean") session.cutoutAvailable = header.cutoutAvailable;
       if (Array.isArray(header.availableLoras)) session.availableLoras = header.availableLoras.map(String);
+      if (Array.isArray(header.workerRoles) && header.workerRoles.length > 0) {
+        session.workerRoles = header.workerRoles as WorkerPipelineRole[];
+      }
+      if (typeof header.lanGroup === "string") session.lanGroup = header.lanGroup;
+      if (typeof header.lanUrl === "string") session.lanUrl = header.lanUrl;
       this.sendRaw(session, { type: "pong", ts: header.ts ?? Date.now(), ack: session.lastWorkerSeq });
       return;
     }
@@ -320,6 +367,10 @@ export class WorkerHub {
       this.onJobImage(session, header as JobImageHeader, payload);
     } else if (header.type === "job.error") {
       this.onJobError(session, header as JobErrorHeader);
+    } else if (header.type === "job.encode.result") {
+      this.onJobEncodeResult(session, header as JobEncodeResultHeader, payload);
+    } else if (header.type === "job.encode.error") {
+      this.onJobEncodeError(session, header as JobEncodeErrorHeader);
     } else if (header.type === "cutout.mask") {
       const hdr = header as CutoutMaskHeader;
       const pending = session.pendingCutouts.get(hdr.jobId);
@@ -377,6 +428,15 @@ export class WorkerHub {
       existing.controlnetAvailable = Boolean(hello.controlnetAvailable);
       existing.cutoutAvailable = Boolean(hello.cutoutAvailable);
       existing.availableLoras = Array.isArray(hello.availableLoras) ? hello.availableLoras : existing.availableLoras;
+      existing.workerRoles =
+        Array.isArray(hello.workerRoles) && hello.workerRoles.length > 0
+          ? (hello.workerRoles as WorkerPipelineRole[])
+          : existing.workerRoles;
+      existing.lanGroup = typeof hello.lanGroup === "string" ? hello.lanGroup : existing.lanGroup;
+      existing.lanUrl = typeof hello.lanUrl === "string" ? hello.lanUrl : existing.lanUrl;
+      if (!existing.modelsLoaded) {
+        existing.cachedConditionKeys.clear();
+      }
       this.pruneOutbox(existing, Number(hello.lastServerSeq ?? 0));
       session = existing;
     } else {
@@ -412,6 +472,12 @@ export class WorkerHub {
         controlnetAvailable: Boolean(hello.controlnetAvailable),
         cutoutAvailable: Boolean(hello.cutoutAvailable),
         availableLoras: Array.isArray(hello.availableLoras) ? hello.availableLoras : [],
+        workerRoles:
+          Array.isArray(hello.workerRoles) && hello.workerRoles.length > 0
+            ? (hello.workerRoles as WorkerPipelineRole[])
+            : ["full"],
+        lanGroup: typeof hello.lanGroup === "string" ? hello.lanGroup : "",
+        lanUrl: typeof hello.lanUrl === "string" ? hello.lanUrl : "",
         connectedAt: Date.now(),
         lastSeenAt: Date.now(),
         completedJobs: 0,
@@ -419,6 +485,7 @@ export class WorkerHub {
         totalImages: 0,
         totalJobMs: 0,
         ewmaJobMs: this.historicalSpeeds.get(workerId) ?? null,
+        ewmaEncodeMs: null,
         ewmaCutoutMs: null,
         cutoutFailCooldownUntil: 0,
         resumeCount: 0,
@@ -426,7 +493,9 @@ export class WorkerHub {
         lastWorkerSeq: 0,
         outbox: new Map(),
         pendingJobs: new Map(),
+        pendingEncodes: new Map(),
         pendingCutouts: new Map(),
+        cachedConditionKeys: new Set(),
         graceTimer: null,
       };
       this.sessions.set(workerId, session);
@@ -518,6 +587,79 @@ export class WorkerHub {
       job.signal.removeEventListener("abort", job.onAbort);
     }
     job.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker inference failed")));
+  }
+
+  private onJobEncodeResult(session: WorkerSession, header: JobEncodeResultHeader, payload: Buffer): void {
+    const pending = session.pendingEncodes.get(header.jobId);
+    if (!pending) return;
+    session.pendingEncodes.delete(header.jobId);
+    session.activeModelId = pending.modelId;
+    session.modelsLoaded = true;
+    const pureMs = header.timings?.totalMs > 0 ? header.timings.totalMs : Math.max(200, Date.now() - pending.createdAt);
+    session.ewmaEncodeMs =
+      session.ewmaEncodeMs === null ? pureMs : Math.round(0.4 * pureMs + 0.6 * session.ewmaEncodeMs);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    this.rememberConditionKey(session, header.conditionKey);
+    pending.resolve({
+      conditionKey: header.conditionKey,
+      isEdit: header.isEdit,
+      conditionBytes: header.conditionBytes,
+      conditionUrl: header.conditionUrl,
+      conditionData: payload.byteLength > 0 ? Buffer.from(payload) : undefined,
+      timings: header.timings,
+      backend: header.backend,
+    });
+  }
+
+  private onJobEncodeError(session: WorkerSession, header: JobEncodeErrorHeader): void {
+    const pending = session.pendingEncodes.get(header.jobId);
+    if (!pending) return;
+    session.pendingEncodes.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    pending.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker encode_condition failed")));
+  }
+
+  private rememberConditionKey(session: WorkerSession, key: string): void {
+    if (!key) return;
+    session.cachedConditionKeys.delete(key);
+    session.cachedConditionKeys.add(key);
+    while (session.cachedConditionKeys.size > 16) {
+      const oldest = session.cachedConditionKeys.values().next().value;
+      if (!oldest) break;
+      session.cachedConditionKeys.delete(oldest);
+    }
+  }
+
+  private computeConditionKey(modelId: string, options: GenerateOptions): string {
+    const refs = options.refImageBuffers ?? [];
+    const isEdit = refs.length > 0;
+    const w = options.width ?? 1024;
+    const h = options.height ?? 1024;
+    const hasNeg = Boolean(options.negativePrompt && options.negativePrompt.length > 0);
+    const doTrueCfg = (options.guidanceScale ?? 1.0) > 1.0 && hasNeg;
+    const hash = crypto.createHash("sha256");
+    hash.update(modelId.toLowerCase());
+    hash.update("\0");
+    hash.update(isEdit ? "edit" : "t2i");
+    hash.update("\0");
+    hash.update(options.prompt ?? "");
+    hash.update("\0");
+    hash.update(doTrueCfg ? (options.negativePrompt ?? "") : "");
+    hash.update("\0");
+    hash.update(doTrueCfg ? "1" : "0");
+    if (isEdit) {
+      const condRes = Math.min(1024, Math.max(32, Math.round(Math.sqrt(w * h))));
+      hash.update(`\0res=${condRes}`);
+      for (const r of refs) {
+        hash.update(`\0len=${r.byteLength}\0`);
+        hash.update(r);
+      }
+    }
+    return hash.digest("hex").slice(0, 24);
   }
 
   private onCutoutResult(session: WorkerSession, header: CutoutResultHeader, payload: Buffer): void {
@@ -621,10 +763,12 @@ export class WorkerHub {
     return Math.round(queueWaitMs + coldPenaltyMs + vramPenaltyMs + estJobMs + rttMs);
   }
 
-  private selectWorker(modelId: string, requiresControlNet = false): WorkerSession | null {
+  private selectWorker(modelId: string, requiresControlNet = false, excludeWorkerIds?: Set<string>): WorkerSession | null {
     const candidates: WorkerSession[] = [];
     for (const s of this.sessions.values()) {
       if (s.state !== "online" || s.draining) continue;
+      if (excludeWorkerIds?.has(s.workerId)) continue;
+      if (!s.workerRoles.includes("full")) continue;
       if (requiresControlNet && !s.controlnetAvailable) continue;
       if (s.presets.length === 0 || s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())) {
         candidates.push(s);
@@ -641,16 +785,13 @@ export class WorkerHub {
       }
     }
 
-    // Heterogeneous ETA-Aware Scheduling (Least Expected Completion Time):
-    // Minimizes total makespan across mixed GPUs (e.g. discrete GPU + unified-memory GPU)
-    // using per-node EWMA speed, in-flight remaining queue wait, hot-model stickiness, VRAM headroom, and RTT.
     const scored = pool.map((s) => ({
       session: s,
       etaMs: this.estimateWorkerEtaMs(s, modelId),
     }));
     scored.sort((a, b) => a.etaMs - b.etaMs);
     const winner = scored[0];
-    this.logger?.info("cluster", "scheduled job via ETA routing", {
+    this.logger?.info("cluster", "scheduled full job via ETA routing", {
       modelId,
       requiresControlNet,
       selected: winner.session.workerId,
@@ -658,6 +799,132 @@ export class WorkerHub {
       candidates: scored.map((c) => `${c.session.workerId}:${Math.round(c.etaMs / 1000)}s(q=${c.session.pendingJobs.size})`),
     });
     return winner.session;
+  }
+
+  private estimateEncodeEtaMs(enc: WorkerSession, isEdit: boolean): number {
+    const baseMs =
+      enc.ewmaEncodeMs !== null && Number.isFinite(enc.ewmaEncodeMs) && enc.ewmaEncodeMs > 0
+        ? enc.ewmaEncodeMs
+        : isEdit
+          ? 20_000
+          : 2_000;
+    const inFlight = Math.max(enc.pendingEncodes.size + enc.pendingJobs.size, enc.queuedJobs);
+    const queueWaitMs = inFlight * baseMs;
+    const coldMs = enc.modelsLoaded ? 0 : 12_000;
+    return Math.round(queueWaitMs + coldMs + baseMs + (enc.rttMs ?? 20));
+  }
+
+  private selectExecutionPlan(
+    modelId: string,
+    options: GenerateOptions,
+    conditionKey: string
+  ):
+    | { mode: "full"; worker: WorkerSession; etaMs: number }
+    | { mode: "split_cached"; denoiser: WorkerSession; encoder?: WorkerSession; etaMs: number }
+    | { mode: "split"; encoder: WorkerSession; denoiser: WorkerSession; sameLan: boolean; etaMs: number }
+    | null {
+    const hasControlImage = Boolean(options.controlImageBuffer && options.controlImageBuffer.length > 0);
+    const isEdit = (options.refImageBuffers?.length ?? 0) > 0;
+
+    if (hasControlImage) {
+      const w = this.selectWorker(modelId, true);
+      return w ? { mode: "full", worker: w, etaMs: this.estimateWorkerEtaMs(w, modelId) } : null;
+    }
+
+    const supportsModel = (s: WorkerSession) =>
+      s.presets.length === 0 || s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase());
+
+    const online = [...this.sessions.values()].filter(
+      (s) => s.state === "online" && !s.draining && supportsModel(s)
+    );
+    if (online.length === 0) return null;
+
+    const fullWorkers = online.filter((s) => s.workerRoles.includes("full"));
+    const encodeWorkers = online.filter((s) => s.workerRoles.includes("encode"));
+    const denoiseWorkers = online.filter((s) => s.workerRoles.includes("denoise"));
+
+    type PlanCandidate =
+      | { mode: "full"; worker: WorkerSession; etaMs: number; label: string }
+      | { mode: "split_cached"; denoiser: WorkerSession; encoder?: WorkerSession; etaMs: number; label: string }
+      | { mode: "split"; encoder: WorkerSession; denoiser: WorkerSession; sameLan: boolean; etaMs: number; label: string };
+
+    const plans: PlanCandidate[] = [];
+
+    // 1. Evaluate full workers (e.g. RTX 4070 Ti SUPER, or RTX 3060 fallback when encoder is offline)
+    for (const w of fullWorkers) {
+      let eta = this.estimateWorkerEtaMs(w, modelId);
+      // If this full worker already has conditionKey hot (condition_cache + Edit KV cache), reward cache affinity
+      if (w.modelsLoaded && w.cachedConditionKeys.has(conditionKey)) {
+        eta = Math.max(5_000, eta - (isEdit ? 15_000 : 3_000));
+      } else if (w.workerRoles.includes("denoise") && encodeWorkers.length > 0) {
+        // A dual-role denoise+full worker (e.g. 12GB 3060) pays heavy weight reload penalty if forced to run full
+        eta += isEdit ? 25_000 : 18_000;
+      }
+      plans.push({
+        mode: "full",
+        worker: w,
+        etaMs: Math.round(eta),
+        label: `full:${w.workerId}:${Math.round(eta / 1000)}s`,
+      });
+    }
+
+    // 2. Evaluate decoupled (encode -> denoise) pairs and KV-cache-hot denoise fast paths
+    for (const den of denoiseWorkers) {
+      const denInFlight = Math.max(den.pendingJobs.size, den.queuedJobs);
+      const denBaseSpeed = this.estimateNodeSpeedMs(den);
+      const denQueueWait = denInFlight * denBaseSpeed;
+      const denCold = den.modelsLoaded && den.activeModelId?.toLowerCase() === modelId.toLowerCase() ? 0 : 10_000;
+
+      // Fast path: denoiser already has conditionKey in RAM (+ likely Edit KV cache!) -> zero encode, zero transfer
+      if (den.modelsLoaded && den.cachedConditionKeys.has(conditionKey)) {
+        const fastRun = Math.max(5_000, Math.round(denBaseSpeed * (isEdit ? 0.65 : 0.85)));
+        const eta = Math.round(denQueueWait + fastRun + (den.rttMs ?? 20));
+        const fallbackEnc = encodeWorkers.find((e) => e.workerId !== den.workerId && e.lanGroup && e.lanGroup === den.lanGroup)
+          ?? encodeWorkers.find((e) => e.workerId !== den.workerId);
+        plans.push({
+          mode: "split_cached",
+          denoiser: den,
+          encoder: fallbackEnc,
+          etaMs: eta,
+          label: `cached:${den.workerId}:${Math.round(eta / 1000)}s`,
+        });
+        continue;
+      }
+
+      for (const enc of encodeWorkers) {
+        if (enc.workerId === den.workerId) continue;
+        const sameLan = Boolean(enc.lanGroup && den.lanGroup && enc.lanGroup === den.lanGroup && enc.lanUrl);
+        const encodeEta = this.estimateEncodeEtaMs(enc, isEdit);
+        const transferPenalty = sameLan ? 50 : 1_500;
+        // Pipeline overlap: encoding runs concurrently with denoiser's existing queue
+        const startDenoiseAt = Math.max(encodeEta + transferPenalty, denQueueWait);
+        // Dual-role denoise+full workers' EWMA may still include historical full runs; pure denoise workers already reflect pure DiT+VAE
+        const denPureRun = den.workerRoles.includes("full")
+          ? Math.max(8_000, Math.round(denBaseSpeed * 0.75))
+          : denBaseSpeed;
+        const eta = Math.round(startDenoiseAt + denCold + denPureRun + (den.rttMs ?? 20));
+        plans.push({
+          mode: "split",
+          encoder: enc,
+          denoiser: den,
+          sameLan,
+          etaMs: eta,
+          label: `split:${enc.workerId}->${den.workerId}(${sameLan ? "lan" : "ws"}):${Math.round(eta / 1000)}s`,
+        });
+      }
+    }
+
+    if (plans.length === 0) return null;
+    plans.sort((a, b) => a.etaMs - b.etaMs);
+    const best = plans[0];
+    this.logger?.info("cluster", "selected execution plan", {
+      modelId,
+      isEdit,
+      conditionKey: conditionKey.slice(0, 12),
+      selected: best.label,
+      candidates: plans.slice(0, 6).map((p) => p.label),
+    });
+    return best;
   }
 
   listPresets(fallback: EngineDescriptor[]): EngineDescriptor[] {
@@ -712,6 +979,11 @@ export class WorkerHub {
       controlnetAvailable: s.controlnetAvailable,
       cutoutAvailable: s.cutoutAvailable,
       availableLoras: s.availableLoras,
+      workerRoles: s.workerRoles,
+      lanGroup: s.lanGroup || null,
+      lanUrl: s.lanUrl || null,
+      ewmaEncodeMs: s.ewmaEncodeMs !== null ? Math.round(s.ewmaEncodeMs) : null,
+      cachedConditions: s.cachedConditionKeys.size,
       presets: s.presets.map((p) => p.id),
     }));
     const onlineWorkers = workers.filter((w) => w.state === "online").length;
@@ -745,6 +1017,7 @@ export class WorkerHub {
     for (const s of this.sessions.values()) {
       this.sendReliable(s, { type: "worker.unload" });
       s.modelsLoaded = false;
+      s.cachedConditionKeys.clear();
     }
   }
 
@@ -753,6 +1026,7 @@ export class WorkerHub {
     if (!s) return false;
     this.sendReliable(s, { type: "worker.unload" });
     s.modelsLoaded = false;
+    s.cachedConditionKeys.clear();
     return true;
   }
 
@@ -819,31 +1093,275 @@ export class WorkerHub {
     };
   }
 
-  private dispatchJob(defaultModelId: string, options: GenerateOptions): Promise<GenerateResult> {
+  private async dispatchJob(defaultModelId: string, options: GenerateOptions): Promise<GenerateResult> {
     const modelId = options.modelId || defaultModelId;
     const hasControlImage = Boolean(options.controlImageBuffer && options.controlImageBuffer.length > 0);
-    const session = this.selectWorker(modelId, hasControlImage);
-    if (!session) {
-      return Promise.reject(
-        new Error(
-          hasControlImage
-            ? `No online GPU worker with ControlNet available for model '${modelId}'`
-            : `No online GPU worker available for model '${modelId}'`
-        )
+    if (options.signal?.aborted) {
+      throw new Error("cancelled");
+    }
+
+    const conditionKey = this.computeConditionKey(modelId, options);
+    const plan = this.selectExecutionPlan(modelId, options, conditionKey);
+    if (!plan) {
+      throw new Error(
+        hasControlImage
+          ? `No online GPU worker with ControlNet available for model '${modelId}'`
+          : `No online GPU worker available for model '${modelId}'`
       );
     }
+
+    if (plan.mode === "full") {
+      const res = await this.dispatchToWorker(plan.worker, modelId, options);
+      this.rememberConditionKey(plan.worker, conditionKey);
+      return res;
+    }
+
+    if (plan.mode === "split_cached") {
+      try {
+        const res = await this.dispatchToWorker(plan.denoiser, modelId, options, {
+          conditionKey,
+          conditionIsEdit: (options.refImageBuffers?.length ?? 0) > 0,
+          conditionCachedOnWorker: true,
+        });
+        this.rememberConditionKey(plan.denoiser, conditionKey);
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
+          throw err;
+        }
+        // Cache was evicted on denoiser; transparently fall back to split encode or full
+        plan.denoiser.cachedConditionKeys.delete(conditionKey);
+        this.logger?.warn("cluster", "denoiser local condition cache miss; falling back to encode->denoise", {
+          denoiser: plan.denoiser.workerId,
+          error: msg,
+        });
+        if (plan.encoder && plan.encoder.state === "online") {
+          const sameLan = Boolean(
+            plan.encoder.lanGroup &&
+              plan.denoiser.lanGroup &&
+              plan.encoder.lanGroup === plan.denoiser.lanGroup &&
+              plan.encoder.lanUrl
+          );
+          return this.executeSplitPlan(plan.encoder, plan.denoiser, sameLan, modelId, options, conditionKey);
+        }
+        const fallbackFull = this.selectWorker(modelId, hasControlImage);
+        if (fallbackFull) {
+          const res = await this.dispatchToWorker(fallbackFull, modelId, options);
+          this.rememberConditionKey(fallbackFull, conditionKey);
+          return res;
+        }
+        throw err;
+      }
+    }
+
+    return this.executeSplitPlan(plan.encoder, plan.denoiser, plan.sameLan, modelId, options, conditionKey);
+  }
+
+  private async executeSplitPlan(
+    encoder: WorkerSession,
+    denoiser: WorkerSession,
+    sameLan: boolean,
+    modelId: string,
+    options: GenerateOptions,
+    conditionKey: string
+  ): Promise<GenerateResult> {
+    const t0 = Date.now();
+    const jobId = options.jobId || crypto.randomUUID();
+    const encJobId = `${jobId}:enc`;
+    const isEdit = (options.refImageBuffers?.length ?? 0) > 0;
+
+    try {
+      this.onJobAssigned?.(jobId, `${encoder.workerId}+${denoiser.workerId}`);
+    } catch {
+      // ignore
+    }
+
+    let encResult: {
+      conditionKey: string;
+      isEdit: boolean;
+      conditionBytes: number;
+      conditionUrl?: string;
+      conditionData?: Buffer;
+      timings: StageTimings;
+      backend: string;
+    };
+
+    try {
+      encResult = await this.dispatchEncodeToWorker(encoder, encJobId, modelId, options, conditionKey, sameLan);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
+        throw err;
+      }
+      this.logger?.warn("cluster", "encoder stage failed; attempting fallback to full worker", {
+        jobId,
+        encoder: encoder.workerId,
+        denoiser: denoiser.workerId,
+        error: msg,
+      });
+      const fallback = denoiser.workerRoles.includes("full")
+        ? denoiser
+        : this.selectWorker(modelId, false);
+      if (fallback) {
+        const res = await this.dispatchToWorker(fallback, modelId, options);
+        this.rememberConditionKey(fallback, conditionKey);
+        return res;
+      }
+      throw err;
+    }
+
+    if (options.signal?.aborted) {
+      throw new Error("cancelled");
+    }
+
+    let denResult: GenerateResult;
+    try {
+      denResult = await this.dispatchToWorker(denoiser, modelId, options, {
+        conditionKey: encResult.conditionKey || conditionKey,
+        conditionIsEdit: encResult.isEdit,
+        conditionUrl: encResult.conditionUrl,
+        conditionData: encResult.conditionData,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
+        throw err;
+      }
+      // If direct LAN HTTP fetch was blocked (e.g. firewall), retry once via WS relay (encoder hits its warm cache in ~0ms)
+      if (sameLan && msg.includes("LAN condition fetch failed")) {
+        this.logger?.warn("cluster", "LAN condition fetch failed; retrying via WS relay", {
+          jobId,
+          encoder: encoder.workerId,
+          denoiser: denoiser.workerId,
+          error: msg,
+        });
+        const wsEnc = await this.dispatchEncodeToWorker(encoder, `${jobId}:enc2`, modelId, options, conditionKey, false);
+        denResult = await this.dispatchToWorker(denoiser, modelId, options, {
+          conditionKey: wsEnc.conditionKey || conditionKey,
+          conditionIsEdit: wsEnc.isEdit,
+          conditionData: wsEnc.conditionData,
+        });
+      } else {
+        throw err;
+      }
+    }
+    this.rememberConditionKey(denoiser, encResult.conditionKey || conditionKey);
+
+    const pureTotalMs =
+      (encResult.timings.totalMs > 0 || denResult.timings.totalMs > 0)
+        ? Math.round((encResult.timings.totalMs || 0) + (denResult.timings.totalMs || 0))
+        : Date.now() - t0;
+    const mergedTimings: StageTimings = {
+      visionMs: encResult.timings.visionMs || denResult.timings.visionMs,
+      textEncoderMs: encResult.timings.textEncoderMs || denResult.timings.textEncoderMs,
+      vaeEncoderMs: encResult.timings.vaeEncoderMs || denResult.timings.vaeEncoderMs,
+      transformerMs: denResult.timings.transformerMs,
+      vaeDecoderMs: denResult.timings.vaeDecoderMs,
+      totalMs: pureTotalMs,
+    };
+
+    return {
+      images: denResult.images,
+      timings: mergedTimings,
+      backend: `split(${isEdit ? "edit" : "t2i"}):${encoder.workerId}->${denoiser.workerId}`,
+    };
+  }
+
+  private dispatchEncodeToWorker(
+    encoder: WorkerSession,
+    encJobId: string,
+    modelId: string,
+    options: GenerateOptions,
+    conditionKey: string,
+    preferLan: boolean
+  ): Promise<{
+    conditionKey: string;
+    isEdit: boolean;
+    conditionBytes: number;
+    conditionUrl?: string;
+    conditionData?: Buffer;
+    timings: StageTimings;
+    backend: string;
+  }> {
+    const refs = options.refImageBuffers ?? [];
+    return new Promise((resolve, reject) => {
+      const pending: PendingEncode = {
+        jobId: encJobId,
+        modelId,
+        resolve,
+        reject,
+        signal: options.signal,
+        createdAt: Date.now(),
+      };
+
+      if (options.signal) {
+        const onAbort = () => {
+          this.sendReliable(encoder, { type: "job.cancel", jobId: encJobId } as JobCancelHeader);
+          if (encoder.pendingEncodes.delete(encJobId)) {
+            reject(new Error("cancelled"));
+          }
+        };
+        pending.onAbort = onAbort;
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      encoder.pendingEncodes.set(encJobId, pending);
+
+      for (let i = 0; i < refs.length; i++) {
+        const refHeader: JobRefHeader = {
+          type: "job.ref",
+          jobId: encJobId,
+          refIndex: i,
+          refTotal: refs.length,
+        };
+        this.sendReliable(encoder, refHeader, refs[i]);
+      }
+
+      const encHeader: JobEncodeDispatchHeader = {
+        type: "job.encode.dispatch",
+        jobId: encJobId,
+        modelId,
+        prompt: options.prompt,
+        negativePrompt: options.negativePrompt,
+        guidanceScale: options.guidanceScale,
+        width: options.width ?? 1024,
+        height: options.height ?? 1024,
+        steps: options.steps,
+        refCount: refs.length,
+        conditionKey,
+        preferLan,
+      };
+      this.sendReliable(encoder, encHeader);
+    });
+  }
+
+  private dispatchToWorker(
+    session: WorkerSession,
+    modelId: string,
+    options: GenerateOptions,
+    precomputed?: {
+      conditionKey: string;
+      conditionIsEdit: boolean;
+      conditionUrl?: string;
+      conditionData?: Buffer;
+      conditionCachedOnWorker?: boolean;
+    }
+  ): Promise<GenerateResult> {
     if (options.signal?.aborted) {
       return Promise.reject(new Error("cancelled"));
     }
 
     const jobId = options.jobId || crypto.randomUUID();
-    const refs = options.refImageBuffers ?? [];
+    const refs = precomputed ? [] : (options.refImageBuffers ?? []);
+    const hasControlImage = Boolean(options.controlImageBuffer && options.controlImageBuffer.length > 0);
     const batch = Math.max(1, options.batch ?? 1);
-    // Persist worker attribution immediately on dispatch so running/failed/cancelled/interrupted jobs record the true worker.
-    try {
-      this.onJobAssigned?.(jobId, session.workerId);
-    } catch {
-      // ignore DB attribution error
+    if (!precomputed) {
+      try {
+        this.onJobAssigned?.(jobId, session.workerId);
+      } catch {
+        // ignore DB attribution error
+      }
     }
 
     return new Promise<GenerateResult>((resolve, reject) => {
@@ -871,7 +1389,6 @@ export class WorkerHub {
         const onAbort = () => {
           const elapsedMs = Math.max(0, Date.now() - pending.createdAt);
           const curEst = this.estimateNodeSpeedMs(session);
-          // If a client cancelled a slow job after waiting longer than our estimate, nudge EWMA upward
           if (elapsedMs > curEst) {
             const nudged = Math.round(0.5 * elapsedMs + 0.5 * curEst);
             session.ewmaJobMs = nudged;
@@ -886,7 +1403,6 @@ export class WorkerHub {
             type: "job.cancel",
             jobId,
           };
-          // Reliable send: even if worker is momentarily reconnecting, cancel will replay on resume!
           this.sendReliable(session, cancelHeader);
           if (session.pendingJobs.delete(jobId)) {
             reject(new Error("cancelled"));
@@ -898,7 +1414,7 @@ export class WorkerHub {
 
       session.pendingJobs.set(jobId, pending);
 
-      // Stream each reference image in its own self-describing binary envelope first
+      // Stream reference images only for full-mode jobs (decoupled denoise jobs receive precomputed condition instead)
       for (let i = 0; i < refs.length; i++) {
         const refHeader: JobRefHeader = {
           type: "job.ref",
@@ -909,7 +1425,6 @@ export class WorkerHub {
         this.sendReliable(session, refHeader, refs[i]);
       }
 
-      // Stream optional ControlNet condition image in its own binary envelope
       if (hasControlImage) {
         const ctrlHeader: JobControlHeader = {
           type: "job.control",
@@ -918,11 +1433,22 @@ export class WorkerHub {
         this.sendReliable(session, ctrlHeader, options.controlImageBuffer);
       }
 
+      const conditionInline = Boolean(precomputed?.conditionData && precomputed.conditionData.byteLength > 0 && !precomputed.conditionUrl);
+      if (conditionInline && precomputed?.conditionData) {
+        const condHeader: JobConditionHeader = {
+          type: "job.condition",
+          jobId,
+          conditionKey: precomputed.conditionKey,
+          isEdit: precomputed.conditionIsEdit,
+        };
+        this.sendReliable(session, condHeader, precomputed.conditionData);
+      }
+
       const dispatchHeader: JobDispatchHeader = {
         type: "job.dispatch",
         jobId,
         modelId,
-        source: options.source ?? (refs.length > 0 ? "openai_edit" : "openai_gen"),
+        source: options.source ?? ((options.refImageBuffers?.length ?? 0) > 0 ? "openai_edit" : "openai_gen"),
         prompt: options.prompt,
         negativePrompt: options.negativePrompt,
         guidanceScale: options.guidanceScale,
@@ -937,6 +1463,11 @@ export class WorkerHub {
         refCount: refs.length,
         hasControlImage,
         controlScale: options.controlScale,
+        conditionKey: precomputed?.conditionKey,
+        conditionIsEdit: precomputed?.conditionIsEdit,
+        conditionUrl: precomputed?.conditionUrl,
+        conditionInline: conditionInline || undefined,
+        conditionCachedOnWorker: precomputed?.conditionCachedOnWorker,
       };
       this.sendReliable(session, dispatchHeader);
     });
