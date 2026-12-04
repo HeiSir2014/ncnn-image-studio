@@ -1440,8 +1440,29 @@ export class WorkerHub {
         createdAt: Date.now(),
       };
 
+      const encodeTimeout = setTimeout(() => {
+        if (encoder.pendingEncodes.delete(encJobId)) {
+          this.sendReliable(encoder, { type: "job.cancel", jobId: encJobId } as JobCancelHeader);
+          if (options.signal && pending.onAbort) {
+            options.signal.removeEventListener("abort", pending.onAbort);
+          }
+          reject(new Error(`Encoder '${encoder.workerId}' timed out after 600s`));
+        }
+      }, 600_000);
+      const origResolve = pending.resolve;
+      const origReject = pending.reject;
+      pending.resolve = (v) => {
+        clearTimeout(encodeTimeout);
+        origResolve(v);
+      };
+      pending.reject = (e) => {
+        clearTimeout(encodeTimeout);
+        origReject(e);
+      };
+
       if (options.signal) {
         const onAbort = () => {
+          clearTimeout(encodeTimeout);
           this.sendReliable(encoder, { type: "job.cancel", jobId: encJobId } as JobCancelHeader);
           if (encoder.pendingEncodes.delete(encJobId)) {
             reject(new Error("cancelled"));

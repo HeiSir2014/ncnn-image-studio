@@ -515,6 +515,37 @@ export class WorkerAgent {
         this.stop();
         return;
       }
+      const reasonLower = String(evt.reason || "").toLowerCase();
+      if (evt.code === 1009 || reasonLower.includes("too big") || reasonLower.includes("payload")) {
+        // Poison-pill protection: evict oversize outbox payloads so we never enter an infinite
+        // reconnect -> replay -> "Received too big message" loop.
+        for (const [seq, entry] of [...this.outbox.entries()]) {
+          const payloadBytes = entry.inlinePayload?.byteLength ?? 0;
+          if (payloadBytes > 8 * 1024 * 1024) {
+            this.outbox.delete(seq);
+            const h = entry.header as { type?: string; jobId?: string };
+            this.logger.error("worker", "evicted oversize outbox frame rejected by gateway", {
+              seq,
+              type: h.type,
+              jobId: h.jobId,
+              payloadBytes,
+            });
+            if (h.jobId && h.type === "job.encode.result") {
+              this.sendReliable({
+                type: "job.encode.error",
+                jobId: h.jobId,
+                message: `Condition blob (${Math.round(payloadBytes / (1024 * 1024))} MB) exceeded WebSocket frame limit`,
+              } as JobEncodeErrorHeader);
+            } else if (h.jobId && h.type === "job.image") {
+              this.sendReliable({
+                type: "job.error",
+                jobId: h.jobId,
+                message: `Image payload (${Math.round(payloadBytes / (1024 * 1024))} MB) exceeded WebSocket frame limit`,
+              } as JobErrorHeader);
+            }
+          }
+        }
+      }
       this.logger.warn("worker", "gateway ws closed; keeping in-flight jobs & scheduling reconnect", {
         code: evt.code,
         reason: evt.reason,

@@ -148,7 +148,8 @@ if (cfg.role === "worker") {
     port: cfg.port,
     idleTimeout: 255,
     websocket: {
-      maxPayloadLength: 32 * 1024 * 1024,
+      // Allow up to 256 MB binary frames for multi-ref inline QIC1 condition blobs over WS fallback
+      maxPayloadLength: 256 * 1024 * 1024,
       idleTimeout: 120,
       open(ws) {
         hub?.handleOpen(ws);
