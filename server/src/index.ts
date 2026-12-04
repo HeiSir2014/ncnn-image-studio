@@ -1,6 +1,7 @@
 import path from "node:path";
 import { AuthManager } from "./auth";
 import { WorkerAgent } from "./cluster/worker_agent";
+import { SystemMetricsSampler } from "./cluster/sys_metrics";
 import { WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
 import { hasCutoutModelFiles, loadConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
@@ -32,6 +33,7 @@ const logger = new RotatingLogger({
 const dbPath =
   process.env.QI_DB_PATH ?? path.resolve(cfg.staticDir, "..", "studio_history.sqlite");
 const history = new HistoryStore(dbPath, cfg.staticDir);
+const hostMetrics = new SystemMetricsSampler(cfg.staticDir);
 
 async function createLocalRegistry(): Promise<EngineRegistry> {
   // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
@@ -406,6 +408,7 @@ if (cfg.role === "worker") {
             role: cfg.role,
             gatewayWsUrl,
             maxStorageMb: cfg.maxStorageMb,
+            gatewayHost: hostMetrics.sample(),
             ...baseCluster,
             totalCompletedJobs: Math.max(baseCluster.totalCompletedJobs, persisted.totalCompletedJobs),
             totalImages: Math.max(baseCluster.totalImages, persisted.totalImages),

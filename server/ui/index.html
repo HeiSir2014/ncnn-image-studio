@@ -466,6 +466,68 @@
     .dash-table tbody tr.is-active-node th {
       background: var(--accent-soft);
     }
+    .gw-host-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-size: 12px;
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
+    }
+    .gw-host-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .gw-host-pill strong { color: var(--text); font-weight: 600; }
+    .gw-host-pill.warn strong { color: var(--warn); }
+    .gw-host-pill.high strong { color: var(--err); }
+    .sys-res-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    @media (max-width: 560px) {
+      .sys-res-grid { grid-template-columns: 1fr; }
+    }
+    .sys-res-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sys-res-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      color: var(--text-2);
+    }
+    .sys-res-head strong { color: var(--text); font-weight: 600; }
+    .sys-res-track {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      overflow: hidden;
+    }
+    .sys-res-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .sys-res-fill.warn { background: var(--warn); }
+    .sys-res-fill.high { background: var(--err); }
     @container (width < 620px) {
       .dash-table, .dash-table thead, .dash-table tbody, .dash-table tr, .dash-table th, .dash-table td {
         display: block;
@@ -3353,6 +3415,8 @@
             </div>
           </div>
 
+          <div id="gw-host-bar" class="gw-host-bar hidden"></div>
+
           <div id="nodes-container"></div>
 
           <div class="join-card">
@@ -6055,6 +6119,24 @@ $env:QI_WORKER_TOKEN="<你的节点 Token>"
 bun run server/src/index.ts`;
         $("join-cmd-box").textContent = joinCmd;
 
+        const gwHostEl = $("gw-host-bar");
+        if (d.gatewayHost && gwHostEl) {
+          const gh = d.gatewayHost;
+          const ramPct = gh.ramTotalMb > 0 ? Math.min(100, Math.round((gh.ramUsedMb / gh.ramTotalMb) * 100)) : 0;
+          const diskPct = gh.diskTotalGb > 0 ? Math.min(100, Math.round((gh.diskUsedGb / gh.diskTotalGb) * 100)) : 0;
+          const cpuPct = typeof gh.cpuUsagePct === "number" ? gh.cpuUsagePct : null;
+          gwHostEl.classList.remove("hidden");
+          gwHostEl.innerHTML = `
+            <span class="gw-host-pill">🌐 <strong>Gateway 宿主机</strong></span>
+            <span class="gw-host-pill ${cpuPct != null && cpuPct >= 85 ? "high" : ""}">CPU: <strong>${cpuPct != null ? `${cpuPct.toFixed(1)}%` : "-"}</strong> (${gh.cpuCores || "-"}核${gh.loadAvg1m != null ? ` · Load ${gh.loadAvg1m}` : ""})</span>
+            <span class="gw-host-pill ${ramPct >= 85 ? "high" : ramPct >= 70 ? "warn" : ""}">内存: <strong>${(gh.ramUsedMb / 1024).toFixed(1)} / ${(gh.ramTotalMb / 1024).toFixed(1)} GB (${ramPct}%)</strong> · 进程 ${gh.processRssMb} MB</span>
+            ${gh.diskTotalGb > 0 ? `<span class="gw-host-pill ${diskPct >= 88 ? "high" : diskPct >= 75 ? "warn" : ""}">磁盘: <strong>${gh.diskUsedGb} / ${gh.diskTotalGb} GB (${diskPct}%)</strong> · 余 ${gh.diskFreeGb} GB</span>` : ""}
+            <span class="gw-host-pill" style="margin-left:auto;">运行时长: <strong>${esc(fmtUptime(gh.uptimeSec))}</strong></span>
+          `;
+        } else if (gwHostEl) {
+          gwHostEl.classList.add("hidden");
+        }
+
         const container = $("nodes-container");
         if (workers.length === 0) {
           container.innerHTML = `
@@ -6083,11 +6165,19 @@ bun run server/src/index.ts`;
 
           const hasVram = typeof w.vramTotalMb === "number" && w.vramTotalMb > 0;
           const vramPct = hasVram ? Math.min(100, Math.round(((w.vramUsedMb || 0) / w.vramTotalMb) * 100)) : 0;
+          const gpuExtraParts = [];
+          if (typeof w.gpuUtilPct === "number") gpuExtraParts.push(`计算 ${Math.round(w.gpuUtilPct)}%`);
+          if (typeof w.gpuTempC === "number") {
+            const hot = w.gpuTempC >= 80 ? ' style="color:var(--err);font-weight:700;"' : "";
+            gpuExtraParts.push(`<span${hot}>${Math.round(w.gpuTempC)}°C</span>`);
+          }
+          if (typeof w.gpuPowerW === "number") gpuExtraParts.push(`${Math.round(w.gpuPowerW)}W`);
+          const gpuExtraHtml = gpuExtraParts.length > 0 ? ` · ${gpuExtraParts.join(" · ")}` : "";
           const vramHtml = hasVram
             ? `
               <div class="vram-box">
                 <div class="vram-head">
-                  <span>显存占用 (VRAM) · ${w.modelsLoaded ? "🔥 模型热态常驻" : "❄️ 模型已休眠"}</span>
+                  <span>显存占用 (VRAM) · ${w.modelsLoaded ? "🔥 模型热态常驻" : "❄️ 模型已休眠"}${gpuExtraHtml}</span>
                   <span>${((w.vramUsedMb || 0) / 1024).toFixed(1)} / ${(w.vramTotalMb / 1024).toFixed(1)} GB (${vramPct}%)</span>
                 </div>
                 <div class="vram-track">
@@ -6097,10 +6187,33 @@ bun run server/src/index.ts`;
             : `
               <div class="vram-box">
                 <div class="vram-head">
-                  <span>模型状态</span>
+                  <span>模型状态${gpuExtraHtml}</span>
                   <span>${w.modelsLoaded ? "🔥 VRAM 热态常驻" : "❄️ 休眠 (0 显存)"}</span>
                 </div>
               </div>`;
+
+          const hasSys = typeof w.ramTotalMb === "number" || typeof w.diskTotalGb === "number" || typeof w.cpuUsagePct === "number";
+          const cpuVal = typeof w.cpuUsagePct === "number" ? Math.min(100, Math.round(w.cpuUsagePct)) : null;
+          const ramPct = w.ramTotalMb > 0 ? Math.min(100, Math.round(((w.ramUsedMb || 0) / w.ramTotalMb) * 100)) : null;
+          const diskPct = w.diskTotalGb > 0 ? Math.min(100, Math.round(((w.diskUsedGb || 0) / w.diskTotalGb) * 100)) : null;
+          const barCls = (pct) => (pct >= 88 ? "high" : pct >= 72 ? "warn" : "");
+          const sysResHtml = hasSys
+            ? `
+              <div class="sys-res-grid">
+                <div class="sys-res-item">
+                  <div class="sys-res-head"><span>CPU (${w.cpuCores || "-"}核)</span><strong>${cpuVal != null ? `${cpuVal}%` : "-"}</strong></div>
+                  <div class="sys-res-track"><div class="sys-res-fill ${cpuVal != null ? barCls(cpuVal) : ""}" style="width:${cpuVal ?? 0}%;"></div></div>
+                </div>
+                <div class="sys-res-item" title="${w.processRssMb ? `Worker 进程常驻内存: ${w.processRssMb} MB` : ""}">
+                  <div class="sys-res-head"><span>内存 RAM</span><strong>${ramPct != null ? `${((w.ramUsedMb || 0) / 1024).toFixed(1)}/${(w.ramTotalMb / 1024).toFixed(0)}G` : "-"}</strong></div>
+                  <div class="sys-res-track"><div class="sys-res-fill ${ramPct != null ? barCls(ramPct) : ""}" style="width:${ramPct ?? 0}%;"></div></div>
+                </div>
+                <div class="sys-res-item" title="${w.diskFreeGb != null ? `剩余可用空间: ${w.diskFreeGb} GB` : ""}">
+                  <div class="sys-res-head"><span>磁盘余 ${w.diskFreeGb != null ? `${w.diskFreeGb}G` : "-"}</span><strong>${diskPct != null ? `${diskPct}%` : "-"}</strong></div>
+                  <div class="sys-res-track"><div class="sys-res-fill ${diskPct != null ? barCls(diskPct) : ""}" style="width:${diskPct ?? 0}%;"></div></div>
+                </div>
+              </div>`
+            : "";
 
           const presetsHtml = (w.presets || [])
             .map((p) => `<span class="model-chip ${p === w.activeModelId ? "hot" : ""}">${p === w.activeModelId ? "⚡ " : ""}${esc(p)}</span>`)
@@ -6125,6 +6238,7 @@ bun run server/src/index.ts`;
               </span>
             </div>
             ${vramHtml}
+            ${sysResHtml}
             <div class="node-metrics">
               <div class="node-metric">
                 <span class="node-metric-k">Session / Resume</span>

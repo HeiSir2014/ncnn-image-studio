@@ -8,6 +8,7 @@ import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { NativeCutoutEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
+import { SystemMetricsSampler } from "./sys_metrics";
 import {
   decodeEnvelope,
   encodeEnvelope,
@@ -77,8 +78,17 @@ export class WorkerAgent {
   private processingQueue = false;
   private activeJobId: string | null = null;
   private activeDriver: EngineDriver | null = null;
-  private gpuCache: { gpuName?: string; vramTotalMb?: number; vramUsedMb?: number; ts: number } = { ts: 0 };
+  private gpuCache: {
+    gpuName?: string;
+    vramTotalMb?: number;
+    vramUsedMb?: number;
+    gpuUtilPct?: number;
+    gpuTempC?: number;
+    gpuPowerW?: number;
+    ts: number;
+  } = { ts: 0 };
   private gpuSampling = false;
+  private readonly sysMetrics: SystemMetricsSampler;
 
   private refreshGpuMetricsAsync(): void {
     const now = Date.now();
@@ -89,24 +99,44 @@ export class WorkerAgent {
         if (process.platform === "darwin") {
           const pCpu = Bun.spawn(["sysctl", "-n", "machdep.cpu.brand_string"], { stdout: "pipe", stderr: "ignore" });
           const pMem = Bun.spawn(["sysctl", "-n", "hw.memsize"], { stdout: "pipe", stderr: "ignore" });
-          const [cpuText, memText] = await Promise.all([
+          const pVm = Bun.spawn(["vm_stat"], { stdout: "pipe", stderr: "ignore" });
+          const [cpuText, memText, vmText] = await Promise.all([
             new Response(pCpu.stdout).text(),
             new Response(pMem.stdout).text(),
+            new Response(pVm.stdout).text(),
           ]);
-          const [c1, c2] = await Promise.all([pCpu.exited, pMem.exited]);
+          const [c1, c2, c3] = await Promise.all([pCpu.exited, pMem.exited, pVm.exited]);
           const brand = c1 === 0 && cpuText.trim() ? cpuText.trim() : "Apple Silicon";
           const memBytes = c2 === 0 ? Number(memText.trim()) : 0;
           const totalMb = memBytes > 0 ? Math.round(memBytes / (1024 * 1024)) : undefined;
+          let usedMb: number | undefined;
+          if (c3 === 0 && vmText) {
+            const psMatch = vmText.match(/page size of (\d+) bytes/i);
+            const pageSize = psMatch ? Number(psMatch[1]) : 16384;
+            const grab = (re: RegExp) => {
+              const m = vmText.match(re);
+              return m ? Number(m[1]) : 0;
+            };
+            const active = grab(/Pages active:\s+(\d+)/i);
+            const wired = grab(/Pages wired down:\s+(\d+)/i);
+            const comp = grab(/Pages occupied by compressor:\s+(\d+)/i);
+            const usedBytes = (active + wired + comp) * pageSize;
+            if (usedBytes > 0) usedMb = Math.round(usedBytes / (1024 * 1024));
+          }
           this.gpuCache = {
             gpuName: `${brand} (MoltenVK Unified)`,
             vramTotalMb: totalMb,
-            vramUsedMb: undefined,
+            vramUsedMb: usedMb,
             ts: Date.now(),
           };
           return;
         }
         const proc = Bun.spawn(
-          ["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
+          [
+            "nvidia-smi",
+            "--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw",
+            "--format=csv,noheader,nounits",
+          ],
           { stdout: "pipe", stderr: "ignore" }
         );
         const text = await new Response(proc.stdout).text();
@@ -114,10 +144,19 @@ export class WorkerAgent {
           const line = text.trim().split(/\r?\n/)[0] ?? "";
           const parts = line.split(",").map((s) => s.trim());
           if (parts.length >= 3) {
+            const parseOptNum = (s?: string) => {
+              if (!s || s === "[N/A]") return undefined;
+              const n = Number(s);
+              return Number.isFinite(n) ? n : undefined;
+            };
+            const powerRaw = parseOptNum(parts[5]);
             this.gpuCache = {
               gpuName: parts[0] || undefined,
-              vramTotalMb: Number(parts[1]) || undefined,
-              vramUsedMb: Number(parts[2]) || undefined,
+              vramTotalMb: parseOptNum(parts[1]),
+              vramUsedMb: parseOptNum(parts[2]),
+              gpuUtilPct: parseOptNum(parts[3]),
+              gpuTempC: parseOptNum(parts[4]),
+              gpuPowerW: powerRaw !== undefined ? Math.round(powerRaw * 10) / 10 : undefined,
               ts: Date.now(),
             };
           }
@@ -131,7 +170,7 @@ export class WorkerAgent {
     })();
   }
 
-  private sampleGpuMetrics(): { gpuName?: string; vramTotalMb?: number; vramUsedMb?: number } {
+  private sampleGpuMetrics() {
     this.refreshGpuMetricsAsync();
     return this.gpuCache;
   }
@@ -186,6 +225,7 @@ export class WorkerAgent {
     this.cutoutEngine = opts.cutoutEngine ?? null;
     this.history = opts.history;
     this.logger = opts.logger;
+    this.sysMetrics = new SystemMetricsSampler(opts.cfg.staticDir);
   }
 
   start(): void {
@@ -210,6 +250,7 @@ export class WorkerAgent {
         const activeDriver = this.registry.getActiveDriver();
         const st = activeDriver.status();
         const gpu = this.sampleGpuMetrics();
+        const sys = this.sysMetrics.sample();
         const extras = this.sampleLocalExtras();
         this.sendRaw({
           type: "ping",
@@ -218,6 +259,18 @@ export class WorkerAgent {
           gpuName: gpu.gpuName,
           vramTotalMb: gpu.vramTotalMb,
           vramUsedMb: gpu.vramUsedMb,
+          gpuUtilPct: gpu.gpuUtilPct,
+          gpuTempC: gpu.gpuTempC,
+          gpuPowerW: gpu.gpuPowerW,
+          cpuUsagePct: sys.cpuUsagePct,
+          cpuCores: sys.cpuCores,
+          loadAvg1m: sys.loadAvg1m,
+          ramTotalMb: sys.ramTotalMb,
+          ramUsedMb: process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb,
+          processRssMb: sys.processRssMb,
+          diskTotalGb: sys.diskTotalGb,
+          diskUsedGb: sys.diskUsedGb,
+          diskFreeGb: sys.diskFreeGb,
           platform: process.platform,
           arch: process.arch,
           modelsLoaded: st.modelsLoaded,
@@ -395,6 +448,7 @@ export class WorkerAgent {
       const activeDriver = this.registry.getActiveDriver();
       const st = activeDriver.status();
       const gpu = this.sampleGpuMetrics();
+      const sys = this.sysMetrics.sample();
       const extras = this.sampleLocalExtras();
       const hello: WorkerHelloHeader = {
         type: "worker.hello",
@@ -406,6 +460,18 @@ export class WorkerAgent {
         gpuName: gpu.gpuName,
         vramTotalMb: gpu.vramTotalMb,
         vramUsedMb: gpu.vramUsedMb,
+        gpuUtilPct: gpu.gpuUtilPct,
+        gpuTempC: gpu.gpuTempC,
+        gpuPowerW: gpu.gpuPowerW,
+        cpuUsagePct: sys.cpuUsagePct,
+        cpuCores: sys.cpuCores,
+        loadAvg1m: sys.loadAvg1m,
+        ramTotalMb: sys.ramTotalMb,
+        ramUsedMb: process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb,
+        processRssMb: sys.processRssMb,
+        diskTotalGb: sys.diskTotalGb,
+        diskUsedGb: sys.diskUsedGb,
+        diskFreeGb: sys.diskFreeGb,
         platform: process.platform,
         arch: process.arch,
         modelsLoaded: st.modelsLoaded,

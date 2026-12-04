@@ -103,6 +103,18 @@ interface WorkerSession {
   gpuName?: string;
   vramTotalMb?: number;
   vramUsedMb?: number;
+  gpuUtilPct?: number;
+  gpuTempC?: number;
+  gpuPowerW?: number;
+  cpuUsagePct?: number;
+  cpuCores?: number;
+  loadAvg1m?: number;
+  ramTotalMb?: number;
+  ramUsedMb?: number;
+  processRssMb?: number;
+  diskTotalGb?: number;
+  diskUsedGb?: number;
+  diskFreeGb?: number;
   platform?: string;
   arch?: string;
   modelsLoaded: boolean;
@@ -332,6 +344,18 @@ export class WorkerHub {
       if (typeof header.gpuName === "string") session.gpuName = header.gpuName;
       if (typeof header.vramTotalMb === "number") session.vramTotalMb = header.vramTotalMb;
       if (typeof header.vramUsedMb === "number") session.vramUsedMb = header.vramUsedMb;
+      if (typeof header.gpuUtilPct === "number") session.gpuUtilPct = header.gpuUtilPct;
+      if (typeof header.gpuTempC === "number") session.gpuTempC = header.gpuTempC;
+      if (typeof header.gpuPowerW === "number") session.gpuPowerW = header.gpuPowerW;
+      if (typeof header.cpuUsagePct === "number") session.cpuUsagePct = header.cpuUsagePct;
+      if (typeof header.cpuCores === "number") session.cpuCores = header.cpuCores;
+      if (typeof header.loadAvg1m === "number") session.loadAvg1m = header.loadAvg1m;
+      if (typeof header.ramTotalMb === "number") session.ramTotalMb = header.ramTotalMb;
+      if (typeof header.ramUsedMb === "number") session.ramUsedMb = header.ramUsedMb;
+      if (typeof header.processRssMb === "number") session.processRssMb = header.processRssMb;
+      if (typeof header.diskTotalGb === "number") session.diskTotalGb = header.diskTotalGb;
+      if (typeof header.diskUsedGb === "number") session.diskUsedGb = header.diskUsedGb;
+      if (typeof header.diskFreeGb === "number") session.diskFreeGb = header.diskFreeGb;
       if (typeof header.platform === "string") session.platform = header.platform;
       if (typeof header.arch === "string") session.arch = header.arch;
       if (header.activeJobId !== undefined) session.activeJobId = header.activeJobId ? String(header.activeJobId) : null;
@@ -423,6 +447,18 @@ export class WorkerHub {
       existing.gpuName = hello.gpuName ?? existing.gpuName;
       existing.vramTotalMb = hello.vramTotalMb ?? existing.vramTotalMb;
       existing.vramUsedMb = hello.vramUsedMb ?? existing.vramUsedMb;
+      existing.gpuUtilPct = hello.gpuUtilPct ?? existing.gpuUtilPct;
+      existing.gpuTempC = hello.gpuTempC ?? existing.gpuTempC;
+      existing.gpuPowerW = hello.gpuPowerW ?? existing.gpuPowerW;
+      existing.cpuUsagePct = hello.cpuUsagePct ?? existing.cpuUsagePct;
+      existing.cpuCores = hello.cpuCores ?? existing.cpuCores;
+      existing.loadAvg1m = hello.loadAvg1m ?? existing.loadAvg1m;
+      existing.ramTotalMb = hello.ramTotalMb ?? existing.ramTotalMb;
+      existing.ramUsedMb = hello.ramUsedMb ?? existing.ramUsedMb;
+      existing.processRssMb = hello.processRssMb ?? existing.processRssMb;
+      existing.diskTotalGb = hello.diskTotalGb ?? existing.diskTotalGb;
+      existing.diskUsedGb = hello.diskUsedGb ?? existing.diskUsedGb;
+      existing.diskFreeGb = hello.diskFreeGb ?? existing.diskFreeGb;
       existing.platform = hello.platform ?? existing.platform;
       existing.arch = hello.arch ?? existing.arch;
       existing.modelsLoaded = Boolean(hello.modelsLoaded);
@@ -467,6 +503,18 @@ export class WorkerHub {
         gpuName: hello.gpuName,
         vramTotalMb: hello.vramTotalMb,
         vramUsedMb: hello.vramUsedMb,
+        gpuUtilPct: hello.gpuUtilPct,
+        gpuTempC: hello.gpuTempC,
+        gpuPowerW: hello.gpuPowerW,
+        cpuUsagePct: hello.cpuUsagePct,
+        cpuCores: hello.cpuCores,
+        loadAvg1m: hello.loadAvg1m,
+        ramTotalMb: hello.ramTotalMb,
+        ramUsedMb: hello.ramUsedMb,
+        processRssMb: hello.processRssMb,
+        diskTotalGb: hello.diskTotalGb,
+        diskUsedGb: hello.diskUsedGb,
+        diskFreeGb: hello.diskFreeGb,
         platform: hello.platform,
         arch: hello.arch,
         modelsLoaded: Boolean(hello.modelsLoaded),
@@ -973,6 +1021,18 @@ export class WorkerHub {
       gpuName: s.gpuName ?? null,
       vramTotalMb: s.vramTotalMb ?? null,
       vramUsedMb: s.vramUsedMb ?? null,
+      gpuUtilPct: s.gpuUtilPct ?? null,
+      gpuTempC: s.gpuTempC ?? null,
+      gpuPowerW: s.gpuPowerW ?? null,
+      cpuUsagePct: s.cpuUsagePct ?? null,
+      cpuCores: s.cpuCores ?? null,
+      loadAvg1m: s.loadAvg1m ?? null,
+      ramTotalMb: s.ramTotalMb ?? null,
+      ramUsedMb: s.ramUsedMb ?? null,
+      processRssMb: s.processRssMb ?? null,
+      diskTotalGb: s.diskTotalGb ?? null,
+      diskUsedGb: s.diskUsedGb ?? null,
+      diskFreeGb: s.diskFreeGb ?? null,
       platform: s.platform ?? null,
       arch: s.arch ?? null,
       modelsLoaded: s.modelsLoaded,
