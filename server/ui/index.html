@@ -5286,10 +5286,6 @@
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
         if (!w || !h) return await fileToDataUrl(file);
-        // If already within target dimensions and small enough, send raw data URL directly without touching Canvas
-        if (Math.max(w, h) <= maxEdge && file.size <= 1.5 * 1024 * 1024 && /^(image\/jpeg|image\/png|image\/webp)$/i.test(file.type)) {
-          return await fileToDataUrl(file);
-        }
         const scale = Math.min(1, maxEdge / Math.max(w, h, 1));
         const tw = Math.max(1, Math.round(w * scale));
         const th = Math.max(1, Math.round(h * scale));
