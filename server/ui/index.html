@@ -3369,6 +3369,10 @@
     const state = {
       items: [],
       flatGallery: [],
+      historyTotal: 0,
+      historyTotalImages: 0,
+      historyHasMore: false,
+      historyLoadingMore: false,
       viewerIndex: -1,
       viewerRecord: null,
       lastFocusedEl: null,
@@ -3728,9 +3732,11 @@
         );
         if (newIdx >= 0) state.viewerIndex = newIdx;
       }
-      $("works-count").textContent = String(flat.length);
-      $("tasks-count").textContent = String(state.items.length);
-      $("works-total-label").textContent = `共 ${flat.length} 张`;
+      const displayTotalImages = state.historyTotalImages > flat.length ? state.historyTotalImages : flat.length;
+      const displayTotalTasks = state.historyTotal > state.items.length ? state.historyTotal : state.items.length;
+      $("works-count").textContent = String(displayTotalImages);
+      $("tasks-count").textContent = String(displayTotalTasks);
+      $("works-total-label").textContent = `已加载 ${flat.length} / 共 ${displayTotalImages} 张`;
 
       const recent = $("recent-gallery");
       recent.replaceChildren();
@@ -3796,13 +3802,29 @@
 
       const works = $("works-gallery");
       const worksList = state.favoritesOnly ? flat.filter((e) => e.item.favorite) : flat;
-      $("works-total-label").textContent = `共 ${worksList.length} 张${state.favoritesOnly ? "（仅收藏）" : ""}`;
+      $("works-total-label").textContent = state.favoritesOnly
+        ? `共 ${worksList.length} 张（仅收藏）`
+        : state.historyHasMore
+          ? `已加载 ${worksList.length} / 共 ${displayTotalImages} 张`
+          : `共 ${worksList.length} 张`;
       if (state.view === "works") {
         works.replaceChildren();
         if (worksList.length === 0) {
           works.innerHTML = `<div class="empty" style="grid-column:1/-1;">${state.favoritesOnly ? "暂无收藏作品" : "没有匹配的作品"}</div>`;
         } else {
           worksList.forEach((entry) => works.appendChild(renderCard(entry, flat.indexOf(entry))));
+          if (state.historyHasMore) {
+            const loadBtn = document.createElement("button");
+            loadBtn.type = "button";
+            loadBtn.className = "btn ghost";
+            loadBtn.style.cssText = "grid-column:1/-1;justify-content:center;margin-top:8px;";
+            loadBtn.disabled = state.historyLoadingMore;
+            loadBtn.textContent = state.historyLoadingMore
+              ? "⏳ 正在加载更多..."
+              : `加载更多作品（已加载 ${state.items.length} / 共 ${displayTotalTasks} 条任务）`;
+            loadBtn.onclick = () => loadHistory($("search-input")?.value || "", { append: true });
+            works.appendChild(loadBtn);
+          }
         }
       }
 
@@ -3853,20 +3875,59 @@
             };
             tlist.appendChild(row);
           }
+          if (state.historyHasMore) {
+            const loadBtn = document.createElement("button");
+            loadBtn.type = "button";
+            loadBtn.className = "btn ghost";
+            loadBtn.style.cssText = "width:100%;justify-content:center;margin-top:10px;";
+            loadBtn.disabled = state.historyLoadingMore;
+            loadBtn.textContent = state.historyLoadingMore
+              ? "⏳ 正在加载更多..."
+              : `加载更多任务（已加载 ${state.items.length} / 共 ${displayTotalTasks} 条）`;
+            loadBtn.onclick = () => loadHistory($("search-input")?.value || "", { append: true });
+            tlist.appendChild(loadBtn);
+          }
         }
       }
     }
 
-    async function loadHistory(q = "") {
-      const url = q ? `/api/history?q=${encodeURIComponent(q)}` : "/api/history";
-      const r = await fetch(url);
-      if (r.status === 401) {
-        showAuthGate();
-        return;
+    async function loadHistory(q = "", opts = {}) {
+      const append = Boolean(opts && opts.append);
+      if (append && state.historyLoadingMore) return;
+      const limit = 100;
+      const offset = append ? state.items.length : 0;
+      if (append) {
+        state.historyLoadingMore = true;
+        renderAll();
       }
-      const d = await r.json();
-      state.items = d.items || [];
-      renderAll();
+      try {
+        const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+        if (q && q.trim()) params.set("q", q.trim());
+        const r = await fetch(`/api/history?${params.toString()}`);
+        if (r.status === 401) {
+          showAuthGate();
+          return;
+        }
+        const d = await r.json();
+        const batch = Array.isArray(d.items) ? d.items : [];
+        if (append) {
+          const seen = new Set(state.items.map((x) => x.id));
+          for (const it of batch) {
+            if (!seen.has(it.id)) {
+              state.items.push(it);
+              seen.add(it.id);
+            }
+          }
+        } else {
+          state.items = batch;
+        }
+        state.historyTotal = typeof d.total === "number" ? d.total : state.items.length;
+        state.historyTotalImages = typeof d.totalImages === "number" ? d.totalImages : 0;
+        state.historyHasMore = typeof d.hasMore === "boolean" ? d.hasMore : state.items.length < state.historyTotal;
+      } finally {
+        state.historyLoadingMore = false;
+        renderAll();
+      }
     }
 
     // Lightbox Viewer + Before/After Split Comparison Slider
@@ -6131,7 +6192,9 @@ console.log(await res.json());`,
       if (!ev || !ev.id) return;
       const searchQ = ($("search-input")?.value || "").trim().toLowerCase();
       if (ev.type === "deleted") {
+        const existed = state.items.some((it) => it.id === ev.id);
         state.items = state.items.filter((it) => it.id !== ev.id);
+        if (existed && state.historyTotal > 0) state.historyTotal -= 1;
         if (state.viewerRecord && state.viewerRecord.id === ev.id) {
           closeViewer();
         }
@@ -6148,11 +6211,16 @@ console.log(await res.json());`,
 
       const idx = state.items.findIndex((it) => it.id === rec.id);
       if (idx >= 0) {
+        const prevImgCount = state.items[idx].status === "done" ? (state.items[idx].files?.length || 0) : 0;
+        const nextImgCount = rec.status === "done" ? (rec.files?.length || 0) : 0;
+        if (nextImgCount !== prevImgCount && state.historyTotalImages > 0) {
+          state.historyTotalImages = Math.max(0, state.historyTotalImages + (nextImgCount - prevImgCount));
+        }
         if (matchesSearch) state.items[idx] = rec;
         else state.items.splice(idx, 1);
       } else if (matchesSearch) {
         state.items.unshift(rec);
-        if (state.items.length > 200) state.items.length = 200;
+        state.historyTotal = Math.max(state.items.length, state.historyTotal + 1);
       }
       renderAll();
 

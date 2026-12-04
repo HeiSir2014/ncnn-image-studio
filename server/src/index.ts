@@ -511,10 +511,19 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/api/history") {
-          const limit = Number(url.searchParams.get("limit") ?? 100);
-          const offset = Number(url.searchParams.get("offset") ?? 0);
+          const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") ?? 100) || 100));
+          const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
           const q = url.searchParams.get("q") ?? undefined;
-          return jsonResponse({ items: history.list(limit, offset, q) });
+          const items = history.list(limit, offset, q);
+          const stats = history.count(q);
+          return jsonResponse({
+            items,
+            total: stats.total,
+            totalImages: stats.totalImages,
+            offset,
+            limit,
+            hasMore: offset + items.length < stats.total,
+          });
         }
 
         if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {
@@ -587,6 +596,7 @@ if (cfg.role === "worker") {
               "Cache-Control": "private, max-age=604800, immutable",
               "Cross-Origin-Resource-Policy": "same-origin",
               "X-Content-Type-Options": "nosniff",
+              Vary: "Cookie, Authorization",
             },
           });
         }
@@ -605,6 +615,7 @@ if (cfg.role === "worker") {
               "Cache-Control": "private, max-age=604800, immutable",
               "Cross-Origin-Resource-Policy": "same-origin",
               "X-Content-Type-Options": "nosniff",
+              Vary: "Cookie, Authorization",
             },
           });
         }

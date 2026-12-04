@@ -471,6 +471,32 @@ export class HistoryStore {
     return rows.map(mapRow);
   }
 
+  count(query?: string): { total: number; totalImages: number } {
+    const q = query?.trim();
+    const row = q
+      ? (this.db
+          .query(
+            `SELECT
+               COUNT(*) AS total,
+               COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
+             FROM generations
+             WHERE prompt LIKE ? OR model LIKE ? OR source LIKE ?`
+          )
+          .get(`%${q}%`, `%${q}%`, `%${q}%`) as { total?: number; total_images?: number } | null)
+      : (this.db
+          .query(
+            `SELECT
+               COUNT(*) AS total,
+               COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
+             FROM generations`
+          )
+          .get() as { total?: number; total_images?: number } | null);
+    return {
+      total: Number(row?.total ?? 0),
+      totalImages: Number(row?.total_images ?? 0),
+    };
+  }
+
   delete(id: string): boolean {
     const row = this.db
       .query(`SELECT files_json, ref_files_json FROM generations WHERE id = ?`)
