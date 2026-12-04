@@ -5142,33 +5142,76 @@
       }
     };
 
-    $("viewer-reuse").onclick = () => {
+    $("viewer-reuse").onclick = async () => {
       const cur = getActiveViewerContext();
       if (!cur) return;
       const it = cur.item;
       const meta = cur.file ? getEntryMeta(it, cur.file) : { seed: it.seed };
-      $("prompt-input").value = it.prompt;
-      $("neg-prompt-input").value = it.negativePrompt || "";
-      $("seed-input").value = meta.seed != null ? String(meta.seed) : "";
-      const sel = $("model-select");
-      if (it.model && [...sel.options].some((o) => o.value === it.model)) {
-        sel.value = it.model;
+      const btn = $("viewer-reuse");
+      const oldLabel = btn.textContent;
+      btn.disabled = true;
+      try {
+        $("prompt-input").value = it.prompt || "";
+        $("neg-prompt-input").value = it.negativePrompt || "";
+        $("seed-input").value = meta.seed != null ? String(meta.seed) : "";
+        const sel = $("model-select");
+        if (it.model && [...sel.options].some((o) => o.value === it.model)) {
+          sel.value = it.model;
+        }
+        const sz = `${it.width}x${it.height}`;
+        const pill = document.querySelector(`.ratio-pill[data-size="${sz}"]`);
+        if (pill) {
+          pill.click();
+        } else {
+          document.querySelector('.ratio-pill[data-size="custom"]')?.click();
+          $("custom-w").value = String(it.width);
+          $("custom-h").value = String(it.height);
+          $("resolved-size-label").textContent = `${it.width} × ${it.height}`;
+        }
+
+        const refFiles = Array.isArray(it.refFiles) ? it.refFiles.slice(0, 10) : [];
+        let restoredCount = 0;
+        let failedCount = 0;
+        if (refFiles.length > 0) {
+          btn.textContent = `⏳ 载入 ${refFiles.length} 张参考图...`;
+          const loaded = await Promise.all(
+            refFiles.map(async (rf) => {
+              try {
+                const res = await fetch(`/files/refs/${encodeURIComponent(rf)}`);
+                if (!res.ok) return null;
+                const blob = await res.blob();
+                const mime = blob.type && blob.type.startsWith("image/") ? blob.type : "image/png";
+                return new File([blob], rf, { type: mime });
+              } catch {
+                return null;
+              }
+            })
+          );
+          const valid = loaded.filter(Boolean);
+          restoredCount = valid.length;
+          failedCount = refFiles.length - valid.length;
+          state.refs = valid;
+          renderRefs();
+        } else {
+          state.refs = [];
+          renderRefs();
+        }
+
+        checkCfgWarn();
+        updateMobileAdvBadge();
+        closeViewer();
+        setView("create");
+        if (failedCount > 0) {
+          toast(`已复现参数（载入 ${restoredCount}/${refFiles.length} 张参考图，${failedCount} 张缺失）`, "err");
+        } else if (restoredCount > 0) {
+          toast(`已复现全部参数（含 ${restoredCount} 张参考原图）`);
+        } else {
+          toast("已复现全部参数（Prompt / 模型 / 尺寸 / Seed）");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldLabel;
       }
-      const sz = `${it.width}x${it.height}`;
-      const pill = document.querySelector(`.ratio-pill[data-size="${sz}"]`);
-      if (pill) {
-        pill.click();
-      } else {
-        document.querySelector('.ratio-pill[data-size="custom"]')?.click();
-        $("custom-w").value = String(it.width);
-        $("custom-h").value = String(it.height);
-        $("resolved-size-label").textContent = `${it.width} × ${it.height}`;
-      }
-      checkCfgWarn();
-      updateMobileAdvBadge();
-      closeViewer();
-      setView("create");
-      toast("已复现全部参数（Prompt / 模型 / 尺寸 / Seed）");
     };
 
     $("viewer-fav-btn").onclick = async () => {
