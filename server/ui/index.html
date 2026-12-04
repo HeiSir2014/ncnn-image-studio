@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <script>
     (function () {
-      var valid = ["create", "cutout", "works", "tasks", "nodes", "docs"];
+      var valid = ["create", "cutout", "works", "tasks", "dashboard", "nodes", "docs"];
       var clean = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
         .replace(/^\/+|\/+$/g, "")
@@ -228,6 +228,7 @@
     html[data-view="cutout"] .nav-btn[data-view="cutout"],
     html[data-view="works"] .nav-btn[data-view="works"],
     html[data-view="tasks"] .nav-btn[data-view="tasks"],
+    html[data-view="dashboard"] .nav-btn[data-view="dashboard"],
     html[data-view="nodes"] .nav-btn[data-view="nodes"],
     html[data-view="docs"] .nav-btn[data-view="docs"] {
       background: var(--accent-soft);
@@ -239,9 +240,253 @@
     html[data-view]:not([data-view="cutout"]) #view-cutout,
     html[data-view]:not([data-view="works"]) #view-works,
     html[data-view]:not([data-view="tasks"]) #view-tasks,
+    html[data-view]:not([data-view="dashboard"]) #view-dashboard,
     html[data-view]:not([data-view="nodes"]) #view-nodes,
     html[data-view]:not([data-view="docs"]) #view-docs {
       display: none !important;
+    }
+
+    /* Analytics Dashboard */
+    .dash-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .dash-seg {
+      display: inline-flex;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .dash-seg button {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      padding: 5px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .dash-seg button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .dash-select {
+      background: var(--surface-1);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .dash-pricing-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .dash-pricing-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dash-price-input {
+      width: 68px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .dash-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .dash-kpi-grid .kpi-value {
+      font-variant-numeric: tabular-nums;
+    }
+    .dash-charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 960px) {
+      .dash-charts-grid { grid-template-columns: 1fr; }
+    }
+    .dash-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dash-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .dash-card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .dash-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text-2);
+    }
+    .dash-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dash-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dash-svg-wrap {
+      width: 100%;
+      min-height: 215px;
+      position: relative;
+    }
+    .dash-svg-wrap svg {
+      width: 100%;
+      height: 215px;
+      display: block;
+      overflow: visible;
+    }
+    .dash-stage-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .dash-bar-row {
+      display: grid;
+      grid-template-columns: 118px 1fr 84px;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .dash-bar-track {
+      height: 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+    .dash-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+    .dash-table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(460px, 70vh);
+      container-type: inline-size;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .dash-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .dash-table caption {
+      text-align: left;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--text-2);
+      background: var(--surface-1);
+    }
+    .dash-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+    }
+    .dash-table thead th {
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-weight: 600;
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .dash-table tbody th,
+    .dash-table tbody td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .dash-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: var(--surface-1);
+      text-align: left;
+      font-weight: 600;
+    }
+    .dash-table tbody tr {
+      cursor: pointer;
+    }
+    .dash-table tbody tr:hover td,
+    .dash-table tbody tr:hover th {
+      background: var(--surface-2);
+    }
+    .dash-table tbody tr.is-active-node td,
+    .dash-table tbody tr.is-active-node th {
+      background: var(--accent-soft);
+    }
+    @container (width < 620px) {
+      .dash-table, .dash-table thead, .dash-table tbody, .dash-table tr, .dash-table th, .dash-table td {
+        display: block;
+      }
+      .dash-table thead { display: none; }
+      .dash-table tr {
+        margin-block-end: 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .dash-table tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        background: var(--surface-2);
+      }
+      .dash-table tbody td::before {
+        content: attr(data-label) ": ";
+        color: var(--text-2);
+        font-weight: 500;
+      }
     }
     .badge {
       font-size: 11px;
@@ -2583,6 +2828,7 @@
       <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
       <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb">日志</span></span><span class="badge" id="tasks-count">0</span></button>
+      <button class="nav-btn" data-view="dashboard"><span class="nav-btn-main"><span class="nav-ic">📊</span><span class="nav-lb">看板</span></span></button>
       <button class="nav-btn" data-view="nodes"><span class="nav-btn-main"><span class="nav-ic">🖥️</span><span class="nav-lb">节点</span></span><span class="badge" id="nodes-count">0</span></button>
       <button class="nav-btn" data-view="docs"><span class="nav-btn-main"><span class="nav-ic">📖</span><span class="nav-lb">API</span></span></button>
 
@@ -2930,6 +3176,146 @@
             <button class="btn ghost sm" id="refresh-tasks-btn">🔄 刷新</button>
           </div>
           <div class="task-list" id="task-list"></div>
+        </div>
+      </section>
+
+      <!-- ANALYTICS DASHBOARD VIEW -->
+      <section id="view-dashboard" class="view-scroll">
+        <div class="container">
+          <div class="page-head">
+            <h1>算力、耗时与收益统计看板</h1>
+            <span class="sub-count" id="dash-scope-badge">全集群视角</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn ghost sm" id="dash-refresh-btn">🔄 刷新统计</button>
+          </div>
+
+          <div class="dash-toolbar">
+            <div class="dash-seg" id="dash-gran-seg" role="group" aria-label="时间粒度">
+              <button type="button" data-gran="day" class="active">按日</button>
+              <button type="button" data-gran="week">按周</button>
+              <button type="button" data-gran="month">按月</button>
+            </div>
+            <div class="dash-seg" id="dash-range-seg" role="group" aria-label="时间范围">
+              <button type="button" data-range="7d">近 7 天</button>
+              <button type="button" data-range="30d" class="active">近 30 天</button>
+              <button type="button" data-range="90d">近 90 天</button>
+              <button type="button" data-range="all">全部</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);">
+              <span>节点视角</span>
+              <select id="dash-node-select" class="dash-select" aria-label="按节点筛选">
+                <option value="">🌐 全部节点</option>
+              </select>
+            </label>
+            <div class="dash-seg" id="dash-currency-seg" role="group" aria-label="货币单位">
+              <button type="button" data-cur="CNY" class="active">¥ CNY</button>
+              <button type="button" data-cur="USD">$ USD</button>
+            </div>
+          </div>
+
+          <div class="dash-pricing-bar">
+            <strong>💰 商业 API 等效单价基准：</strong>
+            <label>文生图 <input type="number" step="0.01" min="0" id="dash-price-t2i" class="dash-price-input" value="0.20" /> 元/张</label>
+            <label>多图编辑 <input type="number" step="0.01" min="0" id="dash-price-edit" class="dash-price-input" value="0.35" /> 元/张</label>
+            <label>智能抠图 <input type="number" step="0.01" min="0" id="dash-price-cutout" class="dash-price-input" value="0.05" /> 元/张</label>
+            <div style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
+              <button type="button" class="btn ghost sm" data-price-preset="bailian">阿里云百炼 (0.20/0.35)</button>
+              <button type="button" class="btn ghost sm" data-price-preset="openai">OpenAI gpt-image-1 (0.30/0.55)</button>
+              <button type="button" class="btn ghost sm" data-price-preset="flux">Flux/MJ Pro (0.40/0.60)</button>
+            </div>
+          </div>
+
+          <div class="dash-kpi-grid" id="dash-kpi-grid"></div>
+
+          <div class="dash-charts-grid">
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">📈 作品产出与调用趋势</span>
+                <div class="dash-legend">
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#6366f1;"></span>文生图</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#a855f7;"></span>多图编辑</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#14b8a6;"></span>智能抠图</span>
+                </div>
+              </div>
+              <div class="dash-svg-wrap" id="dash-chart-volume"></div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">⏱️ 用户等待时间 vs 纯推理耗时曲线</span>
+                <div class="dash-legend">
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#f59e0b;"></span>等待 P95</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#ef4444;"></span>等待 P50</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#6366f1;"></span>纯推理均值</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#06b6d4;"></span>排队等待</span>
+                </div>
+              </div>
+              <div class="dash-svg-wrap" id="dash-chart-latency"></div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">💎 商业 API 创造收益曲线</span>
+                <div class="dash-legend">
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#22c55e;"></span>净创造收益</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#f97316;"></span>DeepSeek 成本</span>
+                </div>
+              </div>
+              <div class="dash-svg-wrap" id="dash-chart-revenue"></div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">🧠 上游 DeepSeek Token 消耗趋势</span>
+                <div class="dash-legend">
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#38bdf8;"></span>总 Token</span>
+                  <span class="dash-legend-item"><span class="dash-dot" style="background:#f97316;"></span>优化次数</span>
+                </div>
+              </div>
+              <div class="dash-svg-wrap" id="dash-chart-tokens"></div>
+            </div>
+          </div>
+
+          <div class="dash-charts-grid">
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">⚙️ 分阶段平均耗时拆解（单任务均值）</span>
+              </div>
+              <div class="dash-stage-bars" id="dash-stage-bars"></div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title">🧩 模型 · 分辨率 · 调用来源分布</span>
+              </div>
+              <div class="dash-stage-bars" id="dash-dist-bars"></div>
+            </div>
+          </div>
+
+          <div class="dash-card" style="margin-bottom:24px;">
+            <div class="dash-card-head">
+              <span class="dash-card-title">🖥️ 各节点算力消耗与创造收益明细（点击任意节点切换单节点视角）</span>
+              <button type="button" class="btn ghost sm hidden" id="dash-clear-node-btn">✕ 恢复全集群视角</button>
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="dash-nodes-caption" class="dash-table-wrapper">
+              <table class="dash-table">
+                <caption id="dash-nodes-caption">按节点统计编码算力、去噪算力、抠图算力、等待耗时与按算力占比归属的商业 API 等效收益</caption>
+                <thead>
+                  <tr>
+                    <th>节点 ID</th>
+                    <th>任务 / 成功率</th>
+                    <th>出图 (文生 / 改图 / 抠图)</th>
+                    <th>编码算力</th>
+                    <th>去噪算力</th>
+                    <th>总算力 & 占比</th>
+                    <th>等待 P50 / P95</th>
+                    <th>归属收益</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-nodes-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -3424,7 +3810,7 @@
       setTimeout(() => el.remove(), 3200);
     }
 
-    const VALID_VIEWS = ["create", "cutout", "works", "tasks", "nodes", "docs"];
+    const VALID_VIEWS = ["create", "cutout", "works", "tasks", "dashboard", "nodes", "docs"];
     function viewFromLocation() {
       const cleanPath = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
@@ -3451,6 +3837,8 @@
       }
       if (target === "nodes") {
         fetchClusterNodes();
+      } else if (target === "dashboard") {
+        fetchDashboard();
       } else if (target === "cutout") {
         refreshCutoutHealth();
       } else if (target === "docs") {
@@ -6235,6 +6623,9 @@ console.log(await res.json());`,
         }
         openViewerForRecord(rec);
       }
+      if (state.view === "dashboard" && (ev.type === "completed" || ev.type === "failed" || ev.type === "deleted")) {
+        scheduleDashboardRefresh();
+      }
     }
 
     function connectHistoryEvents() {
@@ -6280,6 +6671,7 @@ console.log(await res.json());`,
       loadHistory();
       connectHistoryEvents();
       if (state.view === "nodes") fetchClusterNodes();
+      if (state.view === "dashboard") fetchDashboard();
       if (!healthTimer) {
         healthTimer = setInterval(() => {
           fetchHealth();
@@ -6287,6 +6679,441 @@ console.log(await res.json());`,
         }, 3500);
       }
     }
+
+    // ── Analytics Dashboard (Granularity / Per-Node / SVG Curves / API ROI) ──
+    const dashState = {
+      granularity: "day",
+      range: "30d",
+      worker: "",
+      currency: "CNY",
+      prices: { t2i: 0.2, edit: 0.35, cutout: 0.05 },
+      data: null,
+      refreshTimer: null,
+    };
+    try {
+      const savedPrices = JSON.parse(localStorage.getItem("qi-dash-prices") || "null");
+      if (savedPrices && typeof savedPrices === "object") {
+        if (Number.isFinite(Number(savedPrices.t2i))) dashState.prices.t2i = Number(savedPrices.t2i);
+        if (Number.isFinite(Number(savedPrices.edit))) dashState.prices.edit = Number(savedPrices.edit);
+        if (Number.isFinite(Number(savedPrices.cutout))) dashState.prices.cutout = Number(savedPrices.cutout);
+      }
+    } catch {}
+    $("dash-price-t2i").value = dashState.prices.t2i.toFixed(2);
+    $("dash-price-edit").value = dashState.prices.edit.toFixed(2);
+    $("dash-price-cutout").value = dashState.prices.cutout.toFixed(2);
+
+    function scheduleDashboardRefresh() {
+      if (dashState.refreshTimer) clearTimeout(dashState.refreshTimer);
+      dashState.refreshTimer = setTimeout(() => {
+        dashState.refreshTimer = null;
+        if (state.view === "dashboard") fetchDashboard();
+      }, 900);
+    }
+
+    function fmtMoney(cnyVal) {
+      const rate = dashState.data?.summary?.economics?.usdRate || 7.25;
+      const v = dashState.currency === "USD" ? cnyVal / rate : cnyVal;
+      const sym = dashState.currency === "USD" ? "$" : "¥";
+      const abs = Math.abs(v);
+      if (abs > 0 && abs < 0.01) return `${sym}${v.toFixed(4)}`;
+      return `${sym}${abs >= 100 ? v.toFixed(1) : v.toFixed(2)}`;
+    }
+    function fmtDurationSec(sec) {
+      if (!Number.isFinite(sec) || sec <= 0) return "0s";
+      if (sec >= 3600) return `${(sec / 3600).toFixed(1)}h`;
+      if (sec >= 60) return `${(sec / 60).toFixed(1)}m`;
+      return `${sec.toFixed(1)}s`;
+    }
+    function fmtTokens(n) {
+      if (!n) return "0";
+      if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+      if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+      return String(n);
+    }
+
+    function computePriceScale(d) {
+      const t2i = Math.max(0, Number(dashState.prices.t2i) || 0);
+      const edit = Math.max(0, Number(dashState.prices.edit) || 0);
+      const cutout = Math.max(0, Number(dashState.prices.cutout) || 0);
+      const selectedNode = d.worker ? d.nodes.find((n) => n.nodeId === d.worker) : null;
+      const grossCny = selectedNode
+        ? selectedNode.t2iCredit * t2i + selectedNode.editCredit * edit + selectedNode.cutoutCount * cutout
+        : d.summary.t2iImages * t2i + d.summary.editImages * edit + d.summary.cutoutCount * cutout;
+      const optCostCny = d.summary.optimizer.totalCostCny || 0;
+      const netCny = grossCny - optCostCny;
+      return { t2i, edit, cutout, grossCny, optCostCny, netCny, selectedNode };
+    }
+
+    function renderSvgStackedBars(container, series, stacks, emptyMsg) {
+      if (!series || series.length === 0) {
+        container.replaceChildren();
+        const emp = document.createElement("div");
+        emp.className = "empty";
+        emp.textContent = emptyMsg;
+        container.appendChild(emp);
+        return;
+      }
+      const W = 560, H = 215, padL = 40, padR = 12, padT = 14, padB = 28;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const totals = series.map((s) => stacks.reduce((a, st) => a + (Number(s[st.key]) || 0), 0));
+      const maxVal = Math.max(1, ...totals);
+      const n = series.length;
+      const step = plotW / Math.max(1, n);
+      const barW = Math.max(4, Math.min(28, step * 0.64));
+      const labelStep = Math.max(1, Math.ceil(n / 8));
+
+      let grid = "";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (plotH * g) / 4;
+        const val = Math.round(maxVal * (1 - g / 4));
+        grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+        grid += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--text-3)">${val}</text>`;
+      }
+
+      let bars = "";
+      series.forEach((s, i) => {
+        const cx = padL + step * i + step / 2;
+        const x = cx - barW / 2;
+        let accY = padT + plotH;
+        const tipParts = [`${s.bucket}`];
+        stacks.forEach((st) => {
+          const v = Number(s[st.key]) || 0;
+          tipParts.push(`${st.label}: ${v}`);
+          if (v <= 0) return;
+          const bh = (v / maxVal) * plotH;
+          accY -= bh;
+          bars += `<rect x="${x.toFixed(1)}" y="${accY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, bh).toFixed(1)}" rx="2" fill="${st.color}"><title>${esc(tipParts.join(" · "))}</title></rect>`;
+        });
+        if (i % labelStep === 0 || i === n - 1) {
+          bars += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--text-3)">${esc(s.label)}</text>`;
+        }
+      });
+
+      container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="柱状趋势图">${grid}${bars}</svg>`;
+    }
+
+    function renderSvgLines(container, series, lines, fmtY, emptyMsg) {
+      if (!series || series.length === 0) {
+        container.replaceChildren();
+        const emp = document.createElement("div");
+        emp.className = "empty";
+        emp.textContent = emptyMsg;
+        container.appendChild(emp);
+        return;
+      }
+      const W = 560, H = 215, padL = 48, padR = 14, padT = 14, padB = 28;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      let maxVal = 0;
+      for (const s of series) {
+        for (const ln of lines) {
+          const v = Number(ln.get(s)) || 0;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      if (maxVal <= 0) maxVal = 1;
+      const n = series.length;
+      const xAt = (i) => (n === 1 ? padL + plotW / 2 : padL + (plotW * i) / (n - 1));
+      const yAt = (v) => padT + plotH - (Math.max(0, v) / maxVal) * plotH;
+      const labelStep = Math.max(1, Math.ceil(n / 8));
+
+      let grid = "";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (plotH * g) / 4;
+        const val = maxVal * (1 - g / 4);
+        grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+        grid += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--text-3)">${esc(fmtY(val))}</text>`;
+      }
+      let xLabels = "";
+      series.forEach((s, i) => {
+        if (i % labelStep === 0 || i === n - 1) {
+          xLabels += `<text x="${xAt(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--text-3)">${esc(s.label)}</text>`;
+        }
+      });
+
+      let paths = "";
+      lines.forEach((ln) => {
+        const pts = series.map((s, i) => ({ x: xAt(i), y: yAt(Number(ln.get(s)) || 0), v: Number(ln.get(s)) || 0, s }));
+        const dPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        if (ln.area && pts.length > 1) {
+          const areaPath = `${dPath} L${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+          paths += `<path d="${areaPath}" fill="${ln.color}" fill-opacity="0.14"/>`;
+        }
+        paths += `<path d="${dPath}" fill="none" stroke="${ln.color}" stroke-width="2" ${ln.dash ? `stroke-dasharray="${ln.dash}"` : ""}/>`;
+        pts.forEach((p) => {
+          if (p.v > 0 || n <= 12) {
+            paths += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="${ln.color}"><title>${esc(`${p.s.bucket} · ${ln.label}: ${fmtY(p.v)}`)}</title></circle>`;
+          }
+        });
+      });
+
+      container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="折线趋势图">${grid}${xLabels}${paths}</svg>`;
+    }
+
+    function renderDashboard() {
+      const d = dashState.data;
+      if (!d) return;
+      const sum = d.summary;
+      const eco = computePriceScale(d);
+
+      // Update scope badge & node dropdown
+      $("dash-scope-badge").textContent = d.worker ? `单节点视角：🖥️ ${d.worker}` : `全集群视角 (${d.nodes.length} 台节点)`;
+      $("dash-clear-node-btn").classList.toggle("hidden", !d.worker);
+      const sel = $("dash-node-select");
+      const prevVal = dashState.worker;
+      sel.replaceChildren();
+      const optAll = document.createElement("option");
+      optAll.value = "";
+      optAll.textContent = `🌐 全部节点 (${d.availableNodes.length})`;
+      sel.appendChild(optAll);
+      for (const nid of d.availableNodes) {
+        const o = document.createElement("option");
+        o.value = nid;
+        o.textContent = `🖥️ ${nid}`;
+        sel.appendChild(o);
+      }
+      sel.value = prevVal;
+
+      // 1. Executive KPI Cards
+      const roiLabel =
+        eco.optCostCny > 0 ? `ROI ${(eco.grossCny / eco.optCostCny).toFixed(0)}×` : "零 LLM 成本";
+      const focusNode = eco.selectedNode || d.nodes[0];
+      const kpiGrid = $("dash-kpi-grid");
+      kpiGrid.innerHTML = `
+        <div class="kpi-card" style="--kpi-accent:#22c55e;">
+          <div class="kpi-label"><span>净创造等效收益</span><span>💎</span></div>
+          <div class="kpi-value">${esc(fmtMoney(eco.netCny))}</div>
+          <div class="kpi-sub">毛价值 ${esc(fmtMoney(eco.grossCny))} − 上游 ${esc(fmtMoney(eco.optCostCny))} · ${esc(roiLabel)}</div>
+        </div>
+        <div class="kpi-card" style="--kpi-accent:#6366f1;">
+          <div class="kpi-label"><span>总产出作品 / 成功率</span><span>🖼️</span></div>
+          <div class="kpi-value">${sum.totalImages + sum.cutoutCount}</div>
+          <div class="kpi-sub">文生 ${sum.t2iImages} · 改图 ${sum.editImages} · 抠图 ${sum.cutoutCount} · 成功率 ${sum.successRate}%</div>
+        </div>
+        <div class="kpi-card" style="--kpi-accent:#f59e0b;">
+          <div class="kpi-label"><span>用户等待耗时 (P50 / P95)</span><span>⏳</span></div>
+          <div class="kpi-value">${esc(fmtSec(sum.p50WallMs))} / ${esc(fmtSec(sum.p95WallMs))}</div>
+          <div class="kpi-sub">均值 ${esc(fmtSec(sum.avgWallMs))} · 平均排队 ${esc(fmtSec(sum.avgQueueWaitMs))}</div>
+        </div>
+        <div class="kpi-card" style="--kpi-accent:#06b6d4;">
+          <div class="kpi-label"><span>纯推理耗时 & 累计算力</span><span>⚡</span></div>
+          <div class="kpi-value">${esc(fmtSec(sum.p50InferMs))}</div>
+          <div class="kpi-sub">P95 ${esc(fmtSec(sum.p95InferMs))} · 累计消耗算力 ${esc(fmtDurationSec(sum.totalComputeSec))}</div>
+        </div>
+        <div class="kpi-card" style="--kpi-accent:#38bdf8;">
+          <div class="kpi-label"><span>DeepSeek 上游消耗</span><span>🧠</span></div>
+          <div class="kpi-value">${esc(fmtTokens(sum.optimizer.totalTokens))}</div>
+          <div class="kpi-sub">${sum.optimizer.calls} 次优化 · 缓存命中 ${sum.optimizer.cacheHitRate}% · 费用 ${esc(fmtMoney(sum.optimizer.totalCostCny))}</div>
+        </div>
+        <div class="kpi-card" style="--kpi-accent:#a855f7;">
+          <div class="kpi-label"><span>${d.worker ? "当前选中节点" : "主力算力节点"}</span><span>🖥️</span></div>
+          <div class="kpi-value" style="font-size:18px;">${esc(focusNode?.nodeId || "暂无")}</div>
+          <div class="kpi-sub">${focusNode ? `算力占比 ${focusNode.computeSharePct}% · 累计 ${fmtDurationSec(focusNode.computeSec)} · ${focusNode.jobs} 任务` : "暂无任务数据"}</div>
+        </div>
+      `;
+
+      // 2. Charts
+      renderSvgStackedBars(
+        $("dash-chart-volume"),
+        d.series,
+        [
+          { key: "t2iImages", label: "文生图", color: "#6366f1" },
+          { key: "editImages", label: "多图编辑", color: "#a855f7" },
+          { key: "cutoutCount", label: "智能抠图", color: "#14b8a6" },
+        ],
+        "当前时间范围暂无产出记录"
+      );
+
+      renderSvgLines(
+        $("dash-chart-latency"),
+        d.series,
+        [
+          { label: "等待 P95", color: "#f59e0b", dash: "4 3", get: (s) => s.p95WallMs / 1000 },
+          { label: "等待 P50", color: "#ef4444", get: (s) => s.p50WallMs / 1000 },
+          { label: "纯推理均值", color: "#6366f1", area: true, get: (s) => s.avgInferMs / 1000 },
+          { label: "排队等待", color: "#06b6d4", get: (s) => s.avgQueueWaitMs / 1000 },
+        ],
+        (v) => `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}s`,
+        "暂无耗时曲线数据"
+      );
+
+      renderSvgLines(
+        $("dash-chart-revenue"),
+        d.series,
+        [
+          {
+            label: "净创造收益",
+            color: "#22c55e",
+            area: true,
+            get: (s) => s.t2iImages * eco.t2i + s.editImages * eco.edit + s.cutoutCount * eco.cutout - s.optCostCny,
+          },
+          { label: "DeepSeek 成本", color: "#f97316", dash: "3 3", get: (s) => s.optCostCny },
+        ],
+        (v) => fmtMoney(v),
+        "暂无收益曲线数据"
+      );
+
+      renderSvgStackedBars(
+        $("dash-chart-tokens"),
+        d.series,
+        [{ key: "optTokens", label: "DeepSeek Tokens", color: "#38bdf8" }],
+        "尚无 DeepSeek 提示词优化调用记录（后续优化调用将自动统计 Token 与费用）"
+      );
+
+      // 3. Stage Breakdown Bars
+      const st = sum.stageAvgs;
+      const stages = [
+        { label: "DiT Transformer", ms: st.transformerMs, color: "#6366f1" },
+        { label: "Text Encoder", ms: st.textEncoderMs, color: "#38bdf8" },
+        { label: "Vision Encoder", ms: st.visionMs, color: "#a855f7" },
+        { label: "VAE Decoder", ms: st.vaeDecoderMs, color: "#22c55e" },
+        { label: "VAE Encoder", ms: st.vaeEncoderMs, color: "#f59e0b" },
+      ];
+      const maxStageMs = Math.max(1, ...stages.map((x) => x.ms));
+      const stageEl = $("dash-stage-bars");
+      stageEl.replaceChildren();
+      stages.forEach((x) => {
+        const row = document.createElement("div");
+        row.className = "dash-bar-row";
+        row.innerHTML = `
+          <span>${esc(x.label)}</span>
+          <div class="dash-bar-track"><div class="dash-bar-fill" style="width:${((x.ms / maxStageMs) * 100).toFixed(1)}%;background:${x.color};"></div></div>
+          <span style="text-align:right;color:var(--text-2);">${esc(fmtSec(x.ms))}</span>
+        `;
+        stageEl.appendChild(row);
+      });
+
+      // 4. Models / Resolutions / Sources Distribution
+      const distEl = $("dash-dist-bars");
+      distEl.replaceChildren();
+      const distItems = [
+        ...d.models.slice(0, 3).map((m) => ({ label: `模型 ${m.model}`, count: m.jobs, extra: `${m.images} 图 · ${fmtSec(m.avgInferMs)}`, color: "#6366f1" })),
+        ...d.resolutions.slice(0, 3).map((r) => ({ label: `尺寸 ${r.size}`, count: r.jobs, extra: `${r.jobs} 次 · ${fmtSec(r.avgInferMs)}`, color: "#14b8a6" })),
+        ...d.sources.slice(0, 2).map((s) => ({ label: `来源 ${s.source}`, count: s.jobs, extra: `${s.jobs} 次 · ${s.images} 图`, color: "#f59e0b" })),
+      ];
+      const maxDist = Math.max(1, ...distItems.map((x) => x.count));
+      distItems.forEach((x) => {
+        const row = document.createElement("div");
+        row.className = "dash-bar-row";
+        row.style.gridTemplateColumns = "155px 1fr 110px";
+        row.innerHTML = `
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(x.label)}">${esc(x.label)}</span>
+          <div class="dash-bar-track"><div class="dash-bar-fill" style="width:${((x.count / maxDist) * 100).toFixed(1)}%;background:${x.color};"></div></div>
+          <span style="text-align:right;color:var(--text-2);">${esc(x.extra)}</span>
+        `;
+        distEl.appendChild(row);
+      });
+
+      // 5. Per-Node Compute & ROI Table
+      const tbody = $("dash-nodes-tbody");
+      tbody.replaceChildren();
+      if (!d.nodes || d.nodes.length === 0) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="8" style="text-align:center;color:var(--text-2);padding:20px;">当前时间范围暂无节点数据</td>`;
+        tbody.appendChild(tr);
+      } else {
+        d.nodes.forEach((n) => {
+          const tr = document.createElement("tr");
+          if (dashState.worker === n.nodeId) tr.className = "is-active-node";
+          const adjVal = n.t2iCredit * eco.t2i + n.editCredit * eco.edit + n.cutoutCount * eco.cutout;
+          tr.innerHTML = `
+            <th>🖥️ ${esc(n.nodeId)}</th>
+            <td data-label="任务 / 成功率">${n.jobs} 次 · <span style="color:${n.successRate >= 90 ? "var(--ok)" : "var(--warn)"};">${n.successRate}%</span></td>
+            <td data-label="出图">${n.images + n.cutoutCount} (${n.t2iImages}/${n.editImages}/${n.cutoutCount})</td>
+            <td data-label="编码算力">${esc(fmtDurationSec(n.encodeComputeSec))}</td>
+            <td data-label="去噪算力">${esc(fmtDurationSec(n.denoiseComputeSec))}</td>
+            <td data-label="总算力 & 占比"><strong>${esc(fmtDurationSec(n.computeSec))}</strong> <span style="color:var(--text-2);">(${n.computeSharePct}%)</span></td>
+            <td data-label="等待 P50/P95">${esc(fmtSec(n.p50WallMs))} / ${esc(fmtSec(n.p95WallMs))}</td>
+            <td data-label="归属收益" style="color:var(--ok);font-weight:600;">${esc(fmtMoney(adjVal))}</td>
+          `;
+          tr.onclick = () => {
+            dashState.worker = dashState.worker === n.nodeId ? "" : n.nodeId;
+            fetchDashboard();
+          };
+          tbody.appendChild(tr);
+        });
+      }
+    }
+
+    async function fetchDashboard() {
+      try {
+        const params = new URLSearchParams({
+          granularity: dashState.granularity,
+          range: dashState.range,
+        });
+        if (dashState.worker) params.set("worker", dashState.worker);
+        const r = await fetch(`/api/dashboard?${params.toString()}`);
+        if (r.status === 401) {
+          showAuthGate();
+          return;
+        }
+        if (!r.ok) return;
+        dashState.data = await r.json();
+        renderDashboard();
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    $("dash-gran-seg").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        dashState.granularity = b.dataset.gran;
+        $("dash-gran-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+        fetchDashboard();
+      };
+    });
+    $("dash-range-seg").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        dashState.range = b.dataset.range;
+        $("dash-range-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+        fetchDashboard();
+      };
+    });
+    $("dash-currency-seg").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        dashState.currency = b.dataset.cur;
+        $("dash-currency-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+        renderDashboard();
+      };
+    });
+    $("dash-node-select").onchange = (e) => {
+      dashState.worker = e.target.value || "";
+      fetchDashboard();
+    };
+    $("dash-clear-node-btn").onclick = () => {
+      dashState.worker = "";
+      fetchDashboard();
+    };
+    $("dash-refresh-btn").onclick = () => fetchDashboard();
+
+    const syncPricesFromInputs = () => {
+      dashState.prices = {
+        t2i: Math.max(0, Number($("dash-price-t2i").value) || 0),
+        edit: Math.max(0, Number($("dash-price-edit").value) || 0),
+        cutout: Math.max(0, Number($("dash-price-cutout").value) || 0),
+      };
+      try { localStorage.setItem("qi-dash-prices", JSON.stringify(dashState.prices)); } catch {}
+      renderDashboard();
+    };
+    ["dash-price-t2i", "dash-price-edit", "dash-price-cutout"].forEach((id) => {
+      $(id).oninput = syncPricesFromInputs;
+    });
+    document.querySelectorAll("[data-price-preset]").forEach((b) => {
+      b.onclick = () => {
+        const map = {
+          bailian: { t2i: 0.2, edit: 0.35, cutout: 0.05 },
+          openai: { t2i: 0.3, edit: 0.55, cutout: 0.05 },
+          flux: { t2i: 0.4, edit: 0.6, cutout: 0.08 },
+        };
+        const p = map[b.dataset.pricePreset];
+        if (!p) return;
+        $("dash-price-t2i").value = p.t2i.toFixed(2);
+        $("dash-price-edit").value = p.edit.toFixed(2);
+        $("dash-price-cutout").value = p.cutout.toFixed(2);
+        syncPricesFromInputs();
+      };
+    });
 
     $("auth-form").onsubmit = async (e) => {
       e.preventDefault();

@@ -40,11 +40,22 @@ function negotiateAcceptFormat(acceptHeader: string | null): CutoutResponseForma
   return jsonQ > 0 && jsonQ > imageQ ? "b64_json" : "binary";
 }
 
+export type CutoutUsageRecorder = (entry: {
+  workerId?: string;
+  model: string;
+  width: number;
+  height: number;
+  inferMs: number;
+  wallMs: number;
+  status: "done" | "error";
+}) => void;
+
 export async function handleImageCutout(
   req: Request,
   runCutout: CutoutRunner | null,
   cfg: ServerConfig,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  recordUsage?: CutoutUsageRecorder
 ): Promise<Response> {
   if (!runCutout) {
     return errorResponse(
@@ -106,16 +117,38 @@ export async function handleImageCutout(
   const imageBuffer = Buffer.from(await imageEntry.arrayBuffer());
   const t0 = performance.now();
 
-  const result = await runCutout({
-    imageBuffer,
-    bg,
-    outputFormat,
-    returnMask,
-    signal: req.signal,
-  });
+  let result: CutoutResult;
+  try {
+    result = await runCutout({
+      imageBuffer,
+      bg,
+      outputFormat,
+      returnMask,
+      signal: req.signal,
+    });
+  } catch (err) {
+    recordUsage?.({
+      model: "birefnet-dynamic",
+      width: 0,
+      height: 0,
+      inferMs: 0,
+      wallMs: Math.round(performance.now() - t0),
+      status: "error",
+    });
+    throw err;
+  }
 
   const wallMs = Math.round(performance.now() - t0);
   const inferMs = Math.round(result.timings.totalMs);
+  recordUsage?.({
+    workerId: result.workerId,
+    model: result.model || "birefnet-dynamic",
+    width: result.width,
+    height: result.height,
+    inferMs,
+    wallMs,
+    status: "done",
+  });
   logger?.info("http", "cutout completed", {
     size: `${result.width}x${result.height}`,
     bg,

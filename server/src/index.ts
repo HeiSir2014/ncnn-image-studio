@@ -241,7 +241,7 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/cutout", "/works", "/tasks", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
         if (
           req.method === "GET" &&
           (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))
@@ -534,6 +534,19 @@ if (cfg.role === "worker") {
             : errorResponse("History record not found", 404, "not_found_error");
         }
 
+        if (req.method === "GET" && url.pathname === "/api/dashboard") {
+          const gran = url.searchParams.get("granularity") as "day" | "week" | "month" | null;
+          const range = url.searchParams.get("range") as "7d" | "30d" | "90d" | "all" | null;
+          const worker = url.searchParams.get("worker") ?? undefined;
+          return jsonResponse(
+            history.getDashboardAnalytics({
+              granularity: gran ?? "day",
+              range: range ?? "30d",
+              worker,
+            })
+          );
+        }
+
         if (req.method === "POST" && url.pathname === "/api/optimize-prompt") {
           const body = (await req.json()) as {
             prompt?: string;
@@ -545,17 +558,44 @@ if (cfg.role === "worker") {
             has_control_image?: boolean;
             images?: string[];
           };
-          const result = await optimizePromptWithDeepSeek({
-            prompt: String(body.prompt ?? ""),
-            negativePrompt: body.negative_prompt,
-            aspect: body.aspect,
-            modelLabel: body.model ?? getActivePreset().label,
-            language: body.language === "en" ? "en" : "zh",
-            transparent: Boolean(body.transparent),
-            hasControlImage: Boolean(body.has_control_image),
-            refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
-          });
-          return jsonResponse(result);
+          const refCount = Array.isArray(body.images) ? body.images.length : 0;
+          const t0 = performance.now();
+          try {
+            const result = await optimizePromptWithDeepSeek({
+              prompt: String(body.prompt ?? ""),
+              negativePrompt: body.negative_prompt,
+              aspect: body.aspect,
+              modelLabel: body.model ?? getActivePreset().label,
+              language: body.language === "en" ? "en" : "zh",
+              transparent: Boolean(body.transparent),
+              hasControlImage: Boolean(body.has_control_image),
+              refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
+            });
+            if (result.usage) {
+              history.recordOptimizerUsage({
+                ...result.usage,
+                refCount,
+                status: "done",
+              });
+            }
+            return jsonResponse(result);
+          } catch (err) {
+            history.recordOptimizerUsage({
+              model: loadDeepSeekSettings()?.model ?? "deepseek-flash",
+              promptTokens: 0,
+              completionTokens: 0,
+              reasoningTokens: 0,
+              cacheHitTokens: 0,
+              cacheMissTokens: 0,
+              totalTokens: 0,
+              refCount,
+              durationMs: Math.round(performance.now() - t0),
+              costCny: 0,
+              status: "error",
+              errorMessage: err instanceof Error ? err.message : String(err),
+            });
+            throw err;
+          }
         }
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {
@@ -643,7 +683,9 @@ if (cfg.role === "worker") {
             : localCutout
               ? (opts) => localCutout.cutout(opts)
               : null;
-          return await handleImageCutout(req, runCutout, effectiveCfg, logger);
+          return await handleImageCutout(req, runCutout, effectiveCfg, logger, (entry) => {
+            history.recordCutoutUsage(entry);
+          });
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");

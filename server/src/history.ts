@@ -113,6 +113,35 @@ export class HistoryStore {
         finished_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_generations_created ON generations(created_at DESC);
+      CREATE TABLE IF NOT EXISTS optimizer_usage (
+        id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_hit_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_miss_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        ref_count INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        cost_cny REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'done',
+        error_message TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_optimizer_usage_created ON optimizer_usage(created_at DESC);
+      CREATE TABLE IF NOT EXISTS cutout_usage (
+        id TEXT PRIMARY KEY,
+        worker_id TEXT,
+        model TEXT NOT NULL,
+        width INTEGER NOT NULL DEFAULT 0,
+        height INTEGER NOT NULL DEFAULT 0,
+        infer_ms INTEGER NOT NULL DEFAULT 0,
+        wall_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'done',
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cutout_usage_created ON cutout_usage(created_at DESC);
     `);
     // Safe migration for existing SQLite databases
     const cols = this.db.query(`PRAGMA table_info(generations)`).all() as Array<{ name: string }>;
@@ -526,6 +555,721 @@ export class HistoryStore {
     }
     this.emit("deleted", id, false);
     return true;
+  }
+
+  recordOptimizerUsage(entry: {
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+    reasoningTokens: number;
+    cacheHitTokens: number;
+    cacheMissTokens: number;
+    totalTokens: number;
+    refCount: number;
+    durationMs: number;
+    costCny: number;
+    status: "done" | "error";
+    errorMessage?: string;
+  }): void {
+    this.db
+      .query(
+        `INSERT INTO optimizer_usage (
+          id, model, prompt_tokens, completion_tokens, reasoning_tokens,
+          cache_hit_tokens, cache_miss_tokens, total_tokens, ref_count,
+          duration_ms, cost_cny, status, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        crypto.randomUUID(),
+        entry.model,
+        Math.max(0, Math.round(entry.promptTokens)),
+        Math.max(0, Math.round(entry.completionTokens)),
+        Math.max(0, Math.round(entry.reasoningTokens)),
+        Math.max(0, Math.round(entry.cacheHitTokens)),
+        Math.max(0, Math.round(entry.cacheMissTokens)),
+        Math.max(0, Math.round(entry.totalTokens)),
+        Math.max(0, Math.round(entry.refCount)),
+        Math.max(0, Math.round(entry.durationMs)),
+        Number.isFinite(entry.costCny) ? entry.costCny : 0,
+        entry.status,
+        entry.errorMessage ?? null,
+        Date.now()
+      );
+  }
+
+  recordCutoutUsage(entry: {
+    workerId?: string;
+    model: string;
+    width: number;
+    height: number;
+    inferMs: number;
+    wallMs: number;
+    status: "done" | "error";
+  }): void {
+    this.db
+      .query(
+        `INSERT INTO cutout_usage (
+          id, worker_id, model, width, height, infer_ms, wall_ms, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        crypto.randomUUID(),
+        entry.workerId ?? "local",
+        entry.model,
+        Math.max(0, Math.round(entry.width)),
+        Math.max(0, Math.round(entry.height)),
+        Math.max(0, Math.round(entry.inferMs)),
+        Math.max(0, Math.round(entry.wallMs)),
+        entry.status,
+        Date.now()
+      );
+  }
+
+  getDashboardAnalytics(opts?: {
+    granularity?: "day" | "week" | "month";
+    range?: "7d" | "30d" | "90d" | "all";
+    worker?: string;
+  }) {
+    const granularity = opts?.granularity === "week" || opts?.granularity === "month" ? opts.granularity : "day";
+    const range = opts?.range === "7d" || opts?.range === "90d" || opts?.range === "all" ? opts.range : "30d";
+    const workerFilter = (opts?.worker ?? "").trim();
+
+    const now = Date.now();
+    const rangeDays = range === "7d" ? 7 : range === "30d" ? 30 : range === "90d" ? 90 : 0;
+    const sinceMs = rangeDays > 0 ? now - rangeDays * 86_400_000 : 0;
+
+    const genRows = this.db
+      .query(
+        `SELECT id, source, model, backend, worker_id, width, height, steps, batch, ref_count,
+                files_json, timings_json, status, created_at, finished_at
+         FROM generations
+         WHERE created_at >= ?
+         ORDER BY created_at ASC`
+      )
+      .all(sinceMs) as Array<{
+        id: string;
+        source: string;
+        model: string;
+        backend: string;
+        worker_id: string | null;
+        width: number;
+        height: number;
+        steps: number | null;
+        batch: number;
+        ref_count: number;
+        files_json: string;
+        timings_json: string | null;
+        status: string;
+        created_at: number;
+        finished_at: number | null;
+      }>;
+
+    const optRows = this.db
+      .query(
+        `SELECT model, prompt_tokens, completion_tokens, reasoning_tokens,
+                cache_hit_tokens, cache_miss_tokens, total_tokens, ref_count,
+                duration_ms, cost_cny, status, created_at
+         FROM optimizer_usage
+         WHERE created_at >= ?
+         ORDER BY created_at ASC`
+      )
+      .all(sinceMs) as Array<{
+        model: string;
+        prompt_tokens: number;
+        completion_tokens: number;
+        reasoning_tokens: number;
+        cache_hit_tokens: number;
+        cache_miss_tokens: number;
+        total_tokens: number;
+        ref_count: number;
+        duration_ms: number;
+        cost_cny: number;
+        status: string;
+        created_at: number;
+      }>;
+
+    const cutoutRows = this.db
+      .query(
+        `SELECT worker_id, model, width, height, infer_ms, wall_ms, status, created_at
+         FROM cutout_usage
+         WHERE created_at >= ?
+         ORDER BY created_at ASC`
+      )
+      .all(sinceMs) as Array<{
+        worker_id: string | null;
+        model: string;
+        width: number;
+        height: number;
+        infer_ms: number;
+        wall_ms: number;
+        status: string;
+        created_at: number;
+      }>;
+
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const toBucket = (ts: number): { key: string; label: string } => {
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = pad2(d.getMonth() + 1);
+      const day = pad2(d.getDate());
+      if (granularity === "month") {
+        return { key: `${y}-${m}`, label: `${y}-${m}` };
+      }
+      if (granularity === "week") {
+        const wd = (d.getDay() + 6) % 7; // Monday = 0
+        const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - wd);
+        const wk = `${mon.getFullYear()}-${pad2(mon.getMonth() + 1)}-${pad2(mon.getDate())}`;
+        return { key: wk, label: `${pad2(mon.getMonth() + 1)}/${pad2(mon.getDate())}周` };
+      }
+      return { key: `${y}-${m}-${day}`, label: `${m}-${day}` };
+    };
+
+    const percentile = (arr: number[], p: number): number => {
+      if (arr.length === 0) return 0;
+      const sorted = [...arr].sort((a, b) => a - b);
+      const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+      return Math.round(sorted[idx]);
+    };
+    const avg = (arr: number[]): number =>
+      arr.length === 0 ? 0 : Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+
+    const resolveNodeNames = (workerId: string | null, backend: string): string[] => {
+      const raw = (workerId ?? "").trim();
+      if (raw) {
+        return raw
+          .split("+")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      const b = String(backend || "");
+      const splitIdx = b.indexOf("split(");
+      if (splitIdx >= 0) {
+        const colon = b.indexOf(":", splitIdx);
+        if (colon >= 0) {
+          return b
+            .slice(colon + 1)
+            .split("->")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+      }
+      const atIdx = b.indexOf("@");
+      if (atIdx >= 0 && atIdx < b.length - 1) {
+        return [b.slice(atIdx + 1).trim()];
+      }
+      return ["local"];
+    };
+
+    // Default reference commercial API prices (CNY)
+    const pricing = {
+      t2iCny: 0.2,
+      editCny: 0.35,
+      cutoutCny: 0.05,
+      usdRate: 7.25,
+    };
+
+    // Build per-node map across ALL rows in time range (so node comparison & filter dropdown are always complete)
+    interface NodeAcc {
+      nodeId: string;
+      jobs: number;
+      doneJobs: number;
+      failedJobs: number;
+      images: number;
+      t2iImages: number;
+      editImages: number;
+      t2iCredit: number;
+      editCredit: number;
+      cutoutCount: number;
+      wallSamples: number[];
+      inferSamples: number[];
+      queueSamples: number[];
+      encodeComputeMs: number;
+      denoiseComputeMs: number;
+      cutoutComputeMs: number;
+      estValueCny: number;
+    }
+    const nodeMap = new Map<string, NodeAcc>();
+    const getNodeAcc = (nodeId: string): NodeAcc => {
+      let n = nodeMap.get(nodeId);
+      if (!n) {
+        n = {
+          nodeId,
+          jobs: 0,
+          doneJobs: 0,
+          failedJobs: 0,
+          images: 0,
+          t2iImages: 0,
+          editImages: 0,
+          t2iCredit: 0,
+          editCredit: 0,
+          cutoutCount: 0,
+          wallSamples: [],
+          inferSamples: [],
+          queueSamples: [],
+          encodeComputeMs: 0,
+          denoiseComputeMs: 0,
+          cutoutComputeMs: 0,
+          estValueCny: 0,
+        };
+        nodeMap.set(nodeId, n);
+      }
+      return n;
+    };
+
+    // Pre-bucket map for time series
+    interface BucketAcc {
+      bucket: string;
+      label: string;
+      jobs: number;
+      doneJobs: number;
+      failedJobs: number;
+      images: number;
+      t2iImages: number;
+      editImages: number;
+      t2iCredit: number;
+      editCredit: number;
+      cutoutCount: number;
+      wallSamples: number[];
+      inferSamples: number[];
+      queueSamples: number[];
+      computeMs: number;
+      optCalls: number;
+      optTokens: number;
+      optCostCny: number;
+    }
+    const bucketMap = new Map<string, BucketAcc>();
+    const getBucketAcc = (ts: number): BucketAcc => {
+      const { key, label } = toBucket(ts);
+      let b = bucketMap.get(key);
+      if (!b) {
+        b = {
+          bucket: key,
+          label,
+          jobs: 0,
+          doneJobs: 0,
+          failedJobs: 0,
+          images: 0,
+          t2iImages: 0,
+          editImages: 0,
+          t2iCredit: 0,
+          editCredit: 0,
+          cutoutCount: 0,
+          wallSamples: [],
+          inferSamples: [],
+          queueSamples: [],
+          computeMs: 0,
+          optCalls: 0,
+          optTokens: 0,
+          optCostCny: 0,
+        };
+        bucketMap.set(key, b);
+      }
+      return b;
+    };
+
+    // Seed continuous buckets for 7d/30d daily view so curves have no missing days
+    if (granularity === "day" && rangeDays > 0 && rangeDays <= 30) {
+      for (let i = rangeDays - 1; i >= 0; i--) {
+        getBucketAcc(now - i * 86_400_000);
+      }
+    }
+
+    let totalJobs = 0;
+    let doneJobs = 0;
+    let failedJobs = 0;
+    let runningJobs = 0;
+    let totalImages = 0;
+    let t2iImages = 0;
+    let editImages = 0;
+    let totalComputeMs = 0;
+    let totalWallMs = 0;
+    const allWallSamples: number[] = [];
+    const allInferSamples: number[] = [];
+    const allQueueSamples: number[] = [];
+    const stageSums = { textEncoderMs: 0, visionMs: 0, vaeEncoderMs: 0, transformerMs: 0, vaeDecoderMs: 0, count: 0 };
+
+    const modelMap = new Map<string, { model: string; jobs: number; images: number; inferSamples: number[]; wallSamples: number[] }>();
+    const resMap = new Map<string, { size: string; jobs: number; images: number; inferSamples: number[] }>();
+    const sourceMap = new Map<string, { source: string; jobs: number; images: number }>();
+
+    for (const r of genRows) {
+      const nodes = resolveNodeNames(r.worker_id, r.backend);
+      let files: string[] = [];
+      try {
+        const parsed = JSON.parse(r.files_json || "[]");
+        if (Array.isArray(parsed)) files = parsed;
+      } catch {
+        // ignore
+      }
+      let timings: StageTimings | null = null;
+      if (r.timings_json) {
+        try {
+          timings = JSON.parse(r.timings_json) as StageTimings;
+        } catch {
+          // ignore
+        }
+      }
+      const isEdit = r.ref_count > 0 || r.source === "openai_edit";
+      const imgCount = r.status === "done" ? Math.max(files.length, 0) : 0;
+      const wallMs =
+        r.finished_at && r.finished_at > r.created_at
+          ? r.finished_at - r.created_at
+          : timings?.totalMs && timings.totalMs > 0
+            ? Math.round(timings.totalMs)
+            : 0;
+      const inferMs = timings?.totalMs && timings.totalMs > 0 ? Math.round(timings.totalMs) : wallMs;
+      const queueMs = wallMs > 0 && inferMs > 0 ? Math.max(0, wallMs - inferMs) : 0;
+      const encMs = Math.max(0, (timings?.textEncoderMs ?? 0) + (timings?.visionMs ?? 0) + (timings?.vaeEncoderMs ?? 0));
+      const denMs = Math.max(0, (timings?.transformerMs ?? 0) + (timings?.vaeDecoderMs ?? 0));
+      const jobValueCny = imgCount * (isEdit ? pricing.editCny : pricing.t2iCny);
+
+      // Attribute to per-node stats (unfiltered so node comparison table always shows full cluster)
+      if (nodes.length >= 2) {
+        const encNode = getNodeAcc(nodes[0]);
+        const denNode = getNodeAcc(nodes[1]);
+        const totalStage = encMs + denMs;
+        const encShare = totalStage > 0 ? encMs / totalStage : 0.3;
+        const denShare = 1 - encShare;
+
+        encNode.jobs += 1;
+        denNode.jobs += 1;
+        if (r.status === "done") {
+          encNode.doneJobs += 1;
+          denNode.doneJobs += 1;
+          encNode.images += imgCount;
+          denNode.images += imgCount;
+          if (isEdit) {
+            encNode.editImages += imgCount;
+            denNode.editImages += imgCount;
+            encNode.editCredit += imgCount * encShare;
+            denNode.editCredit += imgCount * denShare;
+          } else {
+            encNode.t2iImages += imgCount;
+            denNode.t2iImages += imgCount;
+            encNode.t2iCredit += imgCount * encShare;
+            denNode.t2iCredit += imgCount * denShare;
+          }
+          encNode.encodeComputeMs += encMs > 0 ? encMs : Math.round(inferMs * encShare);
+          denNode.denoiseComputeMs += denMs > 0 ? denMs : Math.round(inferMs * denShare);
+          encNode.estValueCny += jobValueCny * encShare;
+          denNode.estValueCny += jobValueCny * denShare;
+          if (encMs > 0) encNode.inferSamples.push(encMs);
+          if (denMs > 0) denNode.inferSamples.push(denMs);
+          if (wallMs > 0) {
+            encNode.wallSamples.push(wallMs);
+            denNode.wallSamples.push(wallMs);
+            denNode.queueSamples.push(queueMs);
+          }
+        } else if (r.status === "error") {
+          encNode.failedJobs += 1;
+          denNode.failedJobs += 1;
+        }
+      } else {
+        const n = getNodeAcc(nodes[0] || "local");
+        n.jobs += 1;
+        if (r.status === "done") {
+          n.doneJobs += 1;
+          n.images += imgCount;
+          if (isEdit) {
+            n.editImages += imgCount;
+            n.editCredit += imgCount;
+          } else {
+            n.t2iImages += imgCount;
+            n.t2iCredit += imgCount;
+          }
+          n.encodeComputeMs += encMs;
+          n.denoiseComputeMs += denMs > 0 ? denMs : Math.max(0, inferMs - encMs);
+          n.estValueCny += jobValueCny;
+          if (inferMs > 0) n.inferSamples.push(inferMs);
+          if (wallMs > 0) {
+            n.wallSamples.push(wallMs);
+            n.queueSamples.push(queueMs);
+          }
+        } else if (r.status === "error") {
+          n.failedJobs += 1;
+        }
+      }
+
+      // Apply optional worker filter to summary / series / breakdowns
+      if (workerFilter && !nodes.includes(workerFilter)) {
+        continue;
+      }
+
+      totalJobs += 1;
+      const b = getBucketAcc(r.created_at);
+      b.jobs += 1;
+
+      if (r.status === "done") {
+        doneJobs += 1;
+        totalImages += imgCount;
+        if (isEdit) editImages += imgCount;
+        else t2iImages += imgCount;
+        b.doneJobs += 1;
+        b.images += imgCount;
+        if (isEdit) b.editImages += imgCount;
+        else b.t2iImages += imgCount;
+
+        // If filtered to an encode-only or denoise-only node in a split job, use its attributed compute
+        let effectiveInferMs = inferMs;
+        if (workerFilter && nodes.length >= 2) {
+          if (nodes[0] === workerFilter && encMs > 0) effectiveInferMs = Math.round(encMs);
+          else if (nodes[1] === workerFilter && denMs > 0) effectiveInferMs = Math.round(denMs);
+        }
+
+        if (effectiveInferMs > 0) {
+          totalComputeMs += effectiveInferMs;
+          allInferSamples.push(effectiveInferMs);
+          b.inferSamples.push(effectiveInferMs);
+          b.computeMs += effectiveInferMs;
+        }
+        if (wallMs > 0) {
+          totalWallMs += wallMs;
+          allWallSamples.push(wallMs);
+          allQueueSamples.push(queueMs);
+          b.wallSamples.push(wallMs);
+          b.queueSamples.push(queueMs);
+        }
+        if (timings && timings.totalMs > 0) {
+          stageSums.textEncoderMs += timings.textEncoderMs ?? 0;
+          stageSums.visionMs += timings.visionMs ?? 0;
+          stageSums.vaeEncoderMs += timings.vaeEncoderMs ?? 0;
+          stageSums.transformerMs += timings.transformerMs ?? 0;
+          stageSums.vaeDecoderMs += timings.vaeDecoderMs ?? 0;
+          stageSums.count += 1;
+        }
+      } else if (r.status === "error") {
+        failedJobs += 1;
+        b.failedJobs += 1;
+      } else {
+        runningJobs += 1;
+      }
+
+      // Model breakdown
+      const mKey = r.model || "unknown";
+      let mAcc = modelMap.get(mKey);
+      if (!mAcc) {
+        mAcc = { model: mKey, jobs: 0, images: 0, inferSamples: [], wallSamples: [] };
+        modelMap.set(mKey, mAcc);
+      }
+      mAcc.jobs += 1;
+      mAcc.images += imgCount;
+      if (r.status === "done" && inferMs > 0) mAcc.inferSamples.push(inferMs);
+      if (r.status === "done" && wallMs > 0) mAcc.wallSamples.push(wallMs);
+
+      // Resolution breakdown
+      const resKey = `${r.width}×${r.height}`;
+      let rAcc = resMap.get(resKey);
+      if (!rAcc) {
+        rAcc = { size: resKey, jobs: 0, images: 0, inferSamples: [] };
+        resMap.set(resKey, rAcc);
+      }
+      rAcc.jobs += 1;
+      rAcc.images += imgCount;
+      if (r.status === "done" && inferMs > 0) rAcc.inferSamples.push(inferMs);
+
+      // Source breakdown
+      const sKey = r.source || "studio";
+      let sAcc = sourceMap.get(sKey);
+      if (!sAcc) {
+        sAcc = { source: sKey, jobs: 0, images: 0 };
+        sourceMap.set(sKey, sAcc);
+      }
+      sAcc.jobs += 1;
+      sAcc.images += imgCount;
+    }
+
+    // Cutout usage aggregation
+    let cutoutCount = 0;
+    for (const c of cutoutRows) {
+      const nodeId = (c.worker_id ?? "").trim() || "local";
+      const n = getNodeAcc(nodeId);
+      if (c.status === "done") {
+        n.cutoutCount += 1;
+        n.cutoutComputeMs += Math.max(0, c.infer_ms || c.wall_ms || 0);
+        n.estValueCny += pricing.cutoutCny;
+      }
+      if (workerFilter && nodeId !== workerFilter) continue;
+      if (c.status === "done") {
+        cutoutCount += 1;
+        const b = getBucketAcc(c.created_at);
+        b.cutoutCount += 1;
+        b.computeMs += Math.max(0, c.infer_ms || 0);
+        totalComputeMs += Math.max(0, c.infer_ms || 0);
+      }
+    }
+
+    // DeepSeek Optimizer usage aggregation (gateway-level upstream LLM cost)
+    const optimizer = {
+      calls: 0,
+      okCalls: 0,
+      failedCalls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      reasoningTokens: 0,
+      cacheHitTokens: 0,
+      cacheMissTokens: 0,
+      totalTokens: 0,
+      cacheHitRate: 0,
+      avgDurationMs: 0,
+      totalCostCny: 0,
+    };
+    const optDurations: number[] = [];
+    for (const o of optRows) {
+      optimizer.calls += 1;
+      if (o.status === "done") optimizer.okCalls += 1;
+      else optimizer.failedCalls += 1;
+      optimizer.promptTokens += o.prompt_tokens || 0;
+      optimizer.completionTokens += o.completion_tokens || 0;
+      optimizer.reasoningTokens += o.reasoning_tokens || 0;
+      optimizer.cacheHitTokens += o.cache_hit_tokens || 0;
+      optimizer.cacheMissTokens += o.cache_miss_tokens || 0;
+      optimizer.totalTokens += o.total_tokens || 0;
+      optimizer.totalCostCny += o.cost_cny || 0;
+      if (o.duration_ms > 0) optDurations.push(o.duration_ms);
+
+      const b = getBucketAcc(o.created_at);
+      b.optCalls += 1;
+      b.optTokens += o.total_tokens || 0;
+      b.optCostCny += o.cost_cny || 0;
+    }
+    optimizer.avgDurationMs = avg(optDurations);
+    optimizer.cacheHitRate =
+      optimizer.promptTokens > 0
+        ? Math.round((optimizer.cacheHitTokens / optimizer.promptTokens) * 1000) / 10
+        : 0;
+    optimizer.totalCostCny = Math.round(optimizer.totalCostCny * 10000) / 10000;
+
+    const grossValueCny =
+      Math.round((t2iImages * pricing.t2iCny + editImages * pricing.editCny + cutoutCount * pricing.cutoutCny) * 100) /
+      100;
+    const netValueCny = Math.round((grossValueCny - optimizer.totalCostCny) * 100) / 100;
+
+    const totalClusterNodeComputeMs = [...nodeMap.values()].reduce(
+      (acc, n) => acc + n.encodeComputeMs + n.denoiseComputeMs + n.cutoutComputeMs,
+      0
+    );
+
+    const nodes = [...nodeMap.values()]
+      .map((n) => {
+        const nodeComputeMs = n.encodeComputeMs + n.denoiseComputeMs + n.cutoutComputeMs;
+        return {
+          nodeId: n.nodeId,
+          jobs: n.jobs,
+          doneJobs: n.doneJobs,
+          failedJobs: n.failedJobs,
+          successRate: n.jobs > 0 ? Math.round((n.doneJobs / n.jobs) * 1000) / 10 : 0,
+          images: n.images,
+          t2iImages: n.t2iImages,
+          editImages: n.editImages,
+          t2iCredit: Math.round(n.t2iCredit * 1000) / 1000,
+          editCredit: Math.round(n.editCredit * 1000) / 1000,
+          cutoutCount: n.cutoutCount,
+          avgWallMs: avg(n.wallSamples),
+          p50WallMs: percentile(n.wallSamples, 50),
+          p95WallMs: percentile(n.wallSamples, 95),
+          avgInferMs: avg(n.inferSamples),
+          avgQueueWaitMs: avg(n.queueSamples),
+          encodeComputeSec: Math.round(n.encodeComputeMs / 100) / 10,
+          denoiseComputeSec: Math.round(n.denoiseComputeMs / 100) / 10,
+          cutoutComputeSec: Math.round(n.cutoutComputeMs / 100) / 10,
+          computeSec: Math.round(nodeComputeMs / 100) / 10,
+          computeSharePct:
+            totalClusterNodeComputeMs > 0
+              ? Math.round((nodeComputeMs / totalClusterNodeComputeMs) * 1000) / 10
+              : 0,
+          estValueCny: Math.round(n.estValueCny * 100) / 100,
+        };
+      })
+      .sort((a, b) => b.computeSec - a.computeSec || b.images - a.images);
+
+    const series = [...bucketMap.values()]
+      .sort((a, b) => a.bucket.localeCompare(b.bucket))
+      .map((b) => ({
+        bucket: b.bucket,
+        label: b.label,
+        jobs: b.jobs,
+        doneJobs: b.doneJobs,
+        failedJobs: b.failedJobs,
+        images: b.images,
+        t2iImages: b.t2iImages,
+        editImages: b.editImages,
+        cutoutCount: b.cutoutCount,
+        avgWallMs: avg(b.wallSamples),
+        p50WallMs: percentile(b.wallSamples, 50),
+        p95WallMs: percentile(b.wallSamples, 95),
+        avgInferMs: avg(b.inferSamples),
+        avgQueueWaitMs: avg(b.queueSamples),
+        computeSec: Math.round(b.computeMs / 100) / 10,
+        optCalls: b.optCalls,
+        optTokens: b.optTokens,
+        optCostCny: Math.round(b.optCostCny * 10000) / 10000,
+      }));
+
+    return {
+      granularity,
+      range,
+      worker: workerFilter || null,
+      generatedAt: now,
+      availableNodes: nodes.map((n) => n.nodeId),
+      summary: {
+        totalJobs,
+        doneJobs,
+        failedJobs,
+        runningJobs,
+        successRate: totalJobs > 0 ? Math.round((doneJobs / totalJobs) * 1000) / 10 : 0,
+        totalImages,
+        t2iImages,
+        editImages,
+        cutoutCount,
+        avgWallMs: avg(allWallSamples),
+        p50WallMs: percentile(allWallSamples, 50),
+        p95WallMs: percentile(allWallSamples, 95),
+        avgInferMs: avg(allInferSamples),
+        p50InferMs: percentile(allInferSamples, 50),
+        p95InferMs: percentile(allInferSamples, 95),
+        avgQueueWaitMs: avg(allQueueSamples),
+        totalComputeSec: Math.round(totalComputeMs / 100) / 10,
+        totalWallSec: Math.round(totalWallMs / 100) / 10,
+        stageAvgs:
+          stageSums.count > 0
+            ? {
+                textEncoderMs: Math.round(stageSums.textEncoderMs / stageSums.count),
+                visionMs: Math.round(stageSums.visionMs / stageSums.count),
+                vaeEncoderMs: Math.round(stageSums.vaeEncoderMs / stageSums.count),
+                transformerMs: Math.round(stageSums.transformerMs / stageSums.count),
+                vaeDecoderMs: Math.round(stageSums.vaeDecoderMs / stageSums.count),
+              }
+            : { textEncoderMs: 0, visionMs: 0, vaeEncoderMs: 0, transformerMs: 0, vaeDecoderMs: 0 },
+        optimizer,
+        economics: {
+          ...pricing,
+          grossValueCny,
+          optimizerCostCny: optimizer.totalCostCny,
+          netValueCny,
+        },
+      },
+      series,
+      nodes,
+      models: [...modelMap.values()]
+        .map((m) => ({
+          model: m.model,
+          jobs: m.jobs,
+          images: m.images,
+          avgInferMs: avg(m.inferSamples),
+          avgWallMs: avg(m.wallSamples),
+        }))
+        .sort((a, b) => b.images - a.images),
+      resolutions: [...resMap.values()]
+        .map((r) => ({
+          size: r.size,
+          jobs: r.jobs,
+          images: r.images,
+          avgInferMs: avg(r.inferSamples),
+        }))
+        .sort((a, b) => b.jobs - a.jobs)
+        .slice(0, 10),
+      sources: [...sourceMap.values()].sort((a, b) => b.jobs - a.jobs),
+    };
   }
 }
 

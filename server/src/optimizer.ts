@@ -93,11 +93,24 @@ export interface OptimizePromptInput {
   refImageDataUrls?: string[];
 }
 
+export interface OptimizePromptUsage {
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  cacheHitTokens: number;
+  cacheMissTokens: number;
+  totalTokens: number;
+  costCny: number;
+  durationMs: number;
+}
+
 export interface OptimizePromptResult {
   prompt: string;
   negative_prompt: string;
   aspect: string;
   notes: string;
+  usage?: OptimizePromptUsage;
 }
 
 function readEnvFileIntoMap(filePath: string, out: Record<string, string>): void {
@@ -283,6 +296,61 @@ async function callDeepSeek(settings: DeepSeekSettings, body: Record<string, unk
   return data;
 }
 
+function extractUsage(reply: any, model: string): OptimizePromptUsage {
+  const u = reply?.usage ?? {};
+  const promptTokens = Math.max(0, Number(u.prompt_tokens ?? 0) || 0);
+  const completionTokens = Math.max(0, Number(u.completion_tokens ?? 0) || 0);
+  const reasoningTokens = Math.max(
+    0,
+    Number(u.completion_tokens_details?.reasoning_tokens ?? u.reasoning_tokens ?? 0) || 0
+  );
+  const cacheHitTokens = Math.max(
+    0,
+    Number(u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0) || 0
+  );
+  const cacheMissTokens =
+    u.prompt_cache_miss_tokens != null
+      ? Math.max(0, Number(u.prompt_cache_miss_tokens) || 0)
+      : Math.max(0, promptTokens - cacheHitTokens);
+  const totalTokens = Math.max(promptTokens + completionTokens, Number(u.total_tokens ?? 0) || 0);
+  // DeepSeek official API reference pricing (CNY per 1M tokens):
+  // cache hit input: ¥0.2 / 1M, cache miss input: ¥2.0 / 1M, output: ¥3.0 / 1M
+  const costCny =
+    (cacheHitTokens * 0.2 + cacheMissTokens * 2.0 + completionTokens * 3.0) / 1_000_000;
+  return {
+    model: String(reply?.model || model),
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    cacheHitTokens,
+    cacheMissTokens,
+    totalTokens,
+    costCny: Math.round(costCny * 1_000_000) / 1_000_000,
+    durationMs: 0,
+  };
+}
+
+function mergeUsage(a: OptimizePromptUsage, b: OptimizePromptUsage): OptimizePromptUsage {
+  const promptTokens = a.promptTokens + b.promptTokens;
+  const completionTokens = a.completionTokens + b.completionTokens;
+  const reasoningTokens = a.reasoningTokens + b.reasoningTokens;
+  const cacheHitTokens = a.cacheHitTokens + b.cacheHitTokens;
+  const cacheMissTokens = a.cacheMissTokens + b.cacheMissTokens;
+  const totalTokens = a.totalTokens + b.totalTokens;
+  const costCny = Math.round((a.costCny + b.costCny) * 1_000_000) / 1_000_000;
+  return {
+    model: b.model || a.model,
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    cacheHitTokens,
+    cacheMissTokens,
+    totalTokens,
+    costCny,
+    durationMs: a.durationMs + b.durationMs,
+  };
+}
+
 export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Promise<OptimizePromptResult> {
   if (!input.prompt || !input.prompt.trim()) {
     throw new Error("请先输入一点想法再点击优化");
@@ -291,6 +359,7 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
   if (!settings) {
     throw new Error("未配置 DEEPSEEK_API_KEY（请在项目根目录 .env 中设置 DEEPSEEK_API_KEY）");
   }
+  const t0 = performance.now();
   const hasRefs = (input.refImageDataUrls?.length ?? 0) > 0;
   const lang = input.language === "en" ? "en" : "zh";
   const msgs = buildMessages(input, lang);
@@ -304,8 +373,11 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
 
   // Pass 1: thinking mode + tool_choice=auto
   const first = await callDeepSeek(settings, { ...baseBody, tool_choice: "auto" });
+  const usage1 = extractUsage(first, settings.model);
   try {
-    return parseChoice(first, hasRefs);
+    const res = parseChoice(first, hasRefs);
+    res.usage = { ...usage1, durationMs: Math.round(performance.now() - t0) };
+    return res;
   } catch (err1) {
     const reason1 = err1 instanceof Error ? err1.message : String(err1);
     // Pass 2: disable thinking + force tool_choice
@@ -314,8 +386,11 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
       thinking: { type: "disabled" },
       tool_choice: { type: "function", function: { name: TOOL_NAME } },
     });
+    const usage2 = mergeUsage(usage1, extractUsage(second, settings.model));
     try {
-      return parseChoice(second, hasRefs);
+      const res = parseChoice(second, hasRefs);
+      res.usage = { ...usage2, durationMs: Math.round(performance.now() - t0) };
+      return res;
     } catch (err2) {
       const reason2 = err2 instanceof Error ? err2.message : String(err2);
       throw new Error(`DeepSeek 两次优化均未返回合规结构（第一次：${reason1}；第二次：${reason2}）`);
