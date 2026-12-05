@@ -39,7 +39,7 @@
 
 ## 多引擎量化实测对比（vs nihui 官方原版 ncnn）
 
-本仓库在 **严格零 Python 栈** 下提供纯 Rust 本地模型转换工具（`tools/zimage-convert`、`tools/h3image-convert`、`tools/h3video-convert`），可直接复用本地 ComfyUI 的 `safetensors` 权重（含 `nvfp4 + AWQ`、`asym_w4a8_int8 + convrot`、`int8_tensorwise + convrot`、`BF16/FP32`），**无需重复下载上百 GB 的官方 BF16 ncnn 模型包**，并配合自研 `QuantGemm`（`Q8_0` / `Q4_1` / `Q2_1`）与 Vulkan `VK_KHR_cooperative_matrix` Tensor Core 加速，在 **单张 16 GB 消费级显卡（RTX 4070 Ti SUPER）** 上实现全链路常驻、**0 MiB 磁盘分页**。
+本仓库在 **严格零 Python 栈** 下提供纯 Rust 本地模型转换工具（`tools/qwenimage-convert`、`tools/zimage-convert`、`tools/h3image-convert`、`tools/h3video-convert`），可直接复用本地 ComfyUI 的 `safetensors` 权重（含 `nvfp4 + AWQ`、`asym_w4a8_int8 + convrot`、`int8_tensorwise + convrot`、`BF16/FP32`），**无需重复下载上百 GB 的官方 BF16 ncnn 模型包**，并配合自研 `QuantGemm`（`Q8_0` / `Q4_1` / `Q2_1`）与 Vulkan `VK_KHR_cooperative_matrix` Tensor Core 加速，在 **单张 16 GB 消费级显卡（RTX 4070 Ti SUPER）** 上实现全链路常驻、**0 MiB 磁盘分页**。
 
 ### 1. 磁盘体积与显存 / 内存占用对比
 
@@ -67,13 +67,22 @@
 ### 3. 本地 ComfyUI 权重直转命令（零下载）
 
 ```bash
-# 1. Z-Image-Turbo（ComfyUI safetensors -> models/z-image-turbo）
+# 1. Qwen-Image-2.1（ComfyUI safetensors -> models/qwenimage21-q4-turbo，全套 DiT + 4ch RGBA VAE + Qwen3-VL-8B TE/Vision + Fun-ControlNet-Union，支持 --lora 离线融合）
+cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- \
+  --dit <comfyui>/models/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors \
+  --vae <comfyui>/models/vae/qwen_image_2.1_vae_bf16.safetensors \
+  --text-encoder <comfyui>/models/text_encoders/qwen3vl_8b_int8_convrot.safetensors \
+  --controlnet <comfyui>/models/model_patches/Qwen-Image-2.1-Fun-Controlnet-Union/Qwen-Image-2.1-Fun-Controlnet-Union.safetensors \
+  --dit-quant q4 --te-quant q4 --controlnet-quant q4 \
+  --out models/qwenimage21-q4-turbo
+
+# 2. Z-Image-Turbo（ComfyUI safetensors -> models/z-image-turbo）
 cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 
-# 2. MiniMax H3-Image（ComfyUI safetensors -> models/h3image）
+# 3. MiniMax H3-Image（ComfyUI safetensors -> models/h3image）
 cargo run --release --manifest-path tools/h3image-convert/Cargo.toml -- --help
 
-# 3. MiniMax H3-Video（ComfyUI safetensors -> models/h3，默认 Q4_1 DiT + Q4_1 Video VAE，支持 --fl2va-lora / --ref2va-lora 离线融合 4/8-Step Turbo）
+# 4. MiniMax H3-Video（ComfyUI safetensors -> models/h3，默认 Q4_1 DiT + Q4_1 Video VAE，支持 --fl2va-lora / --ref2va-lora 离线融合 4/8-Step Turbo）
 cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --out models/h3 \
   --h3image-dir models/h3image \
@@ -340,7 +349,11 @@ ncnn-image-studio/
 │   ├── native/                     # Rust napi-rs 原生插件（封装 C ABI 动态库）
 │   └── ui/                         # 零构建 Studio WebUI（index.html + wasm/ 浏览器本地 BiRefNet_lite 抠图）
 ├── tools/
-│   └── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+│   ├── qwenimage-convert/          # Rust 零 Python ComfyUI -> ncnn 转换器（Qwen-Image-2.1 全套 DiT / VAE / TE / Vision / ControlNet）
+│   ├── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+│   ├── zimage-convert/             # Rust 零 Python ComfyUI -> ncnn 转换器（Z-Image-Turbo）
+│   ├── h3image-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Image）
+│   └── h3video-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Video）
 └── docs/                           # 量化方案、基准测试与工程技术文档
 ```
 
