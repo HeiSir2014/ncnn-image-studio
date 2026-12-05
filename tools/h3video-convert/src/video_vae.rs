@@ -1,7 +1,33 @@
-use crate::ncnn_writer::NcnnGraph;
+use crate::ncnn_writer::{NcnnGraph, QuantMode};
 use crate::safetensors::SafeTensorsFile;
 use std::fs;
 use std::path::Path;
+
+#[allow(clippy::too_many_arguments)]
+fn emit_vae_linear(
+    g: &mut NcnnGraph,
+    name: &str,
+    input: &str,
+    output: &str,
+    out_dim: usize,
+    in_dim: usize,
+    weight: &[f32],
+    bias: &[f32],
+    quant: Option<QuantMode>,
+) -> Result<(), String> {
+    if let Some(q) = quant {
+        let mm = format!("{name}_mm");
+        let b1 = format!("{name}_b1");
+        let b2 = format!("{name}_b2");
+        g.add_linear_no_bias(name, input, &mm, out_dim, in_dim, weight, q)?;
+        g.add_memory_data_1d(&format!("{name}_bias"), &b1, bias)?;
+        g.add_layer("Reshape", &format!("{name}_breshape"), &[&b1], &[&b2], &format!("0={out_dim} 1=1"));
+        g.add_layer("BinaryOp", &format!("{name}_badd"), &[&mm, &b2], &[output], "0=0");
+        Ok(())
+    } else {
+        g.add_gemm(name, input, output, out_dim, in_dim, weight, Some(bias), false)
+    }
+}
 
 const DEC_LAYERS: usize = 36;
 const DEC_DIM: usize = 2048;
@@ -81,7 +107,7 @@ fn last_temporal_tap(w: &[f32], shape: &[usize]) -> Vec<f32> {
     out
 }
 
-fn convert_video_decoder(st: &SafeTensorsFile, vae_dir: &Path) -> Result<(), String> {
+fn convert_video_decoder(st: &SafeTensorsFile, vae_dir: &Path, vae_quant: Option<QuantMode>) -> Result<(), String> {
     let mut g = NcnnGraph::create(vae_dir.join("decoder.ncnn.bin"))?;
 
     g.add_input("in0", "in0");
@@ -140,19 +166,19 @@ fn convert_video_decoder(st: &SafeTensorsFile, vae_dir: &Path) -> Result<(), Str
         let (bq, bk, bv) = deinterleave_qkv_bias(&qkv_b, DEC_HEADS, DEC_HEAD_DIM);
 
         // Q (non-affine RMSNorm 2=0)
-        g.add_gemm(&format!("{s}_gemm_0"), &format!("{s}_14"), &format!("{s}_15"), DEC_DIM, DEC_DIM, &wq, Some(&bq), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_0"), &format!("{s}_14"), &format!("{s}_15"), DEC_DIM, DEC_DIM, &wq, &bq, vae_quant)?;
         g.add_layer("Reshape", &format!("{s}_reshape_11"), &[&format!("{s}_15")], &[&format!("{s}_16")], "6=\"64,32,0h\"");
         g.add_layer("RMSNorm", &format!("{s}_rmsn_7"), &[&format!("{s}_16")], &[&format!("{s}_17")], "0=64 1=1.000000e-5 2=0");
         g.add_layer("Permute", &format!("{s}_transpose_15"), &[&format!("{s}_17")], &[&format!("{s}_18")], "0=2");
 
         // K (non-affine RMSNorm 2=0)
-        g.add_gemm(&format!("{s}_gemm_1"), &format!("{s}_13"), &format!("{s}_19"), DEC_DIM, DEC_DIM, &wk, Some(&bk), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_1"), &format!("{s}_13"), &format!("{s}_19"), DEC_DIM, DEC_DIM, &wk, &bk, vae_quant)?;
         g.add_layer("Reshape", &format!("{s}_reshape_12"), &[&format!("{s}_19")], &[&format!("{s}_20")], "6=\"64,32,0h\"");
         g.add_layer("RMSNorm", &format!("{s}_rmsn_8"), &[&format!("{s}_20")], &[&format!("{s}_21")], "0=64 1=1.000000e-5 2=0");
         g.add_layer("Permute", &format!("{s}_transpose_16"), &[&format!("{s}_21")], &[&format!("{s}_22")], "0=2");
 
         // V
-        g.add_gemm(&format!("{s}_gemm_2"), &format!("{s}_12"), &format!("{s}_23"), DEC_DIM, DEC_DIM, &wv, Some(&bv), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_2"), &format!("{s}_12"), &format!("{s}_23"), DEC_DIM, DEC_DIM, &wv, &bv, vae_quant)?;
         g.add_layer("Reshape", &format!("{s}_reshape_13"), &[&format!("{s}_23")], &[&format!("{s}_24")], "6=\"64,32,0h\"");
         g.add_layer("Permute", &format!("{s}_transpose_17"), &[&format!("{s}_24")], &[&format!("{s}_25")], "0=2");
 
@@ -171,7 +197,7 @@ fn convert_video_decoder(st: &SafeTensorsFile, vae_dir: &Path) -> Result<(), Str
         g.add_layer("Reshape", &format!("{s}_reshape_14"), &[&format!("{s}_35")], &[&format!("{s}_36")], "6=\"2048,0c\"");
         let (_, wo) = st.read_f32(&format!("{p}.attn.to_out.weight"))?;
         let (_, bo) = st.read_f32(&format!("{p}.attn.to_out.bias"))?;
-        g.add_gemm(&format!("{s}_gemm_3"), &format!("{s}_36"), &format!("{s}_37"), DEC_DIM, DEC_DIM, &wo, Some(&bo), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_3"), &format!("{s}_36"), &format!("{s}_37"), DEC_DIM, DEC_DIM, &wo, &bo, vae_quant)?;
 
         g.add_layer("Reshape", &format!("{s}_mul_0_ncnnreshape0"), &[&format!("{s}_10")], &[&format!("{s}_38")], "0=2048 1=1");
         g.add_layer("BinaryOp", &format!("{s}_mul_0"), &[&format!("{s}_37"), &format!("{s}_38")], &[&format!("{s}_39")], "0=2");
@@ -185,13 +211,13 @@ fn convert_video_decoder(st: &SafeTensorsFile, vae_dir: &Path) -> Result<(), Str
         let (_, b1_raw) = st.read_f32(&format!("{p}.ff.w1.bias"))?;
         let w1 = swap_swiglu_weight(&w1_raw, DEC_MLP_DIM, DEC_DIM);
         let b1 = swap_swiglu_bias(&b1_raw, DEC_MLP_DIM);
-        g.add_gemm(&format!("{s}_gemm_4"), &format!("{s}_43"), &format!("{s}_44"), 2 * DEC_MLP_DIM, DEC_DIM, &w1, Some(&b1), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_4"), &format!("{s}_43"), &format!("{s}_44"), 2 * DEC_MLP_DIM, DEC_DIM, &w1, &b1, vae_quant)?;
         g.add_layer("Slice", &format!("{s}_chunk_0"), &[&format!("{s}_44")], &[&format!("{s}_45"), &format!("{s}_46")], "-23300=2,-233,-233 1=1");
         g.add_layer("Swish", &format!("{s}_silu_10"), &[&format!("{s}_46")], &[&format!("{s}_47")], "");
         g.add_layer("BinaryOp", &format!("{s}_mul_2"), &[&format!("{s}_45"), &format!("{s}_47")], &[&format!("{s}_48")], "0=2");
         let (_, w2) = st.read_f32(&format!("{p}.ff.w2.weight"))?;
         let (_, b2) = st.read_f32(&format!("{p}.ff.w2.bias"))?;
-        g.add_gemm(&format!("{s}_gemm_5"), &format!("{s}_48"), &format!("{s}_49"), DEC_DIM, DEC_MLP_DIM, &w2, Some(&b2), false)?;
+        emit_vae_linear(&mut g, &format!("{s}_gemm_5"), &format!("{s}_48"), &format!("{s}_49"), DEC_DIM, DEC_MLP_DIM, &w2, &b2, vae_quant)?;
         g.add_layer("Reshape", &format!("{s}_mul_3_ncnnreshape0"), &[&format!("{s}_9")], &[&format!("{s}_50")], "0=2048 1=1");
         g.add_layer("BinaryOp", &format!("{s}_mul_3"), &[&format!("{s}_49"), &format!("{s}_50")], &[&format!("{s}_51")], "0=2");
         g.add_layer("BinaryOp", &format!("{s}_add_4"), &[&format!("{s}_41"), &format!("{s}_51")], &[&h_out], "0=0");
@@ -378,14 +404,18 @@ fn convert_video_encoder(st: &SafeTensorsFile, vae_dir: &Path, temporal: bool) -
     Ok(())
 }
 
-pub fn convert_video_vae(st_path: &Path, out_dir: &Path) -> Result<(), String> {
+pub fn convert_video_vae(st_path: &Path, out_dir: &Path, vae_quant: Option<QuantMode>) -> Result<(), String> {
     let t0 = std::time::Instant::now();
-    println!("[h3video-convert] Converting video VAE from {}", st_path.display());
+    println!(
+        "[h3video-convert] Converting video VAE from {} (decoder_quant={:?})",
+        st_path.display(),
+        vae_quant
+    );
     let st = SafeTensorsFile::open(st_path)?;
     let vae_dir = out_dir.join("vae");
     fs::create_dir_all(&vae_dir).map_err(|e| format!("mkdir {}: {e}", vae_dir.display()))?;
 
-    convert_video_decoder(&st, &vae_dir)?;
+    convert_video_decoder(&st, &vae_dir, vae_quant)?;
     convert_video_encoder(&st, &vae_dir, false)?;
     convert_video_encoder(&st, &vae_dir, true)?;
 

@@ -1,5 +1,6 @@
 use crate::ncnn_writer::{NcnnGraph, QuantMode};
 use crate::safetensors::SafeTensorsFile;
+use rayon::prelude::*;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
@@ -24,19 +25,80 @@ fn swap_swiglu_halves(w: &[f32], hidden: usize, in_dim: usize) -> Vec<f32> {
     out
 }
 
+fn read_weight_with_lora(
+    st: &SafeTensorsFile,
+    lora: Option<&SafeTensorsFile>,
+    lora_scale: f32,
+    weight_key: &str,
+) -> Result<(Vec<usize>, Vec<f32>), String> {
+    let (shape, mut w) = st.read_f32(weight_key)?;
+    if let Some(lf) = lora {
+        if let Some(base) = weight_key.strip_suffix(".weight") {
+            let candidates = [
+                (format!("diffusion_model.{base}.lora_A.weight"), format!("diffusion_model.{base}.lora_B.weight"), format!("diffusion_model.{base}.alpha")),
+                (format!("{base}.lora_A.weight"), format!("{base}.lora_B.weight"), format!("{base}.alpha")),
+            ];
+            for (a_key, b_key, alpha_key) in candidates {
+                if lf.has(&a_key) && lf.has(&b_key) {
+                    let (a_shape, a) = lf.read_f32(&a_key)?;
+                    let (b_shape, b) = lf.read_f32(&b_key)?;
+                    let rank = a_shape[0];
+                    let in_dim = a_shape[1];
+                    let out_dim = b_shape[0];
+                    if b_shape[1] != rank || shape[0] != out_dim || shape[1] != in_dim {
+                        return Err(format!(
+                            "LoRA shape mismatch on {weight_key}: base={shape:?} A={a_shape:?} B={b_shape:?}"
+                        ));
+                    }
+                    let alpha = if lf.has(&alpha_key) {
+                        lf.read_f32(&alpha_key)?.1[0]
+                    } else {
+                        rank as f32
+                    };
+                    let scale = lora_scale * (alpha / rank as f32);
+                    w.par_chunks_mut(in_dim).enumerate().for_each(|(o, w_row)| {
+                        let b_row = &b[o * rank..(o + 1) * rank];
+                        for r in 0..rank {
+                            let br = b_row[r] * scale;
+                            if br == 0.0 {
+                                continue;
+                            }
+                            let a_row = &a[r * in_dim..(r + 1) * in_dim];
+                            for k in 0..in_dim {
+                                w_row[k] += br * a_row[k];
+                            }
+                        }
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    Ok((shape, w))
+}
+
 pub fn convert_transformer(
     st_path: &Path,
     out_dir: &Path,
     variant: &str,
     quant: QuantMode,
+    lora_path: Option<&Path>,
+    lora_scale: f32,
 ) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     println!(
-        "[h3video-convert] Converting transformer/{variant} from {} (quant={:?})",
+        "[h3video-convert] Converting transformer/{variant} from {} (quant={:?}, lora={:?}, scale={})",
         st_path.display(),
-        quant
+        quant,
+        lora_path.map(|p| p.display().to_string()),
+        lora_scale
     );
     let st = SafeTensorsFile::open(st_path)?;
+    let lora_st = match lora_path {
+        Some(p) => Some(SafeTensorsFile::open(p)?),
+        None => None,
+    };
+    let lora = lora_st.as_ref();
 
     let var_dir = out_dir.join("transformer").join(variant);
     let fixed_dir = var_dir.join("fixed-build");
@@ -217,7 +279,7 @@ pub fn convert_transformer(
             "",
         );
 
-        let (_, qkv) = st.read_f32(&format!("{p}.attn.qkv_proj.weight"))?;
+        let (_, qkv) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.attn.qkv_proj.weight"))?;
         let chunk = QKV_DIM * HIDDEN_DIM;
         let (wq, wk, wv) = (&qkv[0..chunk], &qkv[chunk..2 * chunk], &qkv[2 * chunk..3 * chunk]);
 
@@ -336,7 +398,7 @@ pub fn convert_transformer(
             &[&format!("{s}_20")],
             "6=\"7168,0c\"",
         );
-        let (_, wo) = st.read_f32(&format!("{p}.attn.out_proj.weight"))?;
+        let (_, wo) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.attn.out_proj.weight"))?;
         g.add_linear_no_bias(
             &format!("{s}_gemm_3"),
             &format!("{s}_20"),
@@ -371,7 +433,7 @@ pub fn convert_transformer(
             1e-5,
             &n2,
         )?;
-        let (_, fc1_raw) = st.read_f32(&format!("{p}.mlp.fc1.weight"))?;
+        let (_, fc1_raw) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.mlp.fc1.weight"))?;
         let fc1 = swap_swiglu_halves(&fc1_raw, MLP_DIM, HIDDEN_DIM);
         g.add_linear_no_bias(
             &format!("{s}_gemm_4"),
@@ -403,7 +465,7 @@ pub fn convert_transformer(
             &[&format!("{s}_30")],
             "0=2",
         );
-        let (_, fc2) = st.read_f32(&format!("{p}.mlp.fc2.weight"))?;
+        let (_, fc2) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.mlp.fc2.weight"))?;
         g.add_linear_no_bias(
             &format!("{s}_gemm_5"),
             &format!("{s}_30"),
@@ -621,7 +683,7 @@ pub fn convert_transformer(
             "",
         );
 
-        let (_, qkv) = st.read_f32(&format!("{p}.attn.qkv_proj.weight"))?;
+        let (_, qkv) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.attn.qkv_proj.weight"))?;
         let chunk = QKV_DIM * HIDDEN_DIM;
         let (wq, wk, wv) = (&qkv[0..chunk], &qkv[chunk..2 * chunk], &qkv[2 * chunk..3 * chunk]);
 
@@ -785,7 +847,7 @@ pub fn convert_transformer(
             &[&format!("{s}_43")],
             "6=\"7168,0c\"",
         );
-        let (_, wo) = st.read_f32(&format!("{p}.attn.out_proj.weight"))?;
+        let (_, wo) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.attn.out_proj.weight"))?;
         g.add_linear_no_bias(
             &format!("{s}_gemm_3"),
             &format!("{s}_43"),
@@ -841,7 +903,7 @@ pub fn convert_transformer(
             &[&format!("{s}_52")],
             "0=0",
         );
-        let (_, fc1_raw) = st.read_f32(&format!("{p}.mlp.fc1.weight"))?;
+        let (_, fc1_raw) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.mlp.fc1.weight"))?;
         let fc1 = swap_swiglu_halves(&fc1_raw, MLP_DIM, HIDDEN_DIM);
         g.add_linear_no_bias(
             &format!("{s}_gemm_4"),
@@ -873,7 +935,7 @@ pub fn convert_transformer(
             &[&format!("{s}_57")],
             "0=2",
         );
-        let (_, fc2) = st.read_f32(&format!("{p}.mlp.fc2.weight"))?;
+        let (_, fc2) = read_weight_with_lora(&st, lora, lora_scale, &format!("{p}.mlp.fc2.weight"))?;
         g.add_linear_no_bias(
             &format!("{s}_gemm_5"),
             &format!("{s}_57"),

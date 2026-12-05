@@ -20,6 +20,10 @@ fn print_usage() {
            --audio-vae <path>    Audio VAE safetensors\n\
            --h3image-dir <path>  Existing models/h3image dir to link processor/text_encoder/vision\n\
            --dit-quant <mode>    bf16 | q8 | q4 | q2 (default: q4)\n\
+           --vae-quant <mode>    fp32 | q8 | q4 (default: q8)\n\
+           --fl2va-lora <path>   Optional ComfyUI LoRA merged into FL2VA before quantization\n\
+           --ref2va-lora <path>  Optional ComfyUI LoRA merged into Ref2VA before quantization\n\
+           --lora-scale <float>  LoRA merge strength (default: 1.0)\n\
            --only <comp>         fl2va | ref2va | video_vae | audio_vae | links (optional)\n"
     );
 }
@@ -74,6 +78,10 @@ fn run() -> Result<(), String> {
     let mut audio_vae_path: Option<PathBuf> = None;
     let mut h3image_dir: Option<PathBuf> = None;
     let mut dit_quant = QuantMode::Q4;
+    let mut vae_quant: Option<QuantMode> = Some(QuantMode::Q8);
+    let mut fl2va_lora: Option<PathBuf> = None;
+    let mut ref2va_lora: Option<PathBuf> = None;
+    let mut lora_scale: f32 = 1.0;
     let mut only: Option<String> = None;
 
     let mut i = 1;
@@ -106,6 +114,31 @@ fn run() -> Result<(), String> {
             "--dit-quant" => {
                 i += 1;
                 dit_quant = QuantMode::parse(args.get(i).ok_or("--dit-quant requires a value")?)?;
+            }
+            "--vae-quant" => {
+                i += 1;
+                let v = args.get(i).ok_or("--vae-quant requires a value")?;
+                vae_quant = if v.eq_ignore_ascii_case("fp32") {
+                    None
+                } else {
+                    Some(QuantMode::parse(v)?)
+                };
+            }
+            "--fl2va-lora" => {
+                i += 1;
+                fl2va_lora = Some(PathBuf::from(args.get(i).ok_or("--fl2va-lora requires a path")?));
+            }
+            "--ref2va-lora" => {
+                i += 1;
+                ref2va_lora = Some(PathBuf::from(args.get(i).ok_or("--ref2va-lora requires a path")?));
+            }
+            "--lora-scale" => {
+                i += 1;
+                lora_scale = args
+                    .get(i)
+                    .ok_or("--lora-scale requires a float")?
+                    .parse::<f32>()
+                    .map_err(|e| format!("invalid --lora-scale: {e}"))?;
             }
             "--only" => {
                 i += 1;
@@ -145,19 +178,19 @@ fn run() -> Result<(), String> {
 
     if should_run("video_vae") {
         if let Some(p) = &video_vae_path {
-            video_vae::convert_video_vae(p, &out_dir)?;
+            video_vae::convert_video_vae(p, &out_dir, vae_quant)?;
         }
     }
 
     if should_run("fl2va") {
         if let Some(p) = &fl2va_path {
-            transformer::convert_transformer(p, &out_dir, "fl2va", dit_quant)?;
+            transformer::convert_transformer(p, &out_dir, "fl2va", dit_quant, fl2va_lora.as_deref(), lora_scale)?;
         }
     }
 
     if should_run("ref2va") {
         if let Some(p) = &ref2va_path {
-            transformer::convert_transformer(p, &out_dir, "ref2va", dit_quant)?;
+            transformer::convert_transformer(p, &out_dir, "ref2va", dit_quant, ref2va_lora.as_deref(), lora_scale)?;
         }
     }
 

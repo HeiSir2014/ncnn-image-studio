@@ -48,7 +48,7 @@
 | **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB**（Dynamic-Q4） | **-60%** | 100% 显存常驻（`0 MiB` 分页） | 4-Step / 8-Step 共享 TE/Vision/VAE |
 | **Z-Image-Turbo** (`nihui/zimage-ncnn-vulkan`) | ~20.6 GB（FP16/BF16） | **9.19 GB**（Q4_1 / Q8_0） | **-55%** | 100% 显存常驻，支持至 **4MP (2048×2048)** | 纯 Rust `tools/zimage-convert` 直转 |
 | **MiniMax H3-Image** (`nihui/h3image-ncnn-vulkan`) | **93.46 GB**（含 `fixed-build` 达 **119.57 GB**） | **31.67 GB**（TE Q4_1 + DiT Q4_1） | **-66% ~ -74%** | 100% 显存常驻（峰值 VRAM 14.79 GB / RAM 0.6 GB，`0 MiB` 分页） | 离线烘焙 6-Step `H3FIXED` 调制表 |
-| **MiniMax H3-Video** (`nihui/h3-ncnn-vulkan`，FL2VA + Ref2VA + 音视频 VAE) | **~201 GB**（T2VA 128 GB + FL2VA 2.9 GB + Ref2VA 70 GB；调制器 `26.11 GB`） | **34.59 GB 增量**（FL2VA 12.0 GB + Ref2VA 12.0 GB + 音视频 VAE 10.6 GB；调制器仅 **`92.5 MB`**） | **-83%**（调制器 **-99.6% / 282×**） | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页**（峰值 RAM 0.64 ~ 1.71 GB） | `processor / text_encoder / vision` 零拷贝目录联接复用 `models/h3image/`（**+0 GB**） |
+| **MiniMax H3-Video** (`nihui/h3-ncnn-vulkan`，FL2VA + Ref2VA + 音视频 VAE) | **~201 GB**（T2VA 128 GB + FL2VA 2.9 GB + Ref2VA 70 GB；调制器 `26.11 GB`） | **27.98 GB 增量**（FL2VA 12.0 GB + Ref2VA 12.0 GB + **Q8_0 Video VAE 2.48 GB** + 编码器/Audio VAE 1.5 GB；调制器仅 **`92.5 MB`**） | **-86%**（调制器 **282×**，Video VAE **3.73×**） | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页**（Video VAE 显存 **9.77 → 3.00 GB**，峰值 RAM 0.64 ~ 1.71 GB） | `processor / text_encoder / vision` 零拷贝目录联接复用 `models/h3image/`（**+0 GB**） |
 
 ### 2. 推理速度实测对比（与官方 README 同规格）
 
@@ -59,6 +59,7 @@
 | **H3-Image T2I `1024×1024`**（6-Step PDD） | 9.24 s/it (9060XT) / 11.83 s/it (3060) | 4.57 s/it (9060XT) / 10.03 s/it (3060) | **`1.86 s/it`**（DiT 6 步共 **11.17 s**，100% 显存常驻；4MP `2048×2048` 画质像素级对齐官方 BF16） |
 | **H3-Video T2VA `832×480, 124 frames`**（14,865 tokens，2nd step） | 83.81 s/it (9060XT) / 375.59 s/it (3060) | 51.15 s/it (9060XT) / 101.46 s/it (3060) | **`42.29 s/it`**（峰值 RAM **1.71 GB**，`0 MiB` 磁盘分页；开启 CoopMat SDPA 较无 CoopMat 提速 **2.52×**） |
 | **H3-Video FL2VA `832×480, 56 frames`**（`rough-mode 0`） | 46.19 s/it (9060XT) | 25.50 s/it (9060XT) | **`13.15 s/it`**（DiT 100% 显存常驻 14.1 GB，峰值 RAM **1.19 GB**，`0 MiB` 磁盘分页） |
+| **H3-Video T2VA `832×480, 56 frames`（8-Step Turbo 离线融合 + Q8_0 VAE）** | — | — | **`11.55 s/it`**（DiT 8 步共 **93.8 s** + Q8_0 VAE 解码 **41.2 s**（较 FP32 提速 **2.63×**，PSNR **44.80 dB**）= 端到端 **3 分 22 秒**直出 HD 视频+立体声！） |
 | **H3-Video T2VA `384×256, 56 frames`**（含 48kHz 立体声 Opus 音轨） | — | — | **`3.25 s/it`**（DiT 24 步共 78.6 s，100% 常驻，音频 Peak `-1.67 dB` / Flat `0.000`） |
 | **H3-Video Ref2VA `384×256, 39 frames`**（多模态参考图 + 立体声） | — | — | **`3.24 s/it`**（DiT 14 步共 46.5 s，100% 常驻，音频 Peak `-1.79 dB` / Flat `0.000`） |
 
@@ -71,7 +72,7 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 # 2. MiniMax H3-Image（ComfyUI safetensors -> models/h3image）
 cargo run --release --manifest-path tools/h3image-convert/Cargo.toml -- --help
 
-# 3. MiniMax H3-Video（ComfyUI safetensors -> models/h3，自动目录联接复用 h3image 的 TE/Vision/Processor）
+# 3. MiniMax H3-Video（ComfyUI safetensors -> models/h3，默认 Q4_1 DiT + Q8_0 Video VAE，支持 --fl2va-lora 离线融合 8-Step Turbo）
 cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --out models/h3 \
   --h3image-dir models/h3image \
@@ -79,7 +80,7 @@ cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --video-vae <comfyui>/models/vae/minimax_h3_video_vae_int8_convrot.safetensors \
   --fl2va <comfyui>/models/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors \
   --ref2va <comfyui>/models/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors \
-  --dit-quant q4
+  --dit-quant q4 --vae-quant q8
 ```
 
 ---
