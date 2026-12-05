@@ -20,7 +20,8 @@ fn print_usage() {
            --audio-vae <path>    Audio VAE safetensors\n\
            --h3image-dir <path>  Existing models/h3image dir to link processor/text_encoder/vision\n\
            --dit-quant <mode>    bf16 | q8 | q4 | q2 (default: q4)\n\
-           --vae-quant <mode>    fp32 | q8 | q4 (default: q8)\n\
+           --ffn-quant <mode>    Override quant for DiT FFN fc1/fc2 (e.g. q2 for Attn-Q4+FFN-Q2)\n\
+           --vae-quant <mode>    fp32 | q8 | q4 (default: q4)\n\
            --fl2va-lora <path>   Optional ComfyUI LoRA merged into FL2VA before quantization\n\
            --ref2va-lora <path>  Optional ComfyUI LoRA merged into Ref2VA before quantization\n\
            --lora-scale <float>  LoRA merge strength (default: 1.0)\n\
@@ -78,7 +79,8 @@ fn run() -> Result<(), String> {
     let mut audio_vae_path: Option<PathBuf> = None;
     let mut h3image_dir: Option<PathBuf> = None;
     let mut dit_quant = QuantMode::Q4;
-    let mut vae_quant: Option<QuantMode> = Some(QuantMode::Q8);
+    let mut ffn_quant: Option<QuantMode> = None;
+    let mut vae_quant: Option<QuantMode> = Some(QuantMode::Q4);
     let mut fl2va_lora: Option<PathBuf> = None;
     let mut ref2va_lora: Option<PathBuf> = None;
     let mut lora_scale: f32 = 1.0;
@@ -114,6 +116,10 @@ fn run() -> Result<(), String> {
             "--dit-quant" => {
                 i += 1;
                 dit_quant = QuantMode::parse(args.get(i).ok_or("--dit-quant requires a value")?)?;
+            }
+            "--ffn-quant" => {
+                i += 1;
+                ffn_quant = Some(QuantMode::parse(args.get(i).ok_or("--ffn-quant requires a value")?)?);
             }
             "--vae-quant" => {
                 i += 1;
@@ -182,15 +188,17 @@ fn run() -> Result<(), String> {
         }
     }
 
+    let eff_ffn_quant = ffn_quant.unwrap_or(dit_quant);
+
     if should_run("fl2va") {
         if let Some(p) = &fl2va_path {
-            transformer::convert_transformer(p, &out_dir, "fl2va", dit_quant, fl2va_lora.as_deref(), lora_scale)?;
+            transformer::convert_transformer(p, &out_dir, "fl2va", dit_quant, eff_ffn_quant, fl2va_lora.as_deref(), lora_scale)?;
         }
     }
 
     if should_run("ref2va") {
         if let Some(p) = &ref2va_path {
-            transformer::convert_transformer(p, &out_dir, "ref2va", dit_quant, ref2va_lora.as_deref(), lora_scale)?;
+            transformer::convert_transformer(p, &out_dir, "ref2va", dit_quant, eff_ffn_quant, ref2va_lora.as_deref(), lora_scale)?;
         }
     }
 

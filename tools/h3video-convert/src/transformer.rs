@@ -81,15 +81,17 @@ pub fn convert_transformer(
     st_path: &Path,
     out_dir: &Path,
     variant: &str,
-    quant: QuantMode,
+    attn_quant: QuantMode,
+    ffn_quant: QuantMode,
     lora_path: Option<&Path>,
     lora_scale: f32,
 ) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     println!(
-        "[h3video-convert] Converting transformer/{variant} from {} (quant={:?}, lora={:?}, scale={})",
+        "[h3video-convert] Converting transformer/{variant} from {} (attn={:?}, ffn={:?}, lora={:?}, scale={})",
         st_path.display(),
-        quant,
+        attn_quant,
+        ffn_quant,
         lora_path.map(|p| p.display().to_string()),
         lora_scale
     );
@@ -291,7 +293,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wq,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -325,7 +327,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wk,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -359,7 +361,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wv,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -406,7 +408,7 @@ pub fn convert_transformer(
             HIDDEN_DIM,
             QKV_DIM,
             &wo,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "BinaryOp",
@@ -442,7 +444,7 @@ pub fn convert_transformer(
             2 * MLP_DIM,
             HIDDEN_DIM,
             &fc1,
-            quant,
+            ffn_quant,
         )?;
         g.add_layer(
             "Slice",
@@ -473,7 +475,7 @@ pub fn convert_transformer(
             HIDDEN_DIM,
             MLP_DIM,
             &fc2,
-            quant,
+            ffn_quant,
         )?;
         g.add_layer(
             "BinaryOp",
@@ -695,7 +697,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wq,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -729,7 +731,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wk,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -763,7 +765,7 @@ pub fn convert_transformer(
             QKV_DIM,
             HIDDEN_DIM,
             wv,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "Reshape",
@@ -855,7 +857,7 @@ pub fn convert_transformer(
             HIDDEN_DIM,
             QKV_DIM,
             &wo,
-            quant,
+            attn_quant,
         )?;
         g.add_layer(
             "BinaryOp",
@@ -912,7 +914,7 @@ pub fn convert_transformer(
             2 * MLP_DIM,
             HIDDEN_DIM,
             &fc1,
-            quant,
+            ffn_quant,
         )?;
         g.add_layer(
             "Slice",
@@ -943,7 +945,7 @@ pub fn convert_transformer(
             HIDDEN_DIM,
             MLP_DIM,
             &fc2,
-            quant,
+            ffn_quant,
         )?;
         g.add_layer(
             "BinaryOp",
