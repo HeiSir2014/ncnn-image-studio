@@ -6,3 +6,7 @@
 	path = zimage-ncnn-vulkan
 	url = https://github.com/HeiSir2014/zimage-ncnn-vulkan.git
 	branch = develop
+[submodule "h3image-ncnn-vulkan"]
+	path = h3image-ncnn-vulkan
+	url = https://github.com/HeiSir2014/h3image-ncnn-vulkan.git
+	branch = develop

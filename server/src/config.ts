@@ -141,6 +141,18 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const h3ImageDir = path.join(ROOT_DIR, "models", "h3image");
+  if (fs.existsSync(path.join(h3ImageDir, "transformer", "transformer-core.ncnn.bin"))) {
+    candidates.push({
+      id: "minimax-h3-image",
+      label: "MiniMax H3-Image 6-Step（Q4_1 · 电影质感/10图编辑）",
+      family: "h3image",
+      modelDir: h3ImageDir,
+      isTurboModel: true,
+      defaultSteps: 6,
+    });
+  }
+
   // Respect explicit QI_MODEL_DIR override if provided
   if (process.env.QI_MODEL_DIR) {
     const customDir = process.env.QI_MODEL_DIR;

@@ -37,10 +37,11 @@ const hostMetrics = new SystemMetricsSampler(cfg.staticDir);
 
 async function createLocalRegistry(): Promise<EngineRegistry> {
   // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
-  const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }] = await Promise.all([
+  const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }, { createH3ImageDriverFactory }] = await Promise.all([
     import("./native"),
     import("./engines/qwen_driver"),
     import("./engines/zimage_driver"),
+    import("./engines/h3image_driver"),
   ]);
   setNativeLogHandler((entry) => logger.ingestNative(entry));
 
@@ -56,6 +57,7 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
   return new EngineRegistry(cfg.presets, {
     "qwen-image-2.1": createQwenDriverFactory(sharedBaseConfig),
     zimage: createZImageDriverFactory(sharedBaseConfig),
+    h3image: createH3ImageDriverFactory(sharedBaseConfig),
   });
 }
 
