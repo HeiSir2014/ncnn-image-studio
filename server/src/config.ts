@@ -244,7 +244,7 @@ export function loadConfig(): ServerConfig {
     allowRemoteRefUrls: process.env.QI_ALLOW_REMOTE_REF_URLS === "1",
     corsOrigin: process.env.QI_CORS_ORIGIN ?? `http://${host}:${port}`,
     maxQueueDepth: Math.max(1, Number(process.env.QI_MAX_QUEUE_DEPTH ?? 4)),
-    idleUnloadSec: Math.max(0, Number(process.env.QI_IDLE_UNLOAD_SEC ?? 300)),
+    idleUnloadSec: Math.max(0, Number(process.env.QI_IDLE_UNLOAD_SEC ?? (role === "worker" ? 1800 : 300))),
     defaultModelName: process.env.QI_MODEL_NAME ?? primary.id,
     presets: candidates,
     publicBaseUrl: process.env.QI_PUBLIC_BASE_URL ?? `http://${host}:${port}`,
