@@ -2,3 +2,7 @@
 	path = qwenimage-ncnn-vulkan
 	url = https://github.com/HeiSir2014/qwenimage-ncnn-vulkan.git
 	branch = develop
+[submodule "zimage-ncnn-vulkan"]
+	path = zimage-ncnn-vulkan
+	url = https://github.com/HeiSir2014/zimage-ncnn-vulkan.git
+	branch = develop

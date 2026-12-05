@@ -37,21 +37,25 @@ const hostMetrics = new SystemMetricsSampler(cfg.staticDir);
 
 async function createLocalRegistry(): Promise<EngineRegistry> {
   // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
-  const [{ setNativeLogHandler }, { createQwenDriverFactory }] = await Promise.all([
+  const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }] = await Promise.all([
     import("./native"),
     import("./engines/qwen_driver"),
+    import("./engines/zimage_driver"),
   ]);
   setNativeLogHandler((entry) => logger.ingestNative(entry));
 
+  const sharedBaseConfig = {
+    backend: cfg.backend,
+    binPath: cfg.binPath,
+    dllPath: cfg.dllPath,
+    gpuId: cfg.gpuId,
+    keepResident: true,
+    idleUnloadSec: cfg.idleUnloadSec,
+  };
+
   return new EngineRegistry(cfg.presets, {
-    "qwen-image-2.1": createQwenDriverFactory({
-      backend: cfg.backend,
-      binPath: cfg.binPath,
-      dllPath: cfg.dllPath,
-      gpuId: cfg.gpuId,
-      keepResident: true,
-      idleUnloadSec: cfg.idleUnloadSec,
-    }),
+    "qwen-image-2.1": createQwenDriverFactory(sharedBaseConfig),
+    zimage: createZImageDriverFactory(sharedBaseConfig),
   });
 }
 

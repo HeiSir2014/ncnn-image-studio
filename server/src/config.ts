@@ -129,6 +129,18 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const zImageTurboDir = path.join(ROOT_DIR, "models", "z-image-turbo");
+  if (fs.existsSync(path.join(zImageTurboDir, "z_image_turbo_transformer_unified.ncnn.bin"))) {
+    candidates.push({
+      id: "z-image-turbo",
+      label: "Z-Image-Turbo 9-Step（Q8 DiT · 写实极速）",
+      family: "zimage",
+      modelDir: zImageTurboDir,
+      isTurboModel: true,
+      defaultSteps: 9,
+    });
+  }
+
   // Respect explicit QI_MODEL_DIR override if provided
   if (process.env.QI_MODEL_DIR) {
     const customDir = process.env.QI_MODEL_DIR;

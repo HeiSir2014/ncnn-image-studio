@@ -512,6 +512,12 @@ export async function handleOpenAIGenerations(
     }
 
     const isEdit = refBuffers.length > 0;
+    if (isEdit && preset.family === "zimage") {
+      return errorResponse(
+        `Model '${preset.id}' is text-to-image only and does not support reference image editing; please select a qwen-image-2.1 model.`,
+        400
+      );
+    }
     let width: number;
     let height: number;
     let steps: number | undefined;
@@ -788,6 +794,12 @@ export async function handleOpenAIEdits(
   }
   if (refBuffers.length > 10) {
     return errorResponse("Maximum 10 reference images supported", 400);
+  }
+  if (refBuffers.length > 0 && preset.family === "zimage") {
+    return errorResponse(
+      `Model '${preset.id}' is text-to-image only and does not support reference image editing; please select a qwen-image-2.1 model.`,
+      400
+    );
   }
 
   if (inFlightJobs >= cfg.maxQueueDepth || engine.status().queuedJobs >= cfg.maxQueueDepth) {
