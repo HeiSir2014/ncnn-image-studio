@@ -2,9 +2,16 @@
 
 [简体中文](README.md) | **English**
 
-A **zero-Python, zero-compile** local AI Image Generation & Multi-Reference Editing Studio powered by **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)**.
+A **zero-Python, zero-compile** local **Multi-Model AI Image & Synchronized Audio-Video Studio** powered by **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)**.
 
-Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, featuring an **OpenAI-compatible Images API**, **native RGBA transparent image generation**, **Unified ControlNet**, **Dual-Mode Smart Cutout (Server BiRefNet Vulkan GPU + Browser-Local ncnn WASM)**, **DeepSeek Vision Prompt Optimizer**, and a **Gateway + Heterogeneous GPU Worker Cluster** with **Encode → Denoise pipeline disaggregation & direct LAN transfer**.
+Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, unifying four generative model families and dual-mode matting under one Studio & Gateway cluster:
+- **Qwen-Image-2.1**: 4-Step / 8-Step T2I, 1–10 multi-reference editing, Unified ControlNet (Clay/Depth/Canny/Pose), and native 4-channel RGBA transparency;
+- **Z-Image-Turbo**: ultra-fast 9-step T2I up to 4MP (`2048×2048`) resident on 16 GB VRAM;
+- **MiniMax H3-Image**: 6-step cinematic T2I & up to 10-image reference editing (`<Picture {n}>`);
+- **MiniMax H3-Video**: Q4_1 DiT + Q4_1 Video VAE synchronized audio-video generation (T2VA / FL2VA / Ref2VA + 48kHz stereo audio) with a **LibTV-inspired Video Studio (`/video`)** storyboard & FFmpeg timeline concat;
+- **BiRefNet Dual-Mode Cutout**: Server `BiRefNet_dynamic` Vulkan GPU + browser-local `BiRefNet_lite` ncnn WASM.
+
+Also ships with **4 pure-Rust zero-Python ComfyUI → ncnn converters** (`tools/{qwenimage,zimage,h3image,h3video}-convert`), **OpenAI-compatible Images & Video APIs**, **DeepSeek Vision Prompt Optimizer**, and a **Heterogeneous Multi-Model Gateway + GPU Worker Cluster** where Qwen-only nodes coexist seamlessly with full-model GPU nodes.
 
 ---
 
@@ -21,19 +28,21 @@ Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, fea
     - `1024×1024` T2I (Hot, 4-Step): **~12.3 s** end-to-end HTTP
     - `1024×1024` Image Edit (Hot, 4-Step): **~28.2 s** end-to-end HTTP (KV Cache 100% in VRAM)
     - `1920×1080` 16:9 Wide: Seamless tiled VAE decode with **0 OOM**
-- **Unified OpenAI-Compatible API + Advanced Extensions**:
-  - `POST /v1/images/generations` — Text-to-Image, JSON Multi-Reference Editing (`images: string[]`, 1–10 images), ControlNet (`control_image` + `control_scale`), native RGBA transparent output, SSE streaming progress & cancellation.
+- **Unified OpenAI-Compatible Images API + Video Generation & Concat API**:
+  - `POST /v1/images/generations` — Multi-engine T2I (`qwen-image-2.1-*`, `z-image-turbo`, `minimax-h3-image`), JSON Multi-Reference Editing (1–10 images), ControlNet (`control_image` + `control_scale`), native RGBA transparent output, SSE streaming progress & cancellation.
   - `POST /v1/images/edits` — Multipart Multi-Reference Editing (1–10 images).
-  - `POST /v1/images/cutout` — High-precision background removal powered by `BiRefNet_dynamic` with custom Vulkan `MatMul` / `ExpandDims` / `DeformableConv2D` ops + BF16/FP16 CoopMat (**~165 ms** pure inference / **~211 ms** end-to-end on RTX 4070 Ti SUPER), supporting explicit `response_format` (`binary` / `b64_json`) + HTTP `Accept` content negotiation and optional grayscale mask output.
-  - `GET /v1/models`, `GET /openapi.json`, `GET /health`, `POST /api/unload`, `POST /api/optimize-prompt`.
+  - `POST /v1/videos/generations` — MiniMax H3-Video synchronized audio-video generation (`t2va` / `fl2va` / `ref2va`) with `/files/*` keyframe/ref reuse, real-time SSE progress, and cancellation.
+  - `POST /v1/videos/concat` — FFmpeg timeline stitching into a `+faststart` MP4 movie.
+  - `POST /v1/images/cutout` — High-precision background removal powered by `BiRefNet_dynamic` (**~165 ms** pure inference / **~211 ms** end-to-end on RTX 4070 Ti SUPER), supporting explicit `response_format` (`binary` / `b64_json`) + HTTP `Accept` negotiation and optional grayscale mask.
+  - `GET /v1/models`, `GET /openapi.json`, `GET /health` (includes per-model `onlineWorkers`, `capabilities`, and `videoAvailable`), `POST /api/unload`, `POST /api/optimize-prompt`.
 - **Modern Studio WebUI** (`server/ui/index.html` + `server/ui/wasm/`):
-  - History API SPA routing (`/`, `/works`, `/tasks`, `/cutout`, `/nodes`, `/docs`) with full reload and back/forward support;
-  - **Smart Cutout Studio (`/cutout`)**: Seamlessly switches between server-side `BiRefNet_dynamic` Vulkan GPU and **browser-local `BiRefNet_lite` ncnn WASM** (SIMD128 + pthreads with mobile single-thread zero-copy fallback, Cache Storage persistence, proxy downscale + full-resolution alpha compositing, backdrop swatches, gesture-aware split slider, and send-to-create);
-  - Before / After split comparison slider, full-original Lightbox with per-image node/seed/timings attribution, DeepSeek Vision Prompt Optimizer with 1-click Undo, Style Presets, 1-Click Remix, Favorites, Dark/Light themes, interactive API Docs, and Cluster Monitor.
-- **Pluggable Multi-Engine & Disaggregated Heterogeneous GPU Cluster**:
-  - Clean `EngineDriver` + `EngineRegistry` abstraction (`server/src/engines/`) with **L1 Vision/VAE & L2 Condition Disk LRU Cache** (`QI_DISK_CACHE_MB`) for fast reference-image and repeated-prompt reuse;
-  - Supports **Standalone**, **Gateway (CPU VPS, no GPU required)**, and **Worker (outbound WSS GPU nodes with ETA-aware scheduling & parallel batch fan-out)**;
-  - **Encode → Denoise Pipeline Disaggregation (`QI_WORKER_ROLES`)**: Run high-memory/unified-memory nodes as `encode` and 12 GB discrete GPUs as `denoise` (or `denoise,full`), transferring `QIC1` condition blobs directly over LAN HTTP (`QI_WORKER_LAN_PORT`) with cross-node KV cache affinity fast paths and pipeline overlap.
+  - History API SPA routing (`/`, `/video`, `/cutout`, `/works`, `/tasks`, `/dashboard`, `/nodes`, `/docs`) with full reload and back/forward support;
+  - **Capability-Aware Create View (`/`)**: Displays online node counts per image model and dynamically adapts reference-image, negative-prompt, and ControlNet hints per model family;
+  - **Video Studio (`/video`)**: LibTV-inspired 3-zone workbench—left asset tray (1-click First/Last/Ref binding), center storyboard shot cards (T2VA/FL2VA/Ref2VA, SSE progress, inline `<video>` with HTTP Range scrubbing), and bottom FFmpeg timeline concat strip;
+  - **Smart Cutout Studio (`/cutout`)**: Server `BiRefNet_dynamic` Vulkan GPU + **browser-local `BiRefNet_lite` ncnn WASM** (SIMD128 + pthreads with mobile single-thread fallback).
+- **Pluggable Multi-Engine & Heterogeneous Multi-Model Cluster**:
+  - Unified `EngineRegistry` (`QwenDriver`, `ZImageDriver`, `H3ImageDriver`) + isolated subprocess `H3VideoRunner` (`bin/h3-ncnn-vulkan`, unloads image VRAM before run, guarantees 100% VRAM reclamation on exit/cancel);
+  - **Heterogeneous Multi-Model `WorkerHub`**: Qwen-only workers (e.g., Apple Silicon / 12 GB GPUs) and full-model 16 GB+ workers coexist cleanly via per-model EWMA tracking, cross-family switch penalties, exclusive-model scarcity bias, video-busy VRAM avoidance, and `Qwen-Image-2.1` **Encode → Denoise pipeline disaggregation (`QIC1` + LAN HTTP direct transfer)**.
 
 ---
 
@@ -43,16 +52,15 @@ Runs on **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** GPUs via Vulkan, fea
 
 ```mermaid
 flowchart LR
-    UI["Studio WebUI (SPA)<br/>Create · Works · Cutout · Nodes · Docs"] --> API["Bun HTTP/WS Server<br/>OpenAI API · Auth · SQLite · SSE · COOP/COEP"]
+    UI["Studio WebUI (SPA)<br/>Create · Video · Cutout · Works · Nodes · Docs"] --> API["Bun HTTP/WS Server<br/>Images/Videos API · Auth · SQLite · SSE · Range"]
     UI -.->|"Zero-Server-Load Cutout"| WASM["Browser ncnn WASM<br/>BiRefNet_lite SIMD128+pthreads"]
     Client["OpenAI SDK / curl"] --> API
-    API -->|"Standalone"| Reg["EngineRegistry<br/>Resident VRAM · L1/L2 Disk LRU · Idle Unload"]
-    API -.->|"Gateway Cluster (WSS)"| Hub["WorkerHub<br/>ETA Planner · Encode→Denoise · Batch Fan-Out"]
-    Hub -.-> WFull["Full GPU Worker<br/>(16GB+ Full Pipeline)"]
-    Hub -.-> WEnc["Encode Worker<br/>(Text/Vision/VAE Enc)"]
-    Hub -.-> WDen["Denoise Worker<br/>(12GB+ DiT+VAE Dec)"]
-    WEnc -.->|"Same-LAN QIC1 HTTP Direct"| WDen
-    Reg --> Qwen["QwenDriver & Cutout<br/>qwenimage_native.node -> libqwenimage_c"]
+    API -->|"Standalone"| Reg["EngineRegistry + H3VideoRunner<br/>Resident VRAM · L1/L2 Disk LRU · Idle Unload"]
+    API -.->|"Gateway Cluster (WSS)"| Hub["WorkerHub Multi-Model Planner<br/>Model Routing · Switch Avoidance · Video Dispatch"]
+    Hub -.-> WFull["Full-Model GPU Worker (16GB+)<br/>Qwen · Z-Image · H3-Image · H3-Video"]
+    Hub -.-> WQwen["Qwen-Only GPU Worker<br/>(Apple Silicon / 12GB GPU)"]
+    Reg --> Drivers["Qwen / Z-Image / H3-Image / Cutout<br/>napi-rs -> bin/*_c.{dll,so,dylib}"]
+    Reg --> H3V["H3VideoRunner (Isolated Process)<br/>bin/h3-ncnn-vulkan"]
 ```
 
 ---
@@ -178,8 +186,10 @@ bun run worker
 | `QI_BACKEND` | `c_api` | Inference backend: `c_api` (resident shared lib, recommended) or `cli` |
 | `QI_IDLE_UNLOAD_SEC` | `300` | Auto-unload VRAM after N idle seconds (`0` = never unload) |
 | `QI_GPU_ID` | auto | Vulkan GPU device index (`-1` = CPU) |
-| `QI_DLL_PATH` | auto | Override `qwenimage_c.{dll,so,dylib}` path (auto-searches `bin/` → `server/native/` → build dir) |
-| `QI_MODEL_DIR` | auto | Override custom model directory |
+| `QI_DLL_PATH` | auto | Override `qwenimage_c.{dll,so,dylib}` path (`bin/` hosts `qwenimage_c`, `zimage_c`, `h3image_c`, and `h3-ncnn-vulkan`) |
+| `QI_MODEL_DIR` | auto | Override custom Qwen model directory |
+| `H3VIDEO_BIN_PATH` | auto | Override `h3-ncnn-vulkan` executable path (defaults to `bin/`) |
+| `H3VIDEO_MODEL_DIR` | auto | Override MiniMax H3-Video model directory (auto-detects `models/h3-turbo8` → `models/h3`) |
 | `QI_CUTOUT_MODEL_DIR` | `models/birefnet-dynamic` | BiRefNet_dynamic cutout model directory (cutout auto-disables if absent) |
 | `HF_ENDPOINT` | `https://huggingface.co` | HuggingFace endpoint/mirror URL |
 | `HF_TOKEN` | empty | Optional HuggingFace access token |
@@ -253,7 +263,7 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 
 ## Documentation & Benchmarks
 
-- [**System & Technical Architecture (v0.2.0)**](docs/architecture.md)
+- [**System & Technical Architecture (v0.3.0)**](docs/architecture.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader Autotuning Report](docs/bf16-profiling-report.md)
 - [10-Case SOTA Studio Evaluation Report (T2I & Multi-Ref Editing)](docs/sota-evaluation-report.md)
 - [Quantization & Zero-Python API Design Plan](docs/quantization-and-api-plan.md)
@@ -265,6 +275,6 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 
 ## Credits & License
 
-- Base model: [Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1) (Apache-2.0)
-- Inference engine upstream: [nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
+- Base models: [Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1) (Apache-2.0), Z-Image-Turbo, MiniMax H3-Image / H3-Video, BiRefNet
+- Inference engines upstream: [nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan), [nihui/zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan), [nihui/h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan), [nihui/h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
 - 4-Step LoRA: [alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs)

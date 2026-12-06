@@ -1,12 +1,12 @@
 # ncnn-image-studio 工程与技术文档索引
 
-本目录记录了 `ncnn-image-studio` 项目的整体系统架构、量化加速方案、异构分布式集群流水线、智能抠图双引擎、基准测试与综合评测报告。
+本目录记录了 `ncnn-image-studio` 多模型图像与音画同步视频工作台（Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / BiRefNet）的系统架构、量化加速方案、异构多模型集群调度、基准测试与综合评测报告。
 
 ## 文档导航
 
 | 文档 | 内容摘要 | 状态 |
 | :--- | :--- | :---: |
-| [architecture.md](architecture.md) | **最新系统技术架构总览**：四层零 Python 栈、Dynamic-Q4 & CoopMat 引擎、L1/L2 磁盘 LRU 缓存、Encode→Denoise 分布式流水线拆解（QIC1 + LAN 直传）、双模智能抠图（Vulkan GPU + 浏览器 WASM）与安全边界 | 最新 (v0.2.0) |
+| [architecture.md](architecture.md) | **最新系统技术架构总览**：四层零 Python 多引擎栈（Qwen / Z-Image / H3-Image / H3-Video / BiRefNet）、异构多模型集群调度、Encode→Denoise 拆解（QIC1 + LAN 直传）、视频工坊与浏览器 WASM 抠图 | 最新 (v0.3.0) |
 | [bf16-profiling-report.md](bf16-profiling-report.md) | 16 GB 消费级 Vulkan GPU 上 BF16 / Q8 / Dynamic-Q4 / 4-Step LoRA / Shader 调优全量基准测试（T2I、Edit、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
 | [sota-evaluation-report.md](sota-evaluation-report.md) | 10 项 SOTA 文生图与多图参考编辑综合评测报告 | 已完成 |
 | [quantization-and-api-plan.md](quantization-and-api-plan.md) | Qwen-Image-2.1 真实 `.ncnn.param` 图结构分析、W8A16 / Dynamic W4A16 量化方案、Vulkan Shader 演进与零 Python API 设计里程碑 | 已落地 |
@@ -23,16 +23,21 @@ ncnn-image-studio/
 ├── .env.example                    # 环境变量配置模板（单机 / 网关 / Worker / Encode→Denoise / 缓存 / 抠图）
 ├── .github/workflows/release.yml   # Windows / Linux / macOS arm64 三端原生库自动编译发布 CI
 ├── docs/                           # 架构设计、量化方案、评测报告与工程技术文档
-├── qwenimage-ncnn-vulkan/          # Git Submodule：伴生 C++ Vulkan 引擎（develop 分支，含 C ABI / QIC1 / BiRefNet）
+├── bin/                            # 统一运行时原生引擎目录（qwenimage_c / zimage_c / h3image_c / h3-ncnn-vulkan）
+├── qwenimage-ncnn-vulkan/          # Git Submodule：Qwen-Image-2.1 + BiRefNet C++ Vulkan 引擎
 ├── server/                         # 零 Python 服务层：Bun + TypeScript + Rust (napi-rs) + Studio WebUI
-│   ├── native/                     # Rust napi-rs 插件（封装 qwenimage_c.{dll,so,dylib}）
+│   ├── native/                     # Rust napi-rs 插件（统一封装 Qwen / Z-Image / H3-Image / Cutout C ABI）
 │   ├── src/
-│   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent（反向 WSS、ETA 调度、Encode→Denoise 拆解与 LAN 直传）
-│   │   ├── engines/                # 可插拔 EngineDriver / QwenDriver / EngineRegistry
-│   │   └── routes/                 # /v1/images/generations、/v1/images/edits、/v1/images/cutout 等路由
-│   └── ui/                         # 零构建 Studio WebUI（index.html + wasm/ 浏览器本地 BiRefNet_lite 抠图引擎）
+│   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent（异构多模型调度、视频协议、Encode→Denoise）
+│   │   ├── engines/                # QwenDriver / ZImageDriver / H3ImageDriver / H3VideoRunner / EngineRegistry
+│   │   └── routes/                 # /v1/images/generations、/v1/images/edits、/v1/videos/*、/v1/images/cutout
+│   └── ui/                         # 零构建 Studio WebUI（创作 + 视频工坊 + 抠图 + 看板 + 节点监控）
 └── tools/
-    └── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+    ├── qwenimage-convert/          # Rust 零 Python ComfyUI -> ncnn 转换器（Qwen-Image-2.1）
+    ├── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+    ├── zimage-convert/             # Rust 零 Python ComfyUI -> ncnn 转换器（Z-Image-Turbo）
+    ├── h3image-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Image）
+    └── h3video-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Video）
 ```
 
 ## 核心设计原则

@@ -2,9 +2,16 @@
 
 **简体中文** | [English](README.en.md)
 
-**零 Python、零本地编译**的高性能本地 AI 文生图与多图参考编辑工作台，基于 **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)** 构建。
+**零 Python、零本地编译**的高性能本地 **多模型 AI 图像与音画同步视频创作工作台**，基于 **Bun + TypeScript + Rust (`napi-rs`) + C ABI (`ncnn-vulkan`)** 构建。
 
-支持 **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** 跨平台 Vulkan GPU 推理，内置 **OpenAI 标准兼容接口**、**原生 RGBA 透明图生成**、**Unified ControlNet（白模/深度/线稿/姿态等）**、**双模智能抠图（服务端 BiRefNet Vulkan GPU + 浏览器本地 ncnn WASM）**、**DeepSeek 视觉提示词优化**，以及支持 **Encode → Denoise 流水线拆解与内网直传** 的异构多 GPU 反向 WebSocket 集群调度。
+支持 **NVIDIA / AMD / Intel / Apple Silicon (MoltenVK)** 跨平台 Vulkan GPU 推理，现已统一集成四大生成模型家族与双模智能抠图：
+- **Qwen-Image-2.1**：4-Step / 8-Step 文生图、1–10 张多图参考编辑、Unified ControlNet（白模/深度/线稿/姿态）与原生 RGBA 透明图；
+- **Z-Image-Turbo**：9-Step 极速写实文生图，单卡常驻支持至 4MP (`2048×2048`)；
+- **MiniMax H3-Image**：6-Step 电影质感文生图与最多 10 张参考图编辑（`<Picture {n}>`）；
+- **MiniMax H3-Video**：Q4_1 音画同步视频生成（T2VA / FL2VA 首尾帧 / Ref2VA 主体参考 + 48kHz 立体声），内置 **LibTV 风格「🎬 视频工坊」** 分镜画布与 FFmpeg 时间轴成片拼接；
+- **BiRefNet 双模智能抠图**：服务端 `BiRefNet_dynamic` Vulkan GPU + 浏览器本地 `BiRefNet_lite` ncnn WASM。
+
+同时内置 **OpenAI 标准兼容接口**、**DeepSeek 视觉提示词优化**，以及支持 **异构多模型节点共存（如 Qwen-only 节点与全模型节点混跑）**、**跨家族切模避让** 与 **Encode → Denoise 流水线拆解** 的反向 WebSocket GPU 集群调度。
 
 ---
 
@@ -21,19 +28,22 @@
     - `1024×1024` 文生图（热态 4-Step）：**~12.3 s** 端到端 HTTP
     - `1024×1024` 图像编辑（热态 4-Step）：**~28.2 s** 端到端 HTTP（KV Cache 100% 驻留显存）
     - `1920×1080` 16:9 宽屏：常驻模式自动无缝分块 VAE 解码，**0 OOM**
-- **完整 OpenAI Images API 兼容 + 高级扩展**：
-  - `POST /v1/images/generations`：文生图、JSON 多图参考编辑（`images: string[]`，1–10 张）、ControlNet（`control_image` + `control_scale`）、原生 RGBA 透明背景图、SSE 实时进度流式输出与实时取消；
+- **完整 OpenAI Images API + 视频生成/拼接 API**：
+  - `POST /v1/images/generations`：支持 `qwen-image-2.1-*`、`z-image-turbo`、`minimax-h3-image` 多引擎统一下发，支持 JSON 多图参考编辑（1–10 张）、ControlNet（`control_image` + `control_scale`）、原生 RGBA 透明背景图、SSE 实时进度与取消；
   - `POST /v1/images/edits`：标准 Multipart 多参考图编辑（1–10 张）；
-  - `POST /v1/images/cutout`：高精度 `BiRefNet_dynamic` ncnn Vulkan 智能抠图（自研 `MatMul` / `ExpandDims` / `DeformableConv2D` Vulkan 算子 + BF16/FP16 CoopMat，RTX 4070 Ti SUPER 实测 **~165 ms** 纯推理 / **~211 ms** 端到端，支持白底/透明、显式 `response_format` + `Accept` 内容协商直出二进制或 JSON + 灰度 Mask）；
-  - `GET /v1/models`、`GET /openapi.json`、`GET /health`、`POST /api/unload`、`POST /api/optimize-prompt`。
+  - `POST /v1/videos/generations`：MiniMax H3-Video 音画同步视频生成（`t2va` / `fl2va` / `ref2va`，支持复用 `/files/*` 图片作为首尾帧或参考图、SSE 实时步进/VAE/混流进度与实时取消）；
+  - `POST /v1/videos/concat`：基于 FFmpeg 将多段分镜视频无损或转码拼接为带 `+faststart` 的完整 MP4 成片；
+  - `POST /v1/images/cutout`：高精度 `BiRefNet_dynamic` ncnn Vulkan 智能抠图（RTX 4070 Ti SUPER 实测 **~165 ms** 纯推理 / **~211 ms** 端到端，支持白底/透明、显式 `response_format` + `Accept` 内容协商直出二进制或 JSON + 灰度 Mask）；
+  - `GET /v1/models`、`GET /openapi.json`、`GET /health`（含各模型在线节点数、`capabilities` 与 `videoAvailable`）、`POST /api/unload`、`POST /api/optimize-prompt`。
 - **现代 Studio WebUI**（`server/ui/index.html` + `server/ui/wasm/`）：
-  - History API 多页面路由（`/`、`/works`、`/tasks`、`/cutout`、`/nodes`、`/docs`），支持刷新与前进/后退；
-  - **Smart Cutout Studio（`/cutout`）**：同时支持服务端 `BiRefNet_dynamic` Vulkan GPU 与**浏览器本地 `BiRefNet_lite` ncnn WASM**（SIMD128 + pthreads 多线程 / 移动端单线程零拷贝回退、Cache Storage 持久化缓存、代理缩图推理 + 全分辨率原图合成、纯色/透明背景切换、手势分屏对比滑块与一键发送到创作）；
-  - 原图 / 成图分屏对比滑块（Before / After Slider）、全原图预览 Lightbox、单图节点/Seed/耗时精准归属与一键同款（Remix）、DeepSeek 视觉提示词优化（支持参考图理解 + 一键撤回）、风格预设、收藏筛选、暗黑/浅色主题与交互式 API 文档。
-- **可插拔多引擎 + 异构分布式集群与流水线拆解**：
-  - 抽象 `EngineDriver` + `EngineRegistry`（`server/src/engines/`），内置 **L1 Vision/VAE 与 L2 Condition 磁盘 LRU 缓存**（`QI_DISK_CACHE_MB`），显著加速参考图复用与重复提示词抽卡；
-  - 支持 **Standalone（单机）**、**Gateway（公网轻量网关，无需 GPU）**、**Worker（出站 WSS 反向注册，ETA 感知调度 + Batch 多图并行 Fan-out）**；
-  - **Encode → Denoise 流水线拆解（`QI_WORKER_ROLES`）**：支持将大内存/统一内存节点配置为 `encode`、12 GB 独显配置为 `denoise`（或 `denoise,full`），通过 `QIC1` 二进制条件包 + **同局域网 HTTP 直传（`QI_WORKER_LAN_PORT`）** 与 **跨节点 KV Cache 亲和快路径** 实现编码与去噪流水线重叠，避免 12 GB 显卡反复卸载/重载权重。
+  - History API 多页面路由（`/`、`/video`、`/cutout`、`/works`、`/tasks`、`/dashboard`、`/nodes`、`/docs`），支持刷新与前进/后退；
+  - **模型能力联动创作页（`/`）**：自动过滤在线图像模型并展示各模型在线节点数，切换 `Qwen-Image-2.1` / `Z-Image-Turbo` / `MiniMax H3-Image` 时按模型 `capabilities` 动态调整参考图、负面词与 ControlNet 提示；
+  - **🎬 视频工坊（`/video`）**：参考 LibTV 三区工作台设计——左侧作品素材托盘（一键绑定首帧/尾帧/参考图）、中间分镜画布（T2VA/FL2VA/Ref2VA、SSE 实时进度条与内嵌播放）、底部时间轴轨道（顺序调整 + FFmpeg 一键拼接成片，`/files/*` 原生支持 HTTP Range 拖拽播放）；
+  - **Smart Cutout Studio（`/cutout`）**：服务端 `BiRefNet_dynamic` Vulkan GPU + **浏览器本地 `BiRefNet_lite` ncnn WASM**（SIMD128 + pthreads / 移动端单线程回退、Cache Storage 缓存、代理缩图推理 + 全分辨率原图合成）；
+  - 原图 / 成图分屏对比滑块、全原图 Lightbox、单图节点/Seed/耗时精准归属与一键同款（Remix）、DeepSeek 视觉提示词优化与一键撤回、运营看板与集群监控。
+- **可插拔多引擎 + 异构多模型分布式集群**：
+  - 抽象 `EngineDriver` + `EngineRegistry`（`server/src/engines/`），统一纳管 `QwenDriver`、`ZImageDriver`、`H3ImageDriver` 与独立子进程隔离的 `H3VideoRunner`（跑视频前自动释放常驻图像显存、任务结束 100% 回收 VRAM、支持毫秒级 `kill` 取消）；
+  - **异构多模型调度（`WorkerHub`）**：支持仅部署 Qwen 的轻节点（如 Apple Silicon / 12 GB 显卡）与部署全模型（Qwen + Z-Image + H3-Image + H3-Video）的 16 GB+ 主节点无缝混跑——按模型隔离 EWMA 速度统计、跨家族切模惩罚、独占模型节点保护偏置、视频渲染期间显存占用避让，以及 `Qwen-Image-2.1` 专属的 **Encode → Denoise 流水线拆解（`QIC1` + 局域网直传）**。
 
 ---
 
@@ -101,16 +111,15 @@ cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
 
 ```mermaid
 flowchart LR
-    UI["Studio WebUI (SPA)<br/>创作 · 作品 · 抠图 · 节点 · 文档"] --> API["Bun HTTP/WS Server<br/>OpenAI API · Auth · SQLite · SSE · COOP/COEP"]
+    UI["Studio WebUI (SPA)<br/>创作 · 视频工坊 · 抠图 · 作品 · 看板 · 节点"] --> API["Bun HTTP/WS Server<br/>Images/Videos API · Auth · SQLite · SSE · Range"]
     UI -.->|"本地零负载抠图"| WASM["Browser ncnn WASM<br/>BiRefNet_lite SIMD128+pthreads"]
     Client["OpenAI SDK / curl"] --> API
-    API -->|"Standalone 本地"| Reg["EngineRegistry<br/>常驻显存 · L1/L2 Disk LRU · 空闲卸载"]
-    API -.->|"Gateway 集群 (反向 WSS)"| Hub["WorkerHub<br/>ETA 调度 · Encode→Denoise · Batch 并行"]
-    Hub -.-> WFull["Full GPU Worker<br/>(16GB+ 全链路)"]
-    Hub -.-> WEnc["Encode Worker<br/>(Text/Vision/VAE Enc)"]
-    Hub -.-> WDen["Denoise Worker<br/>(12GB+ DiT+VAE Dec)"]
-    WEnc -.->|"同局域网 QIC1 HTTP 直传"| WDen
-    Reg --> Qwen["QwenDriver & Cutout<br/>qwenimage_native.node -> libqwenimage_c"]
+    API -->|"Standalone 本地"| Reg["EngineRegistry + H3VideoRunner<br/>常驻显存 · L1/L2 Disk LRU · 空闲卸载"]
+    API -.->|"Gateway 集群 (反向 WSS)"| Hub["WorkerHub 异构多模型调度<br/>模型路由 · 切模避让 · Encode→Denoise · 视频专派"]
+    Hub -.-> WFull["全模型 GPU Worker (16GB+)<br/>Qwen · Z-Image · H3-Image · H3-Video"]
+    Hub -.-> WQwen["Qwen-only GPU Worker<br/>(Apple Silicon / 12GB 独显)"]
+    Reg --> Drivers["Qwen / Z-Image / H3-Image / Cutout<br/>napi-rs -> bin/*_c.{dll,so,dylib}"]
+    Reg --> H3V["H3VideoRunner (隔离进程)<br/>bin/h3-ncnn-vulkan"]
 ```
 
 ---
@@ -236,8 +245,10 @@ bun run worker
 | `QI_BACKEND` | `c_api` | 推理后端：`c_api`（常驻动态库，推荐）或 `cli` |
 | `QI_IDLE_UNLOAD_SEC` | `300` | 空闲自动释放显存秒数（`0` 表示永不卸载） |
 | `QI_GPU_ID` | 自动选择 | 指定 Vulkan GPU 设备索引（`-1` 为 CPU） |
-| `QI_DLL_PATH` | 自动查找 | 手动指定 `qwenimage_c.{dll,so,dylib}` 路径（默认依次查找 `bin/` → `server/native/` → 源码构建目录） |
-| `QI_MODEL_DIR` | 自动探测 | 手动指定自定义模型目录 |
+| `QI_DLL_PATH` | 自动查找 | 手动指定 `qwenimage_c.{dll,so,dylib}` 路径（`bin/` 统一存放 `qwenimage_c` / `zimage_c` / `h3image_c` / `h3-ncnn-vulkan`） |
+| `QI_MODEL_DIR` | 自动探测 | 手动指定自定义 Qwen 模型目录 |
+| `H3VIDEO_BIN_PATH` | 自动查找 | 手动指定 `h3-ncnn-vulkan` 可执行文件路径（默认优先 `bin/`） |
+| `H3VIDEO_MODEL_DIR` | 自动探测 | 手动指定 MiniMax H3-Video 模型目录（默认依次探测 `models/h3-turbo8` → `models/h3`） |
 | `QI_CUTOUT_MODEL_DIR` | `models/birefnet-dynamic` | BiRefNet_dynamic 智能抠图模型目录（缺件时自动禁用抠图，不影响生图） |
 | `HF_ENDPOINT` | `https://huggingface.co` | 模型下载镜像源（如 `https://hf-mirror.com`） |
 | `HF_TOKEN` | 空 | HuggingFace Access Token（可选） |
@@ -266,13 +277,15 @@ bun run worker
 
 | 端点 | 方法 | 用途 |
 | :--- | :---: | :--- |
-| `/v1/images/generations` | `POST` | 文生图 / JSON 多参考图编辑（`images: string[]`） / ControlNet / SSE 流式进度 |
+| `/v1/images/generations` | `POST` | 多模型文生图（`qwen-image-2.1-*` / `z-image-turbo` / `minimax-h3-image`） / 多参考图编辑 / ControlNet / SSE 流式进度 |
 | `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图进行编辑 |
+| `/v1/videos/generations` | `POST` | MiniMax H3-Video 音画同步视频生成（`t2va` / `fl2va` / `ref2va`，支持 SSE 实时进度与取消） |
+| `/v1/videos/concat` | `POST` | 基于 FFmpeg 拼接时间轴上的多段视频为完整 MP4 成片 |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic 高精度智能抠图（支持 `response_format=binary\|b64_json` 与 `Accept` 协商） |
 | `/v1/models` | `GET` | 查询当前已就绪的模型预设列表 |
 | `/api/optimize-prompt` | `POST` | DeepSeek 视觉提示词润色 |
 | `/api/unload` | `POST` | 手动立即释放 GPU 显存 |
-| `/health` | `GET` | 健康检查、队列深度与节点状态 |
+| `/health` | `GET` | 健康检查、模型在线节点数、能力矩阵、`videoAvailable` 与集群状态 |
 | `/openapi.json` | `GET` | 导出 OpenAPI 3.1 JSON 规范 |
 
 ### cURL 快速调用示例
@@ -295,6 +308,18 @@ curl -X POST http://127.0.0.1:8787/v1/images/cutout \
 curl -X POST http://127.0.0.1:8787/v1/images/cutout \
   -H "Accept: application/json" \
   -F "image=@input.jpg" -F "bg=transparent" -F "response_format=b64_json" -F "return_mask=1"
+
+# MiniMax H3-Video 音画同步视频生成（T2VA / FL2VA / Ref2VA）
+curl -X POST http://127.0.0.1:8787/v1/videos/generations \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mode": "t2va",
+    "prompt": "雨夜霓虹街头，撑透明雨伞的女孩缓缓抬头看向镜头，轻声说好久不见，背景细密雨声",
+    "width": 384,
+    "height": 256,
+    "frames": 56,
+    "steps": 16
+  }'
 ```
 
 ---
@@ -342,9 +367,10 @@ ncnn-image-studio/
 │   │   ├── openapi.ts              # OpenAI 兼容 OpenAPI 3.1 规范生成
 │   │   ├── optimizer.ts            # DeepSeek 视觉提示词优化器
 │   │   ├── history.ts              # SQLite 历史记录、参考图持久化与收藏
-│   │   ├── engines/                # 可插拔 EngineDriver / QwenDriver / EngineRegistry
-│   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent 反向 WSS 集群协议
+│   │   ├── engines/                # 可插拔多引擎：QwenDriver / ZImageDriver / H3ImageDriver / H3VideoRunner / EngineRegistry
+│   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent（异构多模型调度、视频协议、Encode→Denoise）
 │   │   ├── routes/openai.ts        # /v1/images/generations & /v1/images/edits（含 SSE 流式）
+│   │   ├── routes/video.ts         # /v1/videos/generations & /v1/videos/concat（H3-Video SSE + FFmpeg 拼接）
 │   │   └── routes/cutout.ts        # /v1/images/cutout（BiRefNet 智能抠图，binary / b64_json 协商）
 │   ├── native/                     # Rust napi-rs 原生插件（封装 C ABI 动态库）
 │   └── ui/                         # 零构建 Studio WebUI（index.html + wasm/ 浏览器本地 BiRefNet_lite 抠图）
@@ -361,7 +387,7 @@ ncnn-image-studio/
 
 ## 技术文档与评测报告
 
-- [**最新系统技术架构总览（v0.2.0）**](docs/architecture.md)
+- [**最新系统技术架构总览（v0.3.0）**](docs/architecture.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader 调优基准报告](docs/bf16-profiling-report.md)
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
 - [量化加速与零 Python API 架构设计计划](docs/quantization-and-api-plan.md)
@@ -373,6 +399,6 @@ ncnn-image-studio/
 
 ## 致谢与许可
 
-- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）
-- 推理引擎上游：[nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
+- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）、Z-Image-Turbo、MiniMax H3-Image / H3-Video、BiRefNet
+- 推理引擎上游：[nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan)、[nihui/zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan)、[nihui/h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan)、[nihui/h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
 - 4-Step 加速 LoRA：[alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs)

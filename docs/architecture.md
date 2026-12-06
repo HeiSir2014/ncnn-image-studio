@@ -1,7 +1,7 @@
 # ncnn-image-studio 技术架构文档
 
-> **版本**：v0.2.0  
-> **定位**：零 Python、零本地编译、跨平台 Vulkan GPU 的高性能本地 AI 图像生成、多参考图编辑与高精度智能抠图平台，支持单机常驻与异构多 GPU 分布式流水线拆解（Encode → Denoise Disaggregation）。
+> **版本**：v0.3.0  
+> **定位**：零 Python、零本地编译、跨平台 Vulkan GPU 的高性能本地 **多模型 AI 图像与音画同步视频创作平台**（Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / BiRefNet），支持单机常驻与异构多模型 GPU 分布式集群调度。
 
 ---
 
@@ -12,25 +12,26 @@
 ```mermaid
 flowchart TB
     subgraph Client["前端与客户端层 (Browser / SDK)"]
-        WebUI["Studio WebUI (SPA)<br/>/ · /works · /tasks · /cutout · /nodes · /docs"]
+        WebUI["Studio WebUI (SPA)<br/>/ · /video · /cutout · /works · /tasks · /dashboard · /nodes · /docs"]
         WasmCutout["浏览器本地 WASM 抠图引擎<br/>BiRefNet_lite (512×512) · SIMD128 + pthreads / 1T Fallback"]
         SDK["OpenAI SDK / cURL / 第三方客户端"]
     end
 
     subgraph Server["服务与调度层 (Bun + TypeScript)"]
-        HTTP["Bun.serve HTTP/WS 网关<br/>OpenAI /v1/images/* · Auth · SSE · COOP/COEP · SQLite"]
-        Hub["WorkerHub 异构调度器<br/>ETA 感知 · Encode→Denoise 拆解 · Cache Affinity · Batch 并行"]
-        Reg["EngineRegistry<br/>可插拔 EngineDriver · 常驻管理 · 空闲自动卸载"]
+        HTTP["Bun.serve HTTP/WS 网关<br/>/v1/images/* · /v1/videos/* · Auth · SSE · Range · SQLite"]
+        Hub["WorkerHub 异构多模型调度器<br/>模型能力路由 · 跨家族切模避让 · 视频专派 · Encode→Denoise"]
+        Reg["EngineRegistry + H3VideoRunner<br/>Qwen / Z-Image / H3-Image 常驻 · H3-Video 隔离进程 · 空闲卸载"]
     end
 
-    subgraph Bridge["原生绑定层 (Rust napi-rs)"]
-        Napi["qwenimage_native.node<br/>单线程推理 Worker · 非阻塞 Promise · 流式日志与取消"]
+    subgraph Bridge["原生绑定与隔离执行层"]
+        Napi["qwenimage_native.node (Rust napi-rs)<br/>单线程推理 Worker · 非阻塞 Promise · 流式日志与取消"]
+        VideoProc["H3VideoRunner (隔离进程)<br/>bin/h3-ncnn-vulkan · 启动前释显存 · 退出 100% 回收 VRAM"]
     end
 
-    subgraph Engine["推理引擎层 (C++17 + ncnn-vulkan C ABI)"]
-        CApi["libqwenimage_c.{dll,so,dylib}<br/>QwenImagePipeline · EditPipeline · QIC1 序列化 · L1/L2 Disk LRU"]
-        CutoutApi["BiRefNet_dynamic C ABI<br/>自定义 MatMul/ExpandDims/DeformableConv2D Vulkan Ops"]
-        Vulkan["Vulkan Compute GPU<br/>64×128×32 CoopMat Tensor Core · NVIDIA / AMD / Intel / MoltenVK"]
+    subgraph Engine["推理引擎层 (C++17 + ncnn-vulkan)"]
+        CApi["bin/{qwenimage,zimage,h3image}_c.{dll,so,dylib}<br/>Qwen / Z-Image / H3-Image / BiRefNet C ABI"]
+        H3VBin["bin/h3-ncnn-vulkan<br/>Q4_1 DiT + Q4_1 Video VAE + 48kHz Audio VAE"]
+        Vulkan["Vulkan Compute GPU<br/>QuantGemm Q4_1/Q8_0 + CoopMat Tensor Core"]
     end
 
     WebUI --> HTTP
@@ -38,12 +39,13 @@ flowchart TB
     SDK --> HTTP
     HTTP -->|"Standalone 模式"| Reg
     HTTP -.->|"Gateway 模式 (反向 WSS)"| Hub
-    Hub -.->|"WorkerAgent (Full / Encode / Denoise)"| Reg
+    Hub -.->|"WorkerAgent (异构多模型)"| Reg
     Reg --> Napi
+    Reg --> VideoProc
     Napi --> CApi
-    Napi --> CutoutApi
+    VideoProc --> H3VBin
     CApi --> Vulkan
-    CutoutApi --> Vulkan
+    H3VBin --> Vulkan
 ```
 
 ---
@@ -121,11 +123,12 @@ sequenceDiagram
     GW-->>Client: 返回图片 / SSE 流式事件（含单图 seed、节点与耗时）
 ```
 
-### 3.3 异构 ETA 感知调度器（`WorkerHub`）
-- **Least Expected Completion Time (LECT)**：结合各节点的 EWMA 实时吞吐耗时、当前队列排队长度、模型热态/冷态切换开销、VRAM 余量与网络 RTT，综合估算每种候选计划（`full`、`denoise-cached`、`encode -> denoise`）的预期完成时间。
-- **流水线重叠（Pipeline Overlap）**：当目标 Denoiser 正在处理上一个任务时，Gateway 会提前向 Encoder 派发下一个任务的编码工作（`startDenoiseAt = max(encodeEta + transferPenalty, denQueueWait)`），使编码与去噪在时间上充分重叠。
-- **透明降级容错**：若 Denoiser 的本地条件缓存在派发间隙被淘汰（Evicted），Gateway 自动捕获 `condition_cache_miss` 并透明降级为 `encode -> denoise` 或 `full` 重试，客户端无感知。
-- **Batch 多图并行 Fan-out**：在 Gateway 集群模式下，当请求 `n > 1` 时，Gateway 自动将多张图拆分为独立子任务并行派发到多台可用 GPU Worker，并将每张图各自的 `seed`、`timings`、`workerId` 与 `backend` 持久化至 SQLite（`items_json`）。
+### 3.3 异构多模型 ETA 感知调度器（`WorkerHub`）
+- **多模型能力矩阵与严格路由**：每个 Worker 在 `worker.hello` 中上报本机就绪的模型预设（如 `qwen-image-2.1-*`、`z-image-turbo`、`minimax-h3-image`、`minimax-h3-video`），`WorkerHub` 通过 `capabilitiesForFamily(family)` 为 `/health` 与前端提供准确的模型能力声明；独占模型严格仅派发给具备该模型的节点，并在该节点进入 `draining` 或离线时自动隐藏。
+- **按模型隔离的 EWMA 与跨家族切模避让**：`WorkerSession.ewmaByModel` 按 `modelId` 独立统计吞吐速度；当节点当前热态模型与目标请求跨家族（如从 H3-Image 切到 Qwen）时施加跨家族切模惩罚（桌面端 `+25s` / Apple `+45s`），并对持有独占模型的节点施加温和保护偏置（`+6s`），使普通 Qwen 流量优先落到 Qwen-only 节点，保护 16 GB+ 主节点留在 H3 / Z-Image 热态。
+- **音画视频隔离执行与显存保护**：MiniMax H3-Video 通过 `video.frame` / `video.dispatch` / `video.progress` / `video.result` / `video.cancel` 协议专派给声明 `minimax-h3-video` 的节点；Worker 执行前自动卸载常驻图像引擎，并以独立子进程运行 `bin/h3-ncnn-vulkan`（退出或取消时 100% 释放 VRAM），期间 `WorkerHub` 为该节点施加 `+90s` 图像/抠图避让权重防止同卡 OOM。
+- **Encode → Denoise 流水线重叠（仅 `qwen-image-2.1`）**：当目标 Denoiser 正在处理上一个任务时，Gateway 提前向 Encoder 派发下一个任务的编码工作，实现编码与去噪时间重叠，并在 `condition_cache_miss` 时透明降级重试。
+- **Batch 多图并行 Fan-out**：当请求 `n > 1` 时，Gateway 自动将多张图拆分为独立子任务并行派发到多台可用 GPU Worker，并将每张图各自的 `seed`、`timings`、`workerId` 与 `backend` 持久化至 SQLite（`items_json`）。
 
 ---
 
@@ -151,7 +154,7 @@ Smart Cutout Studio（`/cutout`）与 `POST /v1/images/cutout` 提供**服务端
 
 ## 5. Studio WebUI 与数据持久化
 
-- **零构建单页应用**（`server/ui/index.html`）：基于浏览器原生 History API 路由（`/`、`/works`、`/tasks`、`/cutout`、`/nodes`、`/docs`），支持刷新与浏览器前进/后退。
+- **零构建单页应用**（`server/ui/index.html`）：基于浏览器原生 History API 路由（`/`、`/video`、`/cutout`、`/works`、`/tasks`、`/dashboard`、`/nodes`、`/docs`），包含模型能力联动创作页、LibTV 风格分镜与时间轴「🎬 视频工坊」以及双模智能抠图页；`/files/*` 支持 `.mp4`/`.webm` 的 HTTP `Range` (`206 Partial Content`) 拖拽播放。
 - **SQLite 持久化**（`server/src/history.ts`）：基于 `bun:sqlite`（WAL 模式），存储完整生成历史、每张子图的精确 `seed` / `timings` / `workerId` / `backend`（`items_json`）、参考图缩略图、收藏标记与磁盘配额自动清理（`QI_MAX_STORAGE_MB`）。
 - **安全与隐私边界**：
   - 鉴权支持 `Authorization: Bearer <API_KEY>`、HttpOnly Session Cookie 登录，以及独立的 `QI_WORKER_TOKENS` 集群接入与 LAN 条件直传鉴权；
