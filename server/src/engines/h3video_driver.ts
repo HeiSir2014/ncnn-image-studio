@@ -141,6 +141,30 @@ export class H3VideoRunner implements VideoRunner {
       if (this.gpuId !== undefined) {
         args.push("-g", String(this.gpuId));
       }
+      const envVramBudget = Number(process.env.H3VIDEO_VRAM_BUDGET_MB ?? 0);
+      let vramBudgetMb = Number.isFinite(envVramBudget) && envVramBudget > 0 ? Math.floor(envVramBudget) : 0;
+      if (vramBudgetMb === 0) {
+        try {
+          const smi = Bun.spawnSync(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            { stdout: "pipe", stderr: "ignore" }
+          );
+          if (smi.exitCode === 0) {
+            const lines = new TextDecoder().decode(smi.stdout).trim().split(/\r?\n/);
+            const idx = this.gpuId !== undefined && this.gpuId >= 0 ? this.gpuId : 0;
+            const freeMb = Number((lines[idx] ?? lines[0] ?? "").trim());
+            // Reserve 1024 MiB headroom for Windows DWM / browser / Vulkan allocator fragmentation
+            if (Number.isFinite(freeMb) && freeMb > 5120) {
+              vramBudgetMb = Math.floor(freeMb - 1024);
+            }
+          }
+        } catch {
+          // Non-NVIDIA GPU or nvidia-smi unavailable: keep auto budget
+        }
+      }
+      if (vramBudgetMb > 0) {
+        args.push("--vram-budget", String(vramBudgetMb));
+      }
       if (roughMode > 0) {
         args.push("--rough-mode", String(roughMode));
       }
