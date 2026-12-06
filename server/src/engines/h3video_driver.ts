@@ -108,7 +108,7 @@ export class H3VideoRunner implements VideoRunner {
         : Math.floor(Math.random() * 2147483647);
     const width = Math.max(256, Math.min(1280, Math.round(options.width / 32) * 32));
     const height = Math.max(256, Math.min(1280, Math.round(options.height / 32) * 32));
-    const frames = Math.max(24, Math.min(124, Math.round(options.frames)));
+    const frames = Math.max(24, Math.min(362, Math.round(options.frames)));
     const steps = Math.max(4, Math.min(40, Math.round(options.steps ?? 8)));
     const roughMode = Math.max(0, Math.min(3, Math.round(options.roughMode ?? 0)));
 

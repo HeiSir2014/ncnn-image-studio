@@ -193,7 +193,7 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     prompt: { type: "string", description: "Single-shot motion, camera & synchronized audio/dialogue prompt (use <Picture 1>, <Picture 2> for Ref2VA)" },
                     width: { type: "integer", default: 832, description: "Multiple of 32 (e.g. 384 or 832)" },
                     height: { type: "integer", default: 480, description: "Multiple of 32 (e.g. 256 or 480)" },
-                    frames: { type: "integer", default: 56, minimum: 24, maximum: 124, description: "Frames at 24fps (56 ≈ 2.3s, 88 ≈ 3.7s, 124 ≈ 5.2s)" },
+                    frames: { type: "integer", default: 56, minimum: 24, maximum: 362, description: "Frames at 24fps (56=2.3s, 88=3.7s, 124=5.2s, 158=6.6s, 243=10.1s, up to 362=15.1s; chain with /v1/videos/last-frame + /v1/videos/concat for 30s+)" },
                     steps: { type: "integer", default: 8, minimum: 4, maximum: 40 },
                     seed: { type: "integer" },
                     rough_mode: { type: "integer", enum: [0, 1, 2, 3], default: 0 },
@@ -257,6 +257,30 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
             "200": { description: "JSON with stitched MP4 url, filename, and clip_count" },
             "400": { description: "Invalid clip list" },
             "404": { description: "One or more clip files not found" },
+          },
+        },
+      },
+      "/v1/videos/last-frame": {
+        post: {
+          tags: ["Videos"],
+          summary: "Extract the final frame of a generated video clip as PNG for seamless multi-shot chaining (30s+)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: { type: "string", description: "/files/<name>.webm or /files/<name>.mp4 URL" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "JSON with extracted PNG url and filename" },
+            "404": { description: "Video clip not found" },
           },
         },
       },

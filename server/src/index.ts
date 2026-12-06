@@ -18,7 +18,7 @@ import {
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
-import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration } from "./routes/video";
+import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
 import type { NativeCutoutEngine } from "./types";
 import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
@@ -857,6 +857,10 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname === "/v1/videos/concat") {
           return await handleVideoConcat(req, effectiveCfg);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/videos/last-frame") {
+          return await handleVideoLastFrame(req, effectiveCfg);
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");

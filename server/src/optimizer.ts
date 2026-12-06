@@ -476,7 +476,7 @@ function buildVideoToolSpec() {
 
 function buildVideoMessages(input: OptimizeVideoPromptInput, lang: "zh" | "en") {
   const mode = input.mode ?? "t2va";
-  const frames = Math.max(24, Math.min(124, Math.round(input.frames ?? 56)));
+  const frames = Math.max(24, Math.min(362, Math.round(input.frames ?? 56)));
   const durationSec = (frames / 24).toFixed(1);
   const modeDesc =
     mode === "fl2va"

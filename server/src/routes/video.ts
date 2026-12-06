@@ -487,3 +487,51 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
     }
   }
 }
+
+/**
+ * Extract the last frame of a generated video clip (/files/*.webm or /files/*.mp4) as PNG
+ * so Studio / API callers can chain 5-10s shots seamlessly into 30s+ continuous movies.
+ */
+export async function handleVideoLastFrame(req: Request, cfg: ServerConfig): Promise<Response> {
+  let body: { url?: unknown; filename?: unknown };
+  try {
+    body = (await req.json()) as { url?: unknown; filename?: unknown };
+  } catch {
+    return errorResponse("Invalid JSON body", 400);
+  }
+  const raw = typeof body.url === "string" ? body.url : typeof body.filename === "string" ? body.filename : "";
+  if (!raw.trim()) {
+    return errorResponse("url or filename is required", 400);
+  }
+  const tail = raw.includes("/files/")
+    ? (raw.split("/files/").pop() ?? "")
+    : raw.includes("/static/")
+      ? (raw.split("/static/").pop() ?? "")
+      : raw;
+  const fname = path.basename(tail.split("?")[0]);
+  if (!SAFE_STATIC_VIDEO_RE.test(fname) || fname.includes("..")) {
+    return errorResponse(`Invalid video filename: ${fname}`, 400);
+  }
+  const full = path.join(cfg.staticDir, fname);
+  if (!fs.existsSync(full)) {
+    return errorResponse(`Video not found: ${fname}`, 404, "not_found_error");
+  }
+
+  fs.mkdirSync(cfg.staticDir, { recursive: true });
+  const outName = `frame_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.png`;
+  const outPath = path.join(cfg.staticDir, outName);
+
+  const proc = Bun.spawn(
+    ["ffmpeg", "-y", "-sseof", "-0.12", "-i", full, "-update", "1", "-frames:v", "1", outPath],
+    { stdout: "ignore", stderr: "pipe" }
+  );
+  const code = await proc.exited;
+  if (code !== 0 || !fs.existsSync(outPath)) {
+    const errTxt = await new Response(proc.stderr).text();
+    return errorResponse(`FFmpeg last-frame extract failed (exit=${code}): ${errTxt.slice(-300)}`, 500);
+  }
+  return jsonResponse({
+    url: `/files/${outName}`,
+    filename: outName,
+  });
+}

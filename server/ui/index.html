@@ -8694,6 +8694,8 @@ console.log(vid.url);`,
                 <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (2.3s @ 24fps)</option>
                 <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (3.7s @ 24fps)</option>
                 <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (5.2s @ 24fps)</option>
+                <option value="158" ${Number(shot.frames) === 158 ? "selected" : ""}>158 帧 (6.6s @ 24fps)</option>
+                <option value="243" ${Number(shot.frames) === 243 ? "selected" : ""}>243 帧 (10.1s @ 24fps)</option>
               </select>
               <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
                 <option value="4" ${Number(shot.steps) === 4 ? "selected" : ""}>4 步极速 (Ref2VA 推荐)</option>
@@ -8720,7 +8722,7 @@ console.log(vid.url);`,
               ${shot.running
                 ? `<button type="button" class="btn ghost sm" data-cancel-shot="${shot.id}">⏹ 取消生成</button>`
                 : `<button type="button" class="btn sm" data-run-shot="${shot.id}">▶ 生成镜头</button>`}
-              ${shot.videoUrl ? `<button type="button" class="btn ghost sm" data-add-tl="${shot.id}">+ 加入时间轴</button><a class="btn ghost sm" href="${esc(shot.videoUrl)}" download>⬇️ 下载</a>` : ""}
+              ${shot.videoUrl ? `<button type="button" class="btn ghost sm" data-add-tl="${shot.id}">+ 加入时间轴</button><button type="button" class="btn ghost sm" data-chain-shot="${shot.id}" title="抽取当前成片最后一帧，自动新建下一分镜并绑定为首帧/参考图，用于续拍 30 秒+ 长片">🔗 取尾帧续拍</button><a class="btn ghost sm" href="${esc(shot.videoUrl)}" download>⬇️ 下载</a>` : ""}
               <span style="font-size:11.5px;color:var(--text-3);">${esc(shot.stage)}</span>
             </div>
 
@@ -8812,6 +8814,47 @@ console.log(vid.url);`,
           videoState.timeline.push({ url: s.videoUrl, filename: s.filename, label: `分镜 #${s.id}` });
           renderVideoTimeline();
           toast("已加入时间轴");
+        };
+      });
+      wrap.querySelectorAll("[data-chain-shot]").forEach((b) => {
+        b.onclick = async () => {
+          const s = videoState.shots.find((x) => x.id === Number(b.dataset.chainShot));
+          if (!s?.videoUrl) return;
+          b.disabled = true;
+          b.textContent = "⏳ 抽尾帧...";
+          try {
+            const resp = await fetch("/v1/videos/last-frame", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: s.videoUrl }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error?.message || `HTTP ${resp.status}`);
+            if (!videoState.timeline.some((c) => c.url === s.videoUrl)) {
+              videoState.timeline.push({ url: s.videoUrl, filename: s.filename, label: `分镜 #${s.id}` });
+              renderVideoTimeline();
+            }
+            const next = createEmptyShot();
+            next.resolution = s.resolution;
+            next.frames = s.frames;
+            next.steps = s.steps;
+            if (s.mode === "ref2va") {
+              next.mode = "ref2va";
+              next.refImages = [data.url, ...s.refImages.slice(0, 4)];
+            } else {
+              next.mode = "fl2va";
+              next.firstFrame = data.url;
+            }
+            videoState.shots.push(next);
+            videoState.activeShotId = next.id;
+            renderVideoShots();
+            toast(`已抽取尾帧并创建续拍分镜 #${next.id}`);
+          } catch (e) {
+            toast(`抽取尾帧失败: ${e.message || e}`, "err");
+          } finally {
+            b.disabled = false;
+            b.textContent = "🔗 取尾帧续拍";
+          }
         };
       });
     }
