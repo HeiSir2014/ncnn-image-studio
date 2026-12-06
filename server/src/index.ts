@@ -18,7 +18,7 @@ import {
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
-import { handleVideoConcat, handleVideoGeneration } from "./routes/video";
+import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration } from "./routes/video";
 import type { NativeCutoutEngine } from "./types";
 import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
@@ -740,7 +740,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname.startsWith("/api/jobs/") && url.pathname.endsWith("/cancel")) {
           const jobId = decodeURIComponent(url.pathname.slice("/api/jobs/".length, -"/cancel".length));
-          const cancelled = cancelActiveJob(jobId);
+          const cancelled = cancelActiveJob(jobId) || cancelActiveVideoJob(jobId);
           return jsonResponse({ ok: true, jobId, cancelled });
         }
 
@@ -852,7 +852,7 @@ if (cfg.role === "worker") {
             : localVideoRunner?.available
               ? localVideoRunner
               : null;
-          return await handleVideoGeneration(req, effectiveCfg, videoRunner);
+          return await handleVideoGeneration(req, effectiveCfg, videoRunner, history);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/videos/concat") {

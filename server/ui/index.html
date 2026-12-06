@@ -8374,6 +8374,7 @@ console.log(vid.url);`,
           lastFrame: null,
           refImages: [],
           running: false,
+          jobId: null,
           optimizing: false,
           optNotes: "",
           prevPrompt: null,
@@ -8401,6 +8402,7 @@ console.log(vid.url);`,
         lastFrame: null,
         refImages: [],
         running: false,
+        jobId: null,
         optimizing: false,
         optNotes: "",
         prevPrompt: null,
@@ -8624,7 +8626,9 @@ console.log(vid.url);`,
               if (!payloadStr) continue;
               let payload;
               try { payload = JSON.parse(payloadStr); } catch { continue; }
-              if (curEvent === "progress") {
+              if (curEvent === "job" && payload.jobId) {
+                shot.jobId = payload.jobId;
+              } else if (curEvent === "progress") {
                 const pct = typeof payload.pct === "number" ? payload.pct : payload.percent;
                 if (typeof pct === "number") shot.progress = Math.max(2, Math.min(99, pct));
                 shot.stage = payload.message || payload.stage || "推理中...";
@@ -8778,6 +8782,9 @@ console.log(vid.url);`,
       wrap.querySelectorAll("[data-cancel-shot]").forEach((b) => {
         b.onclick = () => {
           const s = videoState.shots.find((x) => x.id === Number(b.dataset.cancelShot));
+          if (s?.jobId) {
+            fetch(`/api/jobs/${encodeURIComponent(s.jobId)}/cancel`, { method: "POST" }).catch(() => {});
+          }
           if (s?.abortCtrl) s.abortCtrl.abort();
         };
       });

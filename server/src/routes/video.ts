@@ -9,10 +9,20 @@ import type {
   VideoProgressEvent,
   VideoRunner,
 } from "../engines/h3video_driver";
+import type { HistoryStore } from "../history";
 import { errorResponse, jsonResponse } from "../utils";
 
 const SAFE_STATIC_MEDIA_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
 const SAFE_STATIC_VIDEO_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
+
+const activeVideoJobs = new Map<string, AbortController>();
+
+export function cancelActiveVideoJob(jobId: string): boolean {
+  const ac = activeVideoJobs.get(jobId);
+  if (!ac) return false;
+  ac.abort();
+  return true;
+}
 
 function resolveStaticImageBuffer(staticDir: string, urlOrFile?: string | null): Buffer | undefined {
   if (!urlOrFile || typeof urlOrFile !== "string") return undefined;
@@ -184,7 +194,8 @@ async function parseVideoRequest(
 export async function handleVideoGeneration(
   req: Request,
   cfg: ServerConfig,
-  runner: VideoRunner | null
+  runner: VideoRunner | null,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runner || !runner.available) {
     return errorResponse(
@@ -210,14 +221,80 @@ export async function handleVideoGeneration(
     return { filename, url: `/files/${filename}` };
   };
 
-  if (!parsed.stream) {
+  const jobId = crypto.randomUUID();
+  const jobAbort = new AbortController();
+  activeVideoJobs.set(jobId, jobAbort);
+
+  const refCount =
+    (parsed.options.firstFrameBuffer ? 1 : 0) +
+    (parsed.options.lastFrameBuffer ? 1 : 0) +
+    (parsed.options.refImageBuffers?.length ?? 0);
+  history?.startJob({
+    id: jobId,
+    source: "video",
+    model: "minimax-h3-video",
+    backend: "h3-ncnn-vulkan",
+    prompt: parsed.options.prompt,
+    width: parsed.options.width,
+    height: parsed.options.height,
+    steps: parsed.options.steps,
+    seed: parsed.options.seed,
+    batch: 1,
+    refCount,
+  });
+
+  // Decoupled background execution: client refresh / network blip will NOT cancel a multi-minute video render.
+  // Only explicit POST /api/jobs/:id/cancel aborts `jobAbort`.
+  let onProgressSink: ((ev: VideoProgressEvent) => void) | null = null;
+  const runPromise = (async () => {
     try {
       const res = await runner.generate({
         ...parsed.options,
-        signal: req.signal,
+        signal: jobAbort.signal,
+        onProgress: (ev) => onProgressSink?.(ev),
       });
       const saved = saveVideo(res.mp4Data);
+      const videoTimings = {
+        visionMs: 0,
+        textEncoderMs: 0,
+        vaeEncoderMs: 0,
+        transformerMs: res.durationMs,
+        vaeDecoderMs: 0,
+        totalMs: res.durationMs,
+      };
+      history?.completeJob(
+        jobId,
+        [saved.filename],
+        videoTimings,
+        res.workerId,
+        [
+          {
+            file: saved.filename,
+            seed: res.seed,
+            timings: videoTimings,
+            workerId: res.workerId,
+            backend: res.backend,
+          },
+        ]
+      );
+      if (cfg.maxStorageMb > 0) {
+        history?.enforceStorageQuota(cfg.maxStorageMb);
+      }
+      return { res, saved };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      history?.failJob(jobId, msg);
+      throw err;
+    } finally {
+      activeVideoJobs.delete(jobId);
+    }
+  })();
+
+  if (!parsed.stream) {
+    try {
+      const { res, saved } = await runPromise;
       return jsonResponse({
+        id: jobId,
         created: Math.floor(Date.now() / 1000),
         model: "minimax-h3-video",
         mode: parsed.options.mode,
@@ -236,30 +313,40 @@ export async function handleVideoGeneration(
     }
   }
 
-  // SSE streaming mode for real-time step/VAE progress in Video Studio
+  // SSE streaming mode for real-time step/VAE progress in Video Studio (detached from GPU job lifetime)
   const encoder = new TextEncoder();
+  let streamClosed = false;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: string, data: unknown) => {
+        if (streamClosed) return;
         try {
           controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
         } catch {
-          // stream closed
+          streamClosed = true;
         }
       };
+      onProgressSink = (ev) => send("progress", ev);
+      pingTimer = setInterval(() => {
+        if (streamClosed) return;
+        try {
+          controller.enqueue(encoder.encode(`: keepalive\n\n`));
+        } catch {
+          streamClosed = true;
+        }
+      }, 15_000);
+
+      send("job", { jobId });
       send("progress", {
         stage: "prepare",
         pct: 1,
-        message: "已提交至 H3-Video GPU 节点...",
+        message: "已提交至 H3-Video GPU 节点（刷新页面不会中断后台生成）...",
       } as VideoProgressEvent);
       try {
-        const res = await runner.generate({
-          ...parsed.options,
-          signal: req.signal,
-          onProgress: (ev) => send("progress", ev),
-        });
-        const saved = saveVideo(res.mp4Data);
+        const { res, saved } = await runPromise;
         send("done", {
+          jobId,
           url: saved.url,
           filename: saved.filename,
           width: res.width,
@@ -272,12 +359,23 @@ export async function handleVideoGeneration(
       } catch (err) {
         send("error", { message: err instanceof Error ? err.message : String(err) });
       } finally {
-        try {
-          controller.close();
-        } catch {
-          // ignore
+        onProgressSink = null;
+        if (pingTimer) clearInterval(pingTimer);
+        if (!streamClosed) {
+          streamClosed = true;
+          try {
+            controller.close();
+          } catch {
+            // ignore
+          }
         }
       }
+    },
+    cancel() {
+      // Browser refreshed / disconnected: detach SSE observer only, DO NOT cancel GPU render!
+      streamClosed = true;
+      onProgressSink = null;
+      if (pingTimer) clearInterval(pingTimer);
     },
   });
 
@@ -286,6 +384,7 @@ export async function handleVideoGeneration(
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
       "Access-Control-Allow-Origin": cfg.corsOrigin,
     },
   });

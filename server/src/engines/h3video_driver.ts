@@ -213,7 +213,7 @@ export class H3VideoRunner implements VideoRunner {
         if (stderrLines.length > 80) stderrLines.shift();
         this.onLog?.("info", trimmed);
 
-        const stepMatch = trimmed.match(/step\s+(\d+)\s*\/\s*(\d+)/i);
+        const stepMatch = trimmed.match(/\b(?:DiT|step)\s+(\d+)\s*\/\s*(\d+)/i);
         if (stepMatch) {
           const cur = Number(stepMatch[1]);
           const tot = Math.max(1, Number(stepMatch[2]));
