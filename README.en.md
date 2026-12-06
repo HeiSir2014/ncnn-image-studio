@@ -15,7 +15,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 | **Qwen-Image-2.1** | All-round image engine: T2I, multi-reference edit, ControlNet, transparency | 4-Step / 8-Step, 1–10 reference images, Unified ControlNet (Clay/Depth/Canny/Pose), native 4-channel RGBA |
 | **Z-Image-Turbo** | Ultra-fast photorealistic T2I | 9-Step fast generation, resident on 16 GB VRAM up to **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | Cinematic T2I & complex multi-subject editing | 6-Step PDD, up to 10 reference images (`<Picture {n}>`), pixel-aligned with official BF16 at 4MP |
-| **MiniMax H3-Video** | Synchronized audio-video generation (48kHz stereo) + storyboard studio | T2VA / FL2VA / Ref2VA, LibTV-inspired Video Studio (`/video`) & FFmpeg timeline concat |
+| **MiniMax H3-Video** | Synchronized audio-video generation (48kHz stereo) + storyboard studio | T2VA / FL2VA / Ref2VA, Video Studio (`/video`) storyboard, last-frame chaining & FFmpeg timeline concat |
 | **BiRefNet Cutout** | Dual-mode high-precision matting | Server `BiRefNet_dynamic` Vulkan GPU (~165 ms) + browser-local `BiRefNet_lite` WASM |
 | **Studio & API** | End-to-end creation & production delivery | Capability-aware UI, split slider, DeepSeek Vision Prompt Optimizer, OpenAI API + SSE + Cluster Monitor |
 

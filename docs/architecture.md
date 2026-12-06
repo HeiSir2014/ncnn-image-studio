@@ -154,7 +154,7 @@ Smart Cutout Studio（`/cutout`）与 `POST /v1/images/cutout` 提供**服务端
 
 ## 5. Studio WebUI 与数据持久化
 
-- **零构建单页应用**（`server/ui/index.html`）：基于浏览器原生 History API 路由（`/`、`/video`、`/cutout`、`/works`、`/tasks`、`/dashboard`、`/nodes`、`/docs`），包含模型能力联动创作页、LibTV 风格分镜与时间轴「🎬 视频工坊」以及双模智能抠图页；`/files/*` 支持 `.mp4`/`.webm` 的 HTTP `Range` (`206 Partial Content`) 拖拽播放。
+- **零构建单页应用**（`server/ui/index.html`）：基于浏览器原生 History API 路由（`/`、`/video`、`/cutout`、`/works`、`/tasks`、`/dashboard`、`/nodes`、`/docs`），包含模型能力联动创作页、多镜头分镜与时间轴「🎬 视频工坊」以及双模智能抠图页；`/files/*` 支持 `.mp4`/`.webm` 的 HTTP `Range` (`206 Partial Content`) 拖拽播放。
 - **SQLite 持久化**（`server/src/history.ts`）：基于 `bun:sqlite`（WAL 模式），存储完整生成历史、每张子图的精确 `seed` / `timings` / `workerId` / `backend`（`items_json`）、参考图缩略图、收藏标记与磁盘配额自动清理（`QI_MAX_STORAGE_MB`）。
 - **安全与隐私边界**：
   - 鉴权支持 `Authorization: Bearer <API_KEY>`、HttpOnly Session Cookie 登录，以及独立的 `QI_WORKER_TOKENS` 集群接入与 LAN 条件直传鉴权；

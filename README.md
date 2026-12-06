@@ -15,7 +15,7 @@
 | **Qwen-Image-2.1** | 全能主力图像引擎：文生图、多图参考编辑、控图、透明图 | 4-Step / 8-Step、1–10 张参考图、Unified ControlNet（白模/深度/线稿/姿态）、原生 4 通道 RGBA 透明输出 |
 | **Z-Image-Turbo** | 极速写实文生图引擎 | 9-Step 极速直出，16 GB 单卡常驻支持至 **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | 电影质感生图与复杂多图主体编辑 | 6-Step PDD、支持最多 10 张参考图（`<Picture {n}>`）、4MP 像素级对齐 BF16 |
-| **MiniMax H3-Video** | 音画同步视频生成（48kHz 立体声）+ 分镜成片工作台 | T2VA / FL2VA 首尾帧 / Ref2VA 主体参考、LibTV 风格「🎬 视频工坊」与 FFmpeg 时间轴拼接 |
+| **MiniMax H3-Video** | 音画同步视频生成（48kHz 立体声）+ 分镜成片工作台 | T2VA / FL2VA 首尾帧 / Ref2VA 主体参考、分镜画布「🎬 视频工坊」、尾帧续拍与 FFmpeg 时间轴拼接 |
 | **BiRefNet 智能抠图** | 双模高精度主体抠图 | 服务端 `BiRefNet_dynamic` Vulkan GPU（~165 ms）+ 浏览器本地 `BiRefNet_lite` WASM |
 | **Studio 工作台 & API** | 创作、调试、生产一体化交付 | 模型能力联动 UI、分屏对比、DeepSeek 视觉提示词优化、OpenAI API + SSE 流式 + 运营看板与集群监控 |
 
