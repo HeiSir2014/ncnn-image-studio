@@ -8687,8 +8687,13 @@ console.log(vid.url);`,
                 <option value="ref2va" ${shot.mode === "ref2va" ? "selected" : ""}>Ref2VA 主体参考</option>
               </select>
               <select data-shot-field="resolution" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 极速预览</option>
-                <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 标清 16:9</option>
+                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 · 3:2 极速预览</option>
+                <option value="512x512" ${shot.resolution === "512x512" ? "selected" : ""}>512×512 · 1:1 方形</option>
+                <option value="640x352" ${shot.resolution === "640x352" ? "selected" : ""}>640×352 · 16:9 轻量横屏</option>
+                <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 · 16:9 标清横屏</option>
+                <option value="480x832" ${shot.resolution === "480x832" ? "selected" : ""}>480×832 · 9:16 标清竖屏</option>
+                <option value="576x1024" ${shot.resolution === "576x1024" ? "selected" : ""}>576×1024 · 9:16 高清竖屏</option>
+                <option value="1280x736" ${shot.resolution === "1280x736" ? "selected" : ""}>1280×736 · 16:9 720p 横屏</option>
               </select>
               <select data-shot-field="frames" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
                 <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (2.3s @ 24fps)</option>
