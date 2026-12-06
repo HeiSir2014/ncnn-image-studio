@@ -1,13 +1,13 @@
 # ncnn-image-studio 技术架构文档
 
 > **版本**：v0.3.0  
-> **定位**：零 Python、零本地编译、跨平台 Vulkan GPU 的高性能本地 **多模型 AI 图像与音画同步视频创作平台**（Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / BiRefNet），支持单机常驻与异构多模型 GPU 分布式集群调度。
+> **定位**：面向消费级 Vulkan GPU 的高性能**多模型 AI 图像与音画同步视频创作平台及异构分布式推理集群**（Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / BiRefNet），实现 16 GB 单卡全链路显存常驻与异构多模型协同调度。
 
 ---
 
 ## 1. 系统分层总览
 
-`ncnn-image-studio` 采用严格四层零 Python 架构，核心数据通路完全规避 Python / PyTorch / CUDA 运行时：
+`ncnn-image-studio` 采用四层原生高性能架构（C++17 Vulkan 引擎 → Rust `napi-rs` 绑定与隔离进程 → Bun/TS 网关调度 → 零构建 Studio SPA）：
 
 ```mermaid
 flowchart TB

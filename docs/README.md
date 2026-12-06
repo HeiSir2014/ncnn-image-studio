@@ -6,7 +6,7 @@
 
 | 文档 | 内容摘要 | 状态 |
 | :--- | :--- | :---: |
-| [architecture.md](architecture.md) | **最新系统技术架构总览**：四层零 Python 多引擎栈（Qwen / Z-Image / H3-Image / H3-Video / BiRefNet）、异构多模型集群调度、Encode→Denoise 拆解（QIC1 + LAN 直传）、视频工坊与浏览器 WASM 抠图 | 最新 (v0.3.0) |
+| [architecture.md](architecture.md) | **最新系统技术架构总览**：四层原生多引擎架构（Qwen / Z-Image / H3-Image / H3-Video / BiRefNet）、异构多模型集群调度、Encode→Denoise 拆解（QIC1 + LAN 直传）、视频工坊与浏览器 WASM 抠图 | 最新 (v0.3.0) |
 | [bf16-profiling-report.md](bf16-profiling-report.md) | 16 GB 消费级 Vulkan GPU 上 BF16 / Q8 / Dynamic-Q4 / 4-Step LoRA / Shader 调优全量基准测试（T2I、Edit、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
 | [sota-evaluation-report.md](sota-evaluation-report.md) | 10 项 SOTA 文生图与多图参考编辑综合评测报告 | 已完成 |
 | [quantization-and-api-plan.md](quantization-and-api-plan.md) | Qwen-Image-2.1 真实 `.ncnn.param` 图结构分析、W8A16 / Dynamic W4A16 量化方案、Vulkan Shader 演进与零 Python API 设计里程碑 | 已落地 |
@@ -25,7 +25,7 @@ ncnn-image-studio/
 ├── docs/                           # 架构设计、量化方案、评测报告与工程技术文档
 ├── bin/                            # 统一运行时原生引擎目录（qwenimage_c / zimage_c / h3image_c / h3-ncnn-vulkan）
 ├── qwenimage-ncnn-vulkan/          # Git Submodule：Qwen-Image-2.1 + BiRefNet C++ Vulkan 引擎
-├── server/                         # 零 Python 服务层：Bun + TypeScript + Rust (napi-rs) + Studio WebUI
+├── server/                         # 服务层：Bun + TypeScript + Rust (napi-rs) + Studio WebUI
 │   ├── native/                     # Rust napi-rs 插件（统一封装 Qwen / Z-Image / H3-Image / Cutout C ABI）
 │   ├── src/
 │   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent（异构多模型调度、视频协议、Encode→Denoise）
@@ -33,14 +33,14 @@ ncnn-image-studio/
 │   │   └── routes/                 # /v1/images/generations、/v1/images/edits、/v1/videos/*、/v1/images/cutout
 │   └── ui/                         # 零构建 Studio WebUI（创作 + 视频工坊 + 抠图 + 看板 + 节点监控）
 └── tools/
-    ├── qwenimage-convert/          # Rust 零 Python ComfyUI -> ncnn 转换器（Qwen-Image-2.1）
-    ├── qwenimage-quantize/         # Rust 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
-    ├── zimage-convert/             # Rust 零 Python ComfyUI -> ncnn 转换器（Z-Image-Turbo）
-    ├── h3image-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Image）
-    └── h3video-convert/            # Rust 零 Python ComfyUI -> ncnn 转换器（MiniMax H3-Video）
+    ├── qwenimage-convert/          # 原生 Rust ComfyUI -> ncnn 转换器（Qwen-Image-2.1）
+    ├── qwenimage-quantize/         # 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+    ├── zimage-convert/             # 原生 Rust ComfyUI -> ncnn 转换器（Z-Image-Turbo）
+    ├── h3image-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Image）
+    └── h3video-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Video）
 ```
 
 ## 核心设计原则
-1. **严格零 Python 栈**：推理与服务全链路基于 **C++17 (`ncnn-vulkan` C ABI) + Rust (`napi-rs`) + Bun (`Bun.serve`)**，无 Python / PyTorch / CUDA 依赖。
-2. **开箱即用与零编译优先**：普通用户仅需安装 Bun，通过 `bun run setup` 自动获取三端 GitHub Release 预编译原生库与 HuggingFace 预量化模型包。
-3. **异构硬件最大化利用**：通过 Dynamic-Q4、Tiled VAE、L1/L2 Disk LRU 缓存、Encode→Denoise 流水线拆解与浏览器本地 WASM，让 12 GB / 16 GB 消费级显卡、统一内存设备与普通浏览器都能高效参与协同。
+1. **16 GB 消费级显卡全链路显存常驻**：通过自研 `QuantGemm` 混合精度量化、Vulkan `VK_KHR_cooperative_matrix` Tensor Core Shader 与自适应 Tiled VAE，让百 GB 级图像/视频大模型以 `0 MiB` 磁盘分页稳定运行。
+2. **原生端到端性能与轻量部署**：C++17 (`ncnn-vulkan`) + Rust (`napi-rs` / 转换器) + Bun 单运行时架构，预编译分发开箱即用，本地 ComfyUI 权重直接转换与零拷贝复用。
+3. **异构硬件与异构模型最大化协同**：通过按模型隔离的 ETA 调度、跨家族切模避让、视频进程隔离、`Encode → Denoise` 流水线拆解与浏览器本地 WASM，让 12 GB/16 GB 显卡、统一内存设备与普通浏览器高效协作。
