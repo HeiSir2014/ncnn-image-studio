@@ -8,7 +8,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 
 ---
 
-## 1. Capabilities Overview
+## Features
 
 | Engine / Module | Positioning & Strengths | Key Specs |
 | :--- | :--- | :--- |
@@ -21,7 +21,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 
 ---
 
-## 2. Core Technical Differentiators
+## Technical Highlights
 
 ### 1. Full-Pipeline 16 GB VRAM Residency (`0 MiB` Disk Paging)
 - **Custom `QuantGemm` Mixed-Precision Quantization (`Q4_1` / `Q8_0` / `Q2_1`) + Offline LoRA Fusion**: Compresses 93–201 GB foundation models by **55%–87%** while preserving pixel-level fidelity (Q4_1 Video VAE PSNR **42.74 dB**, Qwen Dynamic-Q4 `min_cos ≥ 0.995`).
@@ -44,7 +44,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 
 ---
 
-## 3. Quantization & Performance Benchmarks (vs `stable-diffusion.cpp` & Upstream `nihui` ncnn)
+## Benchmarks (vs `stable-diffusion.cpp` & Upstream `nihui` ncnn)
 
 | Engine / Model | Upstream BF16/FP32 Size | Quantized Size (Local Direct Convert) | Compression | 16 GB VRAM Runtime |
 | :--- | :---: | :---: | :---: | :--- |
@@ -58,7 +58,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 
 ---
 
-## 4. System Architecture
+## Architecture
 
 > Full layered architecture, multi-model cluster routing, `QIC1` disaggregation, and browser WASM design: [docs/architecture.md](docs/architecture.md).
 
@@ -77,7 +77,7 @@ flowchart LR
 
 ---
 
-## 5. Quick Start & Model Setup
+## Quick Start & Model Setup
 
 Requires [Bun](https://bun.sh/) `>= 1.1` on Windows, macOS, or Linux:
 
@@ -97,7 +97,7 @@ To add **Z-Image-Turbo**, **MiniMax H3-Image**, or **MiniMax H3-Video**, convert
 
 ---
 
-## 6. Deployment Modes & API Quick Reference
+## Deployment & API Reference
 
 - **Standalone**: `bun start` (single Vulkan GPU machine).
 - **Gateway**: `bun run setup:gateway`, configure `.env` (`QI_ROLE=gateway`, `QI_API_KEYS`, `QI_WORKER_TOKENS`), then `bun run gateway`.
@@ -115,7 +115,7 @@ To add **Z-Image-Turbo**, **MiniMax H3-Image**, or **MiniMax H3-Video**, convert
 
 ---
 
-## 7. Documentation & Credits
+## Documentation & Credits
 
 - [**System & Technical Architecture (v0.3.0)**](docs/architecture.md) · [Docs Index](docs/README.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader Autotuning Report](docs/bf16-profiling-report.md)

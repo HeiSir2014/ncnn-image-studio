@@ -8,7 +8,7 @@
 
 ---
 
-## 一、核心能力全景
+## 功能概览
 
 | 引擎 / 能力模块 | 核心定位与特色 | 关键规格 |
 | :--- | :--- | :--- |
@@ -21,30 +21,30 @@
 
 ---
 
-## 二、核心技术壁垒
+## 技术特性
 
 ### 1. 16 GB 消费级显卡全链路显存常驻（`0 MiB` 磁盘分页）
-- **自研 `QuantGemm` 混合精度量化（`Q4_1` / `Q8_0` / `Q2_1`）与离线 LoRA 融合**：按层敏感度精细量化，在保持与官方 BF16 像素级一致（Q4_1 Video VAE PSNR **42.74 dB**、Qwen Dynamic-Q4 `min_cos ≥ 0.995`）的前提下，将磁盘体积压缩 **55% ~ 87%**。
-- **深度调优 Vulkan `VK_KHR_cooperative_matrix` Tensor Core Shader**：针对 `64×128×32` Tile 与 SDPA 算子深度优化，配合自适应分块解码（Tiled VAE），消除高分辨率与长视频推理时的显存溢出与磁盘分页抖动。
+- **`QuantGemm` 混合精度量化（`Q4_1` / `Q8_0` / `Q2_1`）与离线 LoRA 融合**：按层敏感度量化，在保持与官方 BF16 一致画质（Q4_1 Video VAE PSNR **42.74 dB**、Qwen Dynamic-Q4 `min_cos ≥ 0.995`）的前提下，将磁盘体积压缩 **55% ~ 87%**。
+- **Vulkan `VK_KHR_cooperative_matrix` Tensor Core 加速**：针对 `64×128×32` Tile 与 BF16 CoopMat Flash-SDPA 优化，配合自适应分块解码（Tiled VAE），消除高分辨率与长视频推理时的显存溢出与磁盘分页。
 
-### 2. 本地 ComfyUI 权重直转与跨模型零拷贝复用
-- 提供全套 4 个原生 Rust 模型转换器（`tools/{qwenimage,zimage,h3image,h3video}-convert`）与量化工具（`tools/qwenimage-quantize`），可直接读取本地 ComfyUI `safetensors`（兼容 `nvfp4 + AWQ`、`asym_w4a8_int8 + convrot`、`int8_tensorwise`、`BF16/FP32`），无需重复下载上百 GB 的官方 BF16 模型包。
+### 2. 本地 ComfyUI 权重直转与组件零拷贝复用
+- 提供 4 个原生 Rust 转换器（`tools/{qwenimage,zimage,h3image,h3video}-convert`）与量化工具（`tools/qwenimage-quantize`），可直接读取本地 ComfyUI `safetensors`（支持 `nvfp4 + AWQ`、`asym_w4a8_int8 + convrot`、`int8_tensorwise`、`BF16/FP32`），无需重复下载官方 BF16 模型包。
 - 同家族共享组件通过软链/Junction 零拷贝复用（例如 H3-Video 直接复用 `models/h3image/` 的 Text Encoder 与 Vision，增量 **+0 GB**）。
 
-### 3. 面向生产的多引擎异构 GPU 集群调度
-- **异构硬件 + 异构模型混跑**：通过出站反向 WebSocket（内网 GPU 无需公网 IP）统一接入 Gateway。仅部署 Qwen 的轻节点（如 Apple Silicon / 12 GB 显卡）与部署全模型（Qwen + Z-Image + H3-Image + H3-Video）的 16 GB+ 主节点可无缝协同。
-- **精细化调度策略（`WorkerHub`）**：
-  - 按模型独立追踪 EWMA 速度，避免快模型速度污染慢模型估算；
-  - 跨家族切模避让（保护 16 GB+ 主节点留在 H3 / Z-Image 热态，普通 Qwen 流量自动落到 Qwen-only 节点）；
-  - 视频任务以独立子进程隔离执行（启动前自动释放常驻图像 VRAM，退出/取消 100% 回收显存），渲染期间自动为该节点施加图像避让权重防止 OOM；
-  - 针对 `Qwen-Image-2.1` 支持 **Encode → Denoise 流水线拆解（`QIC1` + 同局域网直传）** 与 **L1/L2 磁盘 LRU 缓存**，让 12 GB 显卡也能高效协同。
+### 3. 多引擎异构 GPU 集群调度
+- **异构硬件与模型混跑**：通过出站反向 WebSocket（内网 GPU 无需公网 IP）接入 Gateway，仅部署 Qwen 的轻节点（如 Apple Silicon / 12 GB 显卡）与部署全模型（Qwen + Z-Image + H3-Image + H3-Video）的 16 GB+ 主节点可无缝协同。
+- **调度策略（`WorkerHub`）**：
+  - 按模型独立追踪 EWMA 速度，避免不同模型间耗时互相干扰；
+  - 跨家族切模避让（优先将普通 Qwen 流量派往 Qwen-only 节点，减少 16 GB+ 主节点反复切换模型）；
+  - 视频任务以独立子进程隔离执行（启动前自动释放常驻图像 VRAM，退出/取消 100% 回收显存，HTTP 断线不中止后台渲染）；
+  - 针对 `Qwen-Image-2.1` 支持 **Encode → Denoise 流水线拆解（`QIC1` + 同局域网直传）** 与 **L1/L2 磁盘 LRU 缓存**。
 
-### 4. 从底层算子到创作交付的端到端闭环
-- 不仅提供底层推理加速，更将多模型能力直接映射到创作流：创作页按模型能力动态适配 UI（节点数、参考图上限、负面词与 ControlNet 支持度）；作品库图片一键绑定为视频工坊首尾帧/参考图；生成分镜支持 SSE 实时进度、HTTP Range 拖拽播放与 FFmpeg 一键拼接成片。
+### 4. 一体化创作工作台与 API
+- 创作页按所选模型能力动态适配参考图上限、负面词与 ControlNet 控件；作品库支持图片与视频（首帧封面、悬停预览、弹窗有声点播）；视频工坊支持分镜管理、DeepSeek 视听提示词优化、尾帧接力续拍（30s+ 长片）与 FFmpeg 时间轴拼接。
 
 ---
 
-## 三、量化压缩与推理性能实测（vs `stable-diffusion.cpp` & `nihui` 官方 ncnn）
+## 量化与性能实测（vs `stable-diffusion.cpp` & `nihui` 官方 ncnn）
 
 ### 1. 磁盘体积与显存占用对比
 
@@ -74,7 +74,7 @@
 
 ---
 
-## 四、系统架构
+## 系统架构
 
 > 完整分层设计、异构多模型调度策略、`QIC1` 流水线拆解与浏览器 WASM 原理详见 [技术架构文档 (docs/architecture.md)](docs/architecture.md)。
 
@@ -93,7 +93,7 @@ flowchart LR
 
 ---
 
-## 五、快速部署与模型转换
+## 快速开始与模型转换
 
 ```bash
 # 单机开箱：拉取当前平台预编译库 + Qwen-Image-2.1 预量化基础包并启动（支持 HF_ENDPOINT=https://hf-mirror.com）
@@ -118,7 +118,7 @@ cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --help
 
 ---
 
-## 六、核心 API 速查（完整 OpenAPI 3.1：`GET /openapi.json`）
+## API 接口（完整 OpenAPI 3.1：`GET /openapi.json`）
 
 | 端点 | 方法 | 用途 |
 | :--- | :---: | :--- |
@@ -145,7 +145,7 @@ bun run build:native
 
 ---
 
-## 七、仓库结构、文档与致谢
+## 目录结构、文档与致谢
 
 ```text
 ncnn-image-studio/
