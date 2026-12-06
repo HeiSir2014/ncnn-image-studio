@@ -1209,6 +1209,14 @@ export class WorkerAgent {
     }
     const ac = new AbortController();
     this.activeVideoAborts.set(job.jobId, ac);
+    this.logger.info("worker", "executing remote video job", {
+      jobId: job.jobId,
+      mode: job.mode,
+      size: `${job.width}x${job.height}`,
+      frames: job.frames,
+      steps: job.steps,
+      refs: staged?.refs.filter(Boolean).length ?? 0,
+    });
     try {
       const result = await this.h3VideoRunner.generate({
         mode: job.mode,
@@ -1246,9 +1254,15 @@ export class WorkerAgent {
         durationMs: result.durationMs,
         backend: result.backend,
       };
+      this.logger.info("worker", "remote video job completed", {
+        jobId: job.jobId,
+        durationMs: result.durationMs,
+        bytes: result.mp4Data.length,
+      });
       this.sendReliable(resHdr, undefined, result.mp4Data);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error("worker", "remote video job failed", { jobId: job.jobId, error: msg });
       this.sendReliable({
         type: "video.error",
         jobId: job.jobId,

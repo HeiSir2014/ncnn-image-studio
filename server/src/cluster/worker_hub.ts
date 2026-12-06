@@ -1896,6 +1896,11 @@ export class WorkerHub {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
     session.failedJobs += 1;
+    this.logger?.error("cluster", "video job failed", {
+      jobId: header.jobId,
+      workerId: session.workerId,
+      error: header.message,
+    });
     pending.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker video generation failed")));
   }
 

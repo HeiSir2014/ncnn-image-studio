@@ -54,6 +54,7 @@ export class H3VideoRunner implements VideoRunner {
   private readonly modelDir: string;
   private readonly gpuId?: number;
   private readonly beforeRun?: () => void;
+  private readonly onLog?: (level: "info" | "warn" | "error", msg: string) => void;
   private activeQueue: Promise<void> = Promise.resolve();
 
   constructor(opts: {
@@ -61,11 +62,13 @@ export class H3VideoRunner implements VideoRunner {
     modelDir: string;
     gpuId?: number;
     beforeRun?: () => void;
+    onLog?: (level: "info" | "warn" | "error", msg: string) => void;
   }) {
     this.binPath = opts.binPath;
     this.modelDir = opts.modelDir;
     this.gpuId = opts.gpuId;
     this.beforeRun = opts.beforeRun;
+    this.onLog = opts.onLog;
   }
 
   get available(): boolean {
@@ -154,6 +157,8 @@ export class H3VideoRunner implements VideoRunner {
           args.push("--last-image", pLast);
         }
       } else if (options.mode === "ref2va" && options.refImageBuffers && options.refImageBuffers.length > 0) {
+        // Cap ref2va short edge to 512 so high-res Studio images don't overflow Vulkan's 4GB maxStorageBufferRange in Vision SDPA
+        args.push("--reference-short-edge", "512");
         for (let i = 0; i < Math.min(5, options.refImageBuffers.length); i++) {
           const pRef = path.join(tmpDir, `ref_${i}.png`);
           fs.writeFileSync(pRef, options.refImageBuffers[i]);
@@ -161,6 +166,7 @@ export class H3VideoRunner implements VideoRunner {
         }
       }
 
+      this.onLog?.("info", `spawning ${path.basename(this.binPath)} mode=${options.mode} size=${width}x${height} frames=${frames} steps=${steps} seed=${seed}`);
       const proc = Bun.spawn([this.binPath, ...args], {
         stdout: "pipe",
         stderr: "pipe",
@@ -181,6 +187,7 @@ export class H3VideoRunner implements VideoRunner {
         if (!trimmed) return;
         stderrLines.push(trimmed);
         if (stderrLines.length > 80) stderrLines.shift();
+        this.onLog?.("info", trimmed);
 
         const stepMatch = trimmed.match(/step\s+(\d+)\s*\/\s*(\d+)/i);
         if (stepMatch) {
@@ -230,7 +237,9 @@ export class H3VideoRunner implements VideoRunner {
       }
       if (code !== 0 || !fs.existsSync(outPath)) {
         const tail = stderrLines.slice(-6).join(" | ");
-        throw new Error(`h3-ncnn-vulkan failed (exit=${code}): ${tail || "no output mp4"}`);
+        const errMsg = `h3-ncnn-vulkan failed (exit=${code}): ${tail || "no output webm"}`;
+        this.onLog?.("error", errMsg);
+        throw new Error(errMsg);
       }
 
       const mp4Data = fs.readFileSync(outPath);

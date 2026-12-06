@@ -112,6 +112,7 @@ if (cfg.role === "worker") {
       registry.unloadActive();
       cutoutEngine?.unload();
     },
+    onLog: (level, msg) => logger[level]("h3video", msg),
   });
   const agent = new WorkerAgent({
     cfg,
@@ -158,6 +159,7 @@ if (cfg.role === "worker") {
             localRegistry?.unloadActive();
             localCutout?.unload();
           },
+          onLog: (level, msg) => logger[level]("h3video", msg),
         })
       : null;
   const hub =
