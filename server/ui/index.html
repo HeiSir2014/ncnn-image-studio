@@ -249,6 +249,24 @@
     }
 
     /* Video Studio Workbench */
+    .card-play-badge {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.58);
+      border: 1.5px solid rgba(255, 255, 255, 0.72);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      padding-left: 3px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
     .vid-layout { display: grid; grid-template-columns: 248px 1fr; gap: 14px; align-items: start; }
     .vid-panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
     .vid-asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 520px; overflow-y: auto; }
@@ -3812,6 +3830,7 @@
         </div>
         <button type="button" class="stage-nav prev" id="viewer-prev" title="上一张 (←)">‹</button>
         <img id="viewer-img" src="" alt="" />
+        <video id="viewer-video" class="hidden" controls playsinline style="max-width:100%;max-height:100%;border-radius:8px;background:#000;outline:none;"></video>
         <div class="viewer-status-stage hidden" id="viewer-status-stage">
           <div class="status-icon" id="viewer-status-icon">⏳</div>
           <div class="status-title" id="viewer-status-title">任务正在生成中...</div>
@@ -4303,6 +4322,8 @@
       return state.isGateway ? "未分配" : "本机";
     }
 
+    const isVideoFile = (f) => /\.(webm|mp4)$/i.test(String(f || ""));
+
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
       const meta = getEntryMeta(item, file);
@@ -4312,12 +4333,17 @@
         ? `<span class="tag bl">${item.status === "running" ? "⏳" : "🖼️"} ${batchIdx + 1}/${totalInBatch}</span>`
         : "";
       const nodeName = extractNodeName(item, meta);
+      const isVid = isVideoFile(file);
+      const mediaUrl = `/files/${encodeURIComponent(file)}`;
+      const mediaHtml = isVid
+        ? `<video src="${mediaUrl}#t=0.1" muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;background:#000;"></video><span class="card-play-badge">▶</span>`
+        : `<img src="${mediaUrl}" loading="lazy" decoding="async" />`;
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
         <div class="card-img-wrap">
-          <img src="/files/${encodeURIComponent(file)}" loading="lazy" decoding="async" />
-          <span class="tag tl">${esc(item.source)}</span>
+          ${mediaHtml}
+          <span class="tag tl">${isVid ? "🎬 video" : esc(item.source)}</span>
           ${batchBadge}
           <span class="tag br">${esc(fmtSec(meta.timings?.totalMs))}</span>
         </div>
@@ -4331,6 +4357,11 @@
         </div>
       `;
       el.querySelector(".card-prompt").textContent = item.prompt;
+      if (isVid) {
+        const vidEl = el.querySelector("video");
+        el.onmouseenter = () => { try { vidEl.play().catch(() => {}); } catch {} };
+        el.onmouseleave = () => { try { vidEl.pause(); vidEl.currentTime = 0.1; } catch {} };
+      }
       el.onclick = () => openViewerAt(flatIdx);
       return el;
     }
@@ -4459,7 +4490,9 @@
             row.className = "task-row";
             const nodeName = extractNodeName(item);
             const thumbHtml = item.files[0]
-              ? `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
+              ? isVideoFile(item.files[0])
+                ? `<video class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}#t=0.1" muted playsinline preload="metadata"></video>`
+                : `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
               : item.status === "running"
                 ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(245,158,11,0.12);"><div class="spinner" style="width:18px;height:18px;"></div></div>`
                 : `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--err);">✕</div>`;
@@ -4636,17 +4669,32 @@
       state.viewerRecord = state.flatGallery[index].item;
       const { item, file } = state.flatGallery[index];
       const imgUrl = `/files/${encodeURIComponent(file)}`;
+      const isVid = isVideoFile(file);
       const imgEl = $("viewer-img");
+      const vidEl = $("viewer-video");
       $("viewer-status-stage").classList.add("hidden");
-      imgEl.classList.remove("hidden");
-      $("viewer-zoom-hud").classList.remove("hidden");
       $("viewer-cancel-job").classList.add("hidden");
       $("viewer-fav-btn").classList.remove("hidden");
-      $("viewer-send-edit").classList.remove("hidden");
-      $("viewer-send-cutout").classList.remove("hidden");
       $("viewer-download").classList.remove("hidden");
       resetViewerZoom(false);
-      imgEl.src = imgUrl;
+      if (isVid) {
+        imgEl.classList.add("hidden");
+        imgEl.src = "";
+        $("viewer-zoom-hud").classList.add("hidden");
+        $("viewer-send-edit").classList.add("hidden");
+        $("viewer-send-cutout").classList.add("hidden");
+        vidEl.classList.remove("hidden");
+        vidEl.src = imgUrl;
+        try { vidEl.play().catch(() => {}); } catch {}
+      } else {
+        try { vidEl.pause(); vidEl.removeAttribute("src"); vidEl.load(); } catch {}
+        vidEl.classList.add("hidden");
+        imgEl.classList.remove("hidden");
+        $("viewer-zoom-hud").classList.remove("hidden");
+        $("viewer-send-edit").classList.remove("hidden");
+        $("viewer-send-cutout").classList.remove("hidden");
+        imgEl.src = imgUrl;
+      }
       $("viewer-download").href = imgUrl;
       $("viewer-download").download = file;
       $("viewer-counter").textContent = item.files.length > 1
@@ -4682,7 +4730,9 @@
           b.type = "button";
           b.className = "filmstrip-thumb" + (se.flatIdx === index ? " active" : "");
           b.title = `切换到第 ${se.flatIdx + 1} 张`;
-          b.innerHTML = `<img src="/files/${encodeURIComponent(se.file)}" alt="" />`;
+          b.innerHTML = isVideoFile(se.file)
+            ? `<video src="/files/${encodeURIComponent(se.file)}#t=0.1" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;"></video>`
+            : `<img src="/files/${encodeURIComponent(se.file)}" alt="" />`;
           b.onclick = (e) => { e.stopPropagation(); openViewerAt(se.flatIdx); };
           strip.appendChild(b);
           if (se.flatIdx === index) {
@@ -4694,7 +4744,7 @@
       }
 
       // Respect persisted user preference for Before/After split comparison
-      const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      const hasRefs = !isVid && Array.isArray(item.refFiles) && item.refFiles.length > 0;
       state.compareActive = hasRefs && state.comparePref;
       state.viewingOriginal = false;
       state.compareRefIdx = 0;
@@ -4809,7 +4859,7 @@
           : (item.errorMessage || "未知错误");
       }
 
-      const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      const hasRefs = !isVid && Array.isArray(item.refFiles) && item.refFiles.length > 0;
       const refsWrap = $("viewer-refs-wrap");
       const refsGrid = $("viewer-refs-grid");
       refsGrid.replaceChildren();
@@ -4994,6 +5044,11 @@
     }
 
     function closeViewer() {
+      const vidEl = $("viewer-video");
+      if (vidEl) {
+        try { vidEl.pause(); vidEl.removeAttribute("src"); vidEl.load(); } catch {}
+        vidEl.classList.add("hidden");
+      }
       const modal = $("viewer-modal").querySelector(".modal");
       if (modal) {
         modal.classList.remove("mobile-details-open");
