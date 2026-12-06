@@ -8368,7 +8368,7 @@ console.log(vid.url);`,
           prompt: "",
           resolution: "384x256",
           frames: 56,
-          steps: 16,
+          steps: 8,
           seed: "",
           firstFrame: null,
           lastFrame: null,
@@ -8396,7 +8396,7 @@ console.log(vid.url);`,
         prompt: "",
         resolution: "384x256",
         frames: 56,
-        steps: 16,
+        steps: 8,
         seed: "",
         firstFrame: null,
         lastFrame: null,
@@ -8696,9 +8696,9 @@ console.log(vid.url);`,
                 <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (5.2s @ 24fps)</option>
               </select>
               <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步草稿</option>
-                <option value="16" ${Number(shot.steps) === 16 ? "selected" : ""}>16 步标准</option>
-                <option value="24" ${Number(shot.steps) === 24 ? "selected" : ""}>24 步精细</option>
+                <option value="4" ${Number(shot.steps) === 4 ? "selected" : ""}>4 步极速 (Ref2VA 推荐)</option>
+                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步标准 (T2VA/FL2VA 推荐)</option>
+                <option value="16" ${Number(shot.steps) === 16 ? "selected" : ""}>16 步精细</option>
               </select>
               <div class="spacer"></div>
               ${videoState.shots.length > 1 ? `<button type="button" class="btn ghost sm" data-del-shot="${shot.id}" style="font-size:11px;">删除</button>` : ""}

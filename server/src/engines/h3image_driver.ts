@@ -32,8 +32,11 @@ function resolveH3ImageDllPath(baseDllPath?: string): string {
 export function createH3ImageDriverFactory(baseConfig: Omit<EngineConfig, "modelDir">): EngineDriverFactory {
   const h3imageDllPath = resolveH3ImageDllPath(baseConfig.dllPath);
   return (descriptor: EngineDescriptor): EngineDriver => {
+    const safeGpuId =
+      baseConfig.gpuId === undefined || baseConfig.gpuId === 233 ? 0 : baseConfig.gpuId;
     const native = createNativeEngine({
       ...baseConfig,
+      gpuId: safeGpuId,
       dllPath: h3imageDllPath,
       modelDir: descriptor.modelDir,
     });

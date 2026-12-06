@@ -134,7 +134,7 @@ export class H3VideoRunner implements VideoRunner {
         "-f",
         String(frames),
         "-l",
-        String(steps),
+        String(steps + 1),
         "-r",
         String(seed),
       ];

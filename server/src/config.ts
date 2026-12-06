@@ -160,6 +160,7 @@ export function loadConfig(): ServerConfig {
     fs.existsSync(path.join(dir, "transformer", "ref2va", "transformer-core.ncnn.bin"));
   const h3VideoDirCandidates = [
     process.env.H3VIDEO_MODEL_DIR ?? "",
+    path.join(ROOT_DIR, "models", "h3-turbo4"),
     path.join(ROOT_DIR, "models", "h3-turbo8"),
     path.join(ROOT_DIR, "models", "h3"),
   ].filter(Boolean);
