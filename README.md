@@ -221,7 +221,8 @@ QI_IDLE_UNLOAD_SEC=300
 | `/v1/videos/concat` | `POST` | 基于 FFmpeg 将时间轴上的多段视频拼接为带 `+faststart` 的完整 MP4 成片 |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic 高精度智能抠图（支持 `response_format=binary\|b64_json` 与 `Accept` 协商） |
 | `/v1/models` | `GET` | 查询当前已就绪的模型预设列表 |
-| `/api/optimize-prompt` | `POST` | DeepSeek 视觉提示词润色 |
+| `/api/optimize-prompt` | `POST` | DeepSeek 图像视觉提示词优化 |
+| `/api/optimize-video-prompt` | `POST` | DeepSeek 视频专属视听提示词优化（动作节奏、运镜、48kHz 声景与首尾帧/参考图看图） |
 | `/api/unload` | `POST` | 手动立即释放 GPU 显存 |
 | `/health` | `GET` | 健康检查、模型在线节点数、能力矩阵、`videoAvailable` 与集群状态 |
 

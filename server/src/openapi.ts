@@ -8,9 +8,9 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
     openapi: "3.1.0",
     info: {
       title: "Yt.AGI Studio API",
-      version: "2.1.0",
+      version: "3.0.0",
       description:
-        "OpenAI-compatible Image Generation & Multi-Reference Editing API powered by ncnn-vulkan GPU Worker Cluster over resumable reverse WebSocket.",
+        "Multi-Model AI Image Generation (Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image), Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
     },
     servers: [{ url: baseUrl.replace(/\/+$/, "") }],
     components: {
@@ -142,6 +142,121 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
           },
           responses: {
             "200": { description: "Optimized prompt & notes" },
+          },
+        },
+      },
+      "/api/optimize-video-prompt": {
+        post: {
+          tags: ["Prompt", "Videos"],
+          summary: "Optimize video shot prompt with DeepSeek (temporal motion, camera choreography & 48kHz stereo audio design)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["prompt"],
+                  properties: {
+                    prompt: { type: "string", description: "User's raw shot idea, motion or dialogue" },
+                    mode: { type: "string", enum: ["t2va", "fl2va", "ref2va"], default: "t2va" },
+                    frames: { type: "integer", default: 56, description: "Target frame count @ 24fps (56 / 88 / 124) for motion & dialogue pacing" },
+                    resolution: { type: "string", default: "832x480" },
+                    language: { type: "string", enum: ["zh", "en"], default: "zh" },
+                    first_frame_url: { type: "string", description: "Optional /files/<name> or data:image/... URL for FL2VA first frame" },
+                    last_frame_url: { type: "string", description: "Optional /files/<name> or data:image/... URL for FL2VA last frame" },
+                    ref_image_urls: { type: "array", items: { type: "string" }, description: "Optional 1-5 /files/<name> or data:image/... URLs for Ref2VA" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Optimized single-shot video prompt with camera_move, audio_summary, notes, and token usage",
+            },
+          },
+        },
+      },
+      "/v1/videos/generations": {
+        post: {
+          tags: ["Videos"],
+          summary: "Generate synchronized audio-video (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["prompt"],
+                  properties: {
+                    mode: { type: "string", enum: ["t2va", "fl2va", "ref2va"], default: "t2va" },
+                    prompt: { type: "string", description: "Single-shot motion, camera & synchronized audio/dialogue prompt (use <Picture 1>, <Picture 2> for Ref2VA)" },
+                    width: { type: "integer", default: 832, description: "Multiple of 32 (e.g. 384 or 832)" },
+                    height: { type: "integer", default: 480, description: "Multiple of 32 (e.g. 256 or 480)" },
+                    frames: { type: "integer", default: 56, minimum: 24, maximum: 124, description: "Frames at 24fps (56 ≈ 2.3s, 88 ≈ 3.7s, 124 ≈ 5.2s)" },
+                    steps: { type: "integer", default: 8, minimum: 4, maximum: 40 },
+                    seed: { type: "integer" },
+                    rough_mode: { type: "integer", enum: [0, 1, 2, 3], default: 0 },
+                    first_frame_url: { type: "string", description: "Static /files/<name> image URL for FL2VA first frame" },
+                    last_frame_url: { type: "string", description: "Optional static /files/<name> image URL for FL2VA last frame" },
+                    ref_image_urls: { type: "array", items: { type: "string" }, description: "1-5 static /files/<name> image URLs for Ref2VA" },
+                    stream: { type: "boolean", default: false, description: "Enable SSE progress events (progress / done / error)" },
+                  },
+                },
+              },
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["prompt"],
+                  properties: {
+                    mode: { type: "string", enum: ["t2va", "fl2va", "ref2va"], default: "t2va" },
+                    prompt: { type: "string" },
+                    size: { type: "string", example: "832x480" },
+                    frames: { type: "integer", default: 56 },
+                    steps: { type: "integer", default: 8 },
+                    seed: { type: "integer" },
+                    first_frame: { type: "string", format: "binary" },
+                    last_frame: { type: "string", format: "binary" },
+                    ref_images: { type: "string", format: "binary" },
+                    stream: { type: "boolean", default: false },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "JSON video metadata with /files/*.webm URL, or text/event-stream when stream=true" },
+            "400": { description: "Invalid request parameters" },
+            "503": { description: "No online GPU worker available for MiniMax H3-Video" },
+          },
+        },
+      },
+      "/v1/videos/concat": {
+        post: {
+          tags: ["Videos"],
+          summary: "Stitch multiple generated video clips (.webm / .mp4) into a single +faststart MP4 movie via FFmpeg",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["clips"],
+                  properties: {
+                    clips: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Ordered list of /files/<name>.webm or /files/<name>.mp4 URLs",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "JSON with stitched MP4 url, filename, and clip_count" },
+            "400": { description: "Invalid clip list" },
+            "404": { description: "One or more clip files not found" },
           },
         },
       },

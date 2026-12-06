@@ -110,6 +110,7 @@ To add **Z-Image-Turbo**, **MiniMax H3-Image**, or **MiniMax H3-Video**, convert
 | `/v1/videos/generations` | `POST` | MiniMax H3-Video audio-video generation (`t2va` / `fl2va` / `ref2va`, SSE progress & cancel) |
 | `/v1/videos/concat` | `POST` | FFmpeg timeline stitching into a `+faststart` MP4 movie |
 | `/v1/images/cutout` | `POST` | `BiRefNet_dynamic` cutout (`response_format=binary\|b64_json` & `Accept` negotiation) |
+| `/api/optimize-prompt` & `/api/optimize-video-prompt` | `POST` | DeepSeek Vision Prompt Optimization (image composition & video motion/camera/48kHz audio) |
 | `/health` & `/openapi.json` | `GET` | Cluster health, per-model `onlineWorkers` & `capabilities`, `videoAvailable`, OpenAPI 3.1 schema |
 
 ---

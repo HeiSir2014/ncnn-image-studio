@@ -397,3 +397,204 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
     }
   }
 }
+
+// ==================== VIDEO PROMPT OPTIMIZER (MiniMax H3-Video) ====================
+
+const VIDEO_TOOL_NAME = "submit_video_prompt";
+
+const VIDEO_ROLE = `# 角色
+你是资深电影导演、分镜师与声音设计师，精通 MiniMax H3-Video（T2VA / FL2VA / Ref2VA 原生 48kHz 立体声音画同步视频扩散模型）的提示词规律。你的任务是把用户的简短想法，改写成一条**单镜头时间轴连贯、运镜克制、物理自然、且自带立体声声景/对白设计**的高质量视频提示词。`;
+
+const VIDEO_GUIDE = `# 视频与图片提示词的核心差异（必须严格遵守）
+1. **单镜头时间轴思维（起 → 承 → 转）**：
+   - 视频不是静态构图，必须按时间顺序描述主体在给定秒数内的**连续动作演变**（起始状态 → 动作过程 → 收尾姿态/眼神），绝不在 3~5 秒单镜头内塞入多次跳切或过多复杂剧情。
+   - 根据给定帧数（24fps）严格控制动作与台词节奏：56 帧（约 2.3 秒）只安排 1 个核心动作 + 0~8 字简短台词；88 帧（约 3.7 秒）可安排 1~2 个连贯动作 + ≤15 字台词；124 帧（约 5.2 秒）可安排完整动作起承转合 + ≤22 字台词。
+2. **克制而明确的电影运镜**：
+   - 明确写出单一主运镜方式（如“固定机位微距”“镜头缓慢前推”“平稳左侧跟拍”“轻微手持跟镜”），避免同时叠加推拉摇移导致画面眩晕崩坏。
+3. **原生 48kHz 立体声音画同步设计（H3-Video 核心优势）**：
+   - 必须自然融入与画面严格因果同步的声音要素：
+     - **环境底噪（Ambience）**：如细密雨滴打在伞面、远处城市车流、海浪拍岸、木柴噼啪；
+     - **动作拟音（Foley）**：如脚步踩过积水、陶瓷杯轻放木桌、布料摩擦、金属碰撞；
+     - **人声对白（可选）**：若用户有对白意图，用引号写出自然简短的台词并注明语气与音色（如“她轻声低语道：‘好久不见’”）；若无对白需求则不强行加说话，专注环境音与拟音。
+4. **三种模式专属视觉规则**：
+   - **T2VA（文生音画）**：从无到有构建完整单镜头（景别与场景时间 → 主体外观与连续动作 → 运镜与光影动态 → 同步声音与对白）。
+   - **FL2VA（首尾帧动画）**：你会看到首帧（以及可选的尾帧）。**严禁重新描写首帧中已确定的长相、服饰细节与静态背景**（重写反而诱发漂移），重点描写从首帧自然过渡到尾帧的**连续运动轨迹、表情变化、风吹/光影流动、镜头运动与同步声音**。
+   - **Ref2VA（主体参考视频）**：你会看到 1~5 张参考图，依次标记为 <Picture 1>、<Picture 2>……。在提示词中一律用 <Picture 1>、<Picture 2> 指代对应参考主体（不要写“图1”“第一张图”），保持其外貌与服装特征一致，重点描写它们在新场景中的动态交互、运镜与声景。
+5. **表达规范**：
+   - H3-Video 不使用反向提示词，全程使用肯定句、现在进行态视觉描写；
+   - prompt 用流畅自然的一整段写完，不分行、不加“画面：”“运镜：”“音频：”等冒号小标题，不写分辨率、帧数或“8K/电影级杰作”等空洞质量词。`;
+
+export interface OptimizeVideoPromptInput {
+  prompt: string;
+  mode?: "t2va" | "fl2va" | "ref2va";
+  frames?: number;
+  resolution?: string;
+  language?: "zh" | "en";
+  firstFrameDataUrl?: string;
+  lastFrameDataUrl?: string;
+  refImageDataUrls?: string[];
+}
+
+export interface OptimizeVideoPromptResult {
+  prompt: string;
+  camera_move: string;
+  audio_summary: string;
+  notes: string;
+  usage?: OptimizePromptUsage;
+}
+
+function buildVideoSystemPrompt(lang: "zh" | "en"): string {
+  const langRule =
+    lang === "en"
+      ? "# 语言与篇幅\n`prompt` 一律用自然精炼的英文书写（约 70~140 words，单段不换行，不加小标题）；中文对白可保留引号原文；`camera_move`、`audio_summary`、`notes` 用简洁中文。"
+      : "# 语言与篇幅\n`prompt` 用中文为主，控制在 120~260 字以内，信息密度高、画面与声音融合自然，单段写完不换行、不加冒号小标题。";
+  const outputRule = `# 输出\n只调用一次工具 ${VIDEO_TOOL_NAME} 提交结果，不要输出其他文字。`;
+  return [VIDEO_ROLE, VIDEO_GUIDE, langRule, outputRule].join("\n\n");
+}
+
+function buildVideoToolSpec() {
+  return {
+    type: "function",
+    function: {
+      name: VIDEO_TOOL_NAME,
+      description: "提交为 MiniMax H3-Video 优化后的音画同步视频提示词。只调用一次。",
+      strict: true,
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", description: "改写后的单段视频提示词（融合动作、运镜与声音/对白），直接可用" },
+          camera_move: { type: "string", description: "简短概括主运镜方式，例如：缓慢前推 / 平稳跟拍 / 固定机位" },
+          audio_summary: { type: "string", description: "简短概括声音设计，例如：雨声环境底噪 + 轻声对白 + 脚步拟音" },
+          notes: { type: "string", description: "一到三句中文，说明动作节奏、运镜与声音设计的优化思路" },
+        },
+        required: ["prompt", "camera_move", "audio_summary", "notes"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
+function buildVideoMessages(input: OptimizeVideoPromptInput, lang: "zh" | "en") {
+  const mode = input.mode ?? "t2va";
+  const frames = Math.max(24, Math.min(124, Math.round(input.frames ?? 56)));
+  const durationSec = (frames / 24).toFixed(1);
+  const modeDesc =
+    mode === "fl2va"
+      ? "FL2VA（首尾帧驱动动画）"
+      : mode === "ref2va"
+        ? "Ref2VA（多模态主体参考视频，参考图请用 <Picture 1>, <Picture 2> 指代）"
+        : "T2VA（纯文生音画视频）";
+
+  const headLines = [
+    `<target_model>MiniMax H3-Video (48kHz 立体声音画同步)</target_model>`,
+    `<video_settings>`,
+    `生成模式：${modeDesc}`,
+    `目标时长：约 ${durationSec} 秒（${frames} 帧 @ 24fps）`,
+    `画幅规格：${input.resolution || "832x480"}`,
+    `</video_settings>`,
+  ];
+
+  const visualParts: Array<{ label: string; url: string }> = [];
+  if (mode === "fl2va") {
+    if (input.firstFrameDataUrl) visualParts.push({ label: "首帧关键帧（起始画面）：", url: input.firstFrameDataUrl });
+    if (input.lastFrameDataUrl) visualParts.push({ label: "尾帧关键帧（结束画面）：", url: input.lastFrameDataUrl });
+  } else if (mode === "ref2va" && input.refImageDataUrls?.length) {
+    input.refImageDataUrls.slice(0, 5).forEach((url, idx) => {
+      visualParts.push({ label: `<Picture ${idx + 1}>：`, url });
+    });
+  }
+
+  if (visualParts.length === 0) {
+    headLines.push("未附带关键帧或参考图。");
+  } else {
+    headLines.push(`附带 ${visualParts.length} 张参考画面，请仔细看图后再编写连续运动与声景提示词。`);
+  }
+
+  const idea = `<user_idea>\n${input.prompt.trim()}\n</user_idea>`;
+  const systemMsg = { role: "system", content: buildVideoSystemPrompt(lang) };
+
+  if (visualParts.length === 0) {
+    return [systemMsg, { role: "user", content: `${headLines.join("\n")}\n${idea}` }];
+  }
+  const parts: Array<Record<string, unknown>> = [{ type: "text", text: headLines.join("\n") }];
+  for (const vp of visualParts) {
+    parts.push({ type: "text", text: vp.label });
+    parts.push({ type: "image_url", image_url: { url: vp.url } });
+  }
+  parts.push({ type: "text", text: idea });
+  return [systemMsg, { role: "user", content: parts }];
+}
+
+function parseVideoChoice(reply: any): OptimizeVideoPromptResult {
+  const choice = reply?.choices?.[0];
+  if (!choice) throw new Error("DeepSeek 返回中缺少 choices");
+  if (choice.finish_reason === "length") {
+    throw new Error(`DeepSeek 回复超过 max_tokens=${MAX_TOKENS} 被截断`);
+  }
+  const calls = (choice.message?.tool_calls ?? []).filter(
+    (c: any) => c?.function?.name === VIDEO_TOOL_NAME
+  );
+  if (calls.length === 0) {
+    throw new Error(`DeepSeek 未调用 ${VIDEO_TOOL_NAME}：${String(choice.message?.content ?? "").slice(0, 120)}`);
+  }
+  let args: any;
+  try {
+    args = JSON.parse(calls[0].function.arguments);
+  } catch (e) {
+    throw new Error(`工具参数不是合法 JSON：${e instanceof Error ? e.message : String(e)}`);
+  }
+  const prompt = String(args?.prompt ?? "").trim();
+  if (!prompt) throw new Error("优化结果中的视频 prompt 为空");
+  return {
+    prompt,
+    camera_move: String(args?.camera_move ?? "").trim(),
+    audio_summary: String(args?.audio_summary ?? "").trim(),
+    notes: String(args?.notes ?? "").trim(),
+  };
+}
+
+export async function optimizeVideoPromptWithDeepSeek(
+  input: OptimizeVideoPromptInput
+): Promise<OptimizeVideoPromptResult> {
+  if (!input.prompt || !input.prompt.trim()) {
+    throw new Error("请先输入分镜想法再点击优化");
+  }
+  const settings = loadDeepSeekSettings();
+  if (!settings) {
+    throw new Error("未配置 DEEPSEEK_API_KEY（请在项目根目录 .env 中设置 DEEPSEEK_API_KEY）");
+  }
+  const t0 = performance.now();
+  const lang = input.language === "en" ? "en" : "zh";
+  const msgs = buildVideoMessages(input, lang);
+  const baseBody = {
+    model: settings.model,
+    messages: msgs,
+    tools: [buildVideoToolSpec()],
+    max_tokens: MAX_TOKENS,
+    stream: false,
+  };
+
+  const first = await callDeepSeek(settings, { ...baseBody, tool_choice: "auto" });
+  const usage1 = extractUsage(first, settings.model);
+  try {
+    const res = parseVideoChoice(first);
+    res.usage = { ...usage1, durationMs: Math.round(performance.now() - t0) };
+    return res;
+  } catch (err1) {
+    const reason1 = err1 instanceof Error ? err1.message : String(err1);
+    const second = await callDeepSeek(settings, {
+      ...baseBody,
+      thinking: { type: "disabled" },
+      tool_choice: { type: "function", function: { name: VIDEO_TOOL_NAME } },
+    });
+    const usage2 = mergeUsage(usage1, extractUsage(second, settings.model));
+    try {
+      const res = parseVideoChoice(second);
+      res.usage = { ...usage2, durationMs: Math.round(performance.now() - t0) };
+      return res;
+    } catch (err2) {
+      const reason2 = err2 instanceof Error ? err2.message : String(err2);
+      throw new Error(`DeepSeek 两次视频优化均未返回合规结构（第一次：${reason1}；第二次：${reason2}）`);
+    }
+  }
+}

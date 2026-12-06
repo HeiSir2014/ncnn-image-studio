@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { AuthManager } from "./auth";
 import { WorkerAgent } from "./cluster/worker_agent";
@@ -10,7 +11,11 @@ import { EngineRegistry } from "./engines/registry";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { buildOpenApiSpec } from "./openapi";
-import { loadDeepSeekSettings, optimizePromptWithDeepSeek } from "./optimizer";
+import {
+  loadDeepSeekSettings,
+  optimizePromptWithDeepSeek,
+  optimizeVideoPromptWithDeepSeek,
+} from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
 import { handleVideoConcat, handleVideoGeneration } from "./routes/video";
@@ -615,6 +620,86 @@ if (cfg.role === "worker") {
               transparent: Boolean(body.transparent),
               hasControlImage: Boolean(body.has_control_image),
               refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
+            });
+            if (result.usage) {
+              history.recordOptimizerUsage({
+                ...result.usage,
+                refCount,
+                status: "done",
+              });
+            }
+            return jsonResponse(result);
+          } catch (err) {
+            history.recordOptimizerUsage({
+              model: loadDeepSeekSettings()?.model ?? "deepseek-flash",
+              promptTokens: 0,
+              completionTokens: 0,
+              reasoningTokens: 0,
+              cacheHitTokens: 0,
+              cacheMissTokens: 0,
+              totalTokens: 0,
+              refCount,
+              durationMs: Math.round(performance.now() - t0),
+              costCny: 0,
+              status: "error",
+              errorMessage: err instanceof Error ? err.message : String(err),
+            });
+            throw err;
+          }
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/optimize-video-prompt") {
+          const body = (await req.json()) as {
+            prompt?: string;
+            mode?: "t2va" | "fl2va" | "ref2va";
+            frames?: number;
+            resolution?: string;
+            language?: "zh" | "en";
+            first_frame_url?: string;
+            last_frame_url?: string;
+            ref_image_urls?: string[];
+          };
+          const resolveImgToDataUrl = (raw?: string): string | undefined => {
+            if (!raw || typeof raw !== "string") return undefined;
+            const trimmed = raw.trim();
+            if (!trimmed) return undefined;
+            if (trimmed.startsWith("data:image/")) return trimmed;
+            const tail = trimmed.includes("/files/")
+              ? (trimmed.split("/files/").pop() ?? "")
+              : trimmed.includes("/static/")
+                ? (trimmed.split("/static/").pop() ?? "")
+                : "";
+            if (!tail) return undefined;
+            const fname = path.basename(tail.split("?")[0]);
+            if (!/^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/i.test(fname) || fname.includes("..")) {
+              return undefined;
+            }
+            const full = path.join(cfg.staticDir, fname);
+            if (!fs.existsSync(full)) return undefined;
+            const ext = path.extname(fname).toLowerCase();
+            const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+            return `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`;
+          };
+          const firstFrameDataUrl = resolveImgToDataUrl(body.first_frame_url);
+          const lastFrameDataUrl = resolveImgToDataUrl(body.last_frame_url);
+          const refImageDataUrls = Array.isArray(body.ref_image_urls)
+            ? body.ref_image_urls.map((u) => resolveImgToDataUrl(u)).filter((u): u is string => Boolean(u))
+            : [];
+          const refCount = (firstFrameDataUrl ? 1 : 0) + (lastFrameDataUrl ? 1 : 0) + refImageDataUrls.length;
+          const t0 = performance.now();
+          try {
+            const rawMode = String(body.mode ?? "t2va").toLowerCase();
+            const mode: "t2va" | "fl2va" | "ref2va" =
+              rawMode === "fl2va" || rawMode === "ref2va" ? rawMode : "t2va";
+            const result = await optimizeVideoPromptWithDeepSeek({
+              prompt: String(body.prompt ?? ""),
+              mode,
+              frames: typeof body.frames === "number" ? body.frames : undefined,
+              resolution: typeof body.resolution === "string" ? body.resolution : undefined,
+              language: body.language === "en" ? "en" : "zh",
+              firstFrameDataUrl,
+              lastFrameDataUrl,
+              refImageDataUrls: refImageDataUrls.length > 0 ? refImageDataUrls : undefined,
             });
             if (result.usage) {
               history.recordOptimizerUsage({

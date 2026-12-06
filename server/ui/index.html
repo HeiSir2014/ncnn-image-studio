@@ -3538,6 +3538,7 @@
               <button type="button" class="docs-toc-link" data-target="doc-edits">🖼️ 多图编辑 (Edits)</button>
               <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
               <button type="button" class="docs-toc-link" data-target="doc-cutout">✂️ 智能抠图 (Cutout)</button>
+              <button type="button" class="docs-toc-link" data-target="doc-video">🎬 音画视频 &amp; 拼接 (Videos)</button>
               <button type="button" class="docs-toc-link" data-target="doc-optimize">🧠 DeepSeek 提示词优化</button>
               <button type="button" class="docs-toc-link" data-target="doc-cluster">🖥️ 集群管控与错误码</button>
             </nav>
@@ -3706,7 +3707,41 @@
                 </div>
               </article>
 
-              <!-- 6. Optimize Prompt -->
+              <!-- 6. Video Generation, Concat & Video Prompt Optimization -->
+              <article class="doc-section" id="doc-video">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/videos/generations</code>
+                  <h2>MiniMax H3-Video 音画同步视频 &amp; 时间轴拼接</h2>
+                </div>
+                <p class="doc-desc">
+                  基于 <strong>MiniMax H3-Video（Q4_1 DiT + Q4_1 Video VAE + 48kHz 立体声）</strong>，支持 <code>t2va</code>（文生音画）、<code>fl2va</code>（首尾帧动画）与 <code>ref2va</code>（1–5 张参考主体，提示词用 <code>&lt;Picture 1&gt;</code> 指代）。支持 JSON 与 Multipart 请求、SSE 实时进度流（<code>progress</code> / <code>done</code> / <code>error</code>），并配套 <code>POST /v1/videos/concat</code>（FFmpeg 时间轴拼接成片）与 <code>POST /api/optimize-video-prompt</code>（视频专属动作/运镜/声音 DeepSeek 优化）。
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>接口 / 参数</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>POST /v1/videos/generations</code></td><td>核心参数：<code>mode</code>（<code>t2va|fl2va|ref2va</code>）、<code>prompt</code>、<code>width</code>/<code>height</code>（32 倍数，如 <code>384x256</code> / <code>832x480</code>）、<code>frames</code>（24fps：56/88/124）、<code>steps</code>（8/16/24）、<code>first_frame_url</code> / <code>last_frame_url</code> / <code>ref_image_urls</code>、<code>stream: true</code></td></tr>
+                    <tr><td><code>POST /v1/videos/concat</code></td><td>Body <code>{"clips": ["/files/vid_1.webm", "/files/vid_2.webm"]}</code>，由 FFmpeg 合成带 <code>+faststart</code> 的完整 MP4 成片</td></tr>
+                    <tr><td><code>POST /api/optimize-video-prompt</code></td><td>视频专属 DeepSeek 优化：按帧数自动规划单镜头动作起承转合、克制运镜与 48kHz 立体声对白/环境音，并支持看图读取 <code>first_frame_url</code> / <code>last_frame_url</code> / <code>ref_image_urls</code></td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>视频生成 / 拼接 / 视频提示词优化示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-video">复制</button></div>
+                  <pre class="doc-code-pre" id="code-video"></pre>
+                </div>
+                <div class="try-box">
+                  <div class="try-head">
+                    <span>⚡ 在线调试视频专属 DeepSeek 优化</span>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <input class="input" id="try-vid-opt-input" value="雨夜街头女孩撑伞抬头轻声说好久不见" style="width:240px;padding:4px 9px;font-size:12px;" />
+                      <button type="button" class="btn sm" id="try-vid-opt-btn">▶ 优化视频分镜</button>
+                    </div>
+                  </div>
+                  <pre class="try-out hidden" id="try-vid-opt-out"></pre>
+                </div>
+              </article>
+
+              <!-- 7. Optimize Prompt -->
               <article class="doc-section" id="doc-optimize">
                 <div class="doc-sec-head">
                   <span class="http-badge post">POST</span>
@@ -6634,6 +6669,33 @@ curl -s ${origin}/v1/images/cutout \\
     "aspect": "16:9",
     "language": "zh"
   }'`,
+          video:
+`# 1) 视频专属 DeepSeek 提示词优化（动作 + 运镜 + 48kHz 声音设计）
+curl -s ${origin}/api/optimize-video-prompt \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "mode": "t2va",
+    "frames": 56,
+    "resolution": "832x480",
+    "prompt": "雨夜街头女孩撑伞抬头轻声说好久不见"
+  }'
+
+# 2) MiniMax H3-Video 音画同步生成（支持 stream: true SSE 进度）
+curl -s ${origin}/v1/videos/generations \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "mode": "t2va",
+    "prompt": "雨夜霓虹街头，撑透明雨伞的女孩缓缓抬头看向镜头，轻声说“好久不见”，细密雨滴敲打伞面",
+    "width": 384, "height": 256, "frames": 56, "steps": 16
+  }'
+
+# 3) 时间轴多段视频拼接为 MP4 成片
+curl -s ${origin}/v1/videos/concat \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"clips": ["/files/vid_1.webm", "/files/vid_2.webm"]}'`,
         },
         python: {
           quickstart:
@@ -6748,6 +6810,27 @@ r = httpx.post(
     json={"prompt": "一只戴墨镜的柴犬在海边冲浪", "aspect": "16:9", "language": "zh"},
 )
 print(r.json()["prompt"])`,
+          video:
+`import httpx, os
+
+headers = {"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"}
+
+# 1) 视频专属 DeepSeek 优化（支持传入 first_frame_url / last_frame_url / ref_image_urls 看图）
+opt = httpx.post(
+    "${origin}/api/optimize-video-prompt",
+    headers=headers,
+    json={"mode": "t2va", "frames": 56, "resolution": "832x480", "prompt": "雨夜街头女孩撑伞抬头轻声说好久不见"},
+    timeout=60,
+).json()
+
+# 2) MiniMax H3-Video 音画同步生成
+vid = httpx.post(
+    "${origin}/v1/videos/generations",
+    headers=headers,
+    json={"mode": "t2va", "prompt": opt["prompt"], "width": 384, "height": 256, "frames": 56, "steps": 16},
+    timeout=300,
+).json()
+print("video url:", vid["url"])`,
         },
         ts: {
           quickstart:
@@ -6865,6 +6948,26 @@ console.log(data.inference_ms, data.foreground_ratio);`,
   body: JSON.stringify({ prompt: "一只戴墨镜的柴犬在海边冲浪", aspect: "16:9", language: "zh" }),
 });
 console.log(await res.json());`,
+          video:
+`const headers = {
+  Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+  "Content-Type": "application/json",
+};
+
+// 1) 视频专属 DeepSeek 优化（融合动作节奏、运镜与 48kHz 声音设计）
+const opt = await fetch("${origin}/api/optimize-video-prompt", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({ mode: "t2va", frames: 56, resolution: "832x480", prompt: "雨夜街头女孩撑伞抬头轻声说好久不见" }),
+}).then((r) => r.json());
+
+// 2) 生成音画同步视频（传 stream: true 可读取 SSE 实时进度）
+const vid = await fetch("${origin}/v1/videos/generations", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({ mode: "t2va", prompt: opt.prompt, width: 384, height: 256, frames: 56, steps: 16 }),
+}).then((r) => r.json());
+console.log(vid.url);`,
         },
       };
 
@@ -6876,6 +6979,7 @@ console.log(await res.json());`,
       $("code-edit").textContent = s.edit;
       $("code-controlnet").textContent = s.controlnet;
       $("code-cutout").textContent = s.cutout;
+      $("code-video").textContent = s.video;
       $("code-opt").textContent = s.opt;
     }
 
@@ -8240,6 +8344,19 @@ console.log(await res.json());`,
       toast("已将抠图添加到创作参考图");
     };
 
+    $("try-vid-opt-btn").onclick = () => {
+      runTryRequest($("try-vid-opt-btn"), $("try-vid-opt-out"), "/api/optimize-video-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "t2va",
+          frames: 56,
+          resolution: "832x480",
+          prompt: $("try-vid-opt-input").value,
+        }),
+      });
+    };
+
     // ==================== VIDEO STUDIO WORKBENCH ====================
     const videoState = {
       nextId: 1,
@@ -8257,6 +8374,9 @@ console.log(await res.json());`,
           lastFrame: null,
           refImages: [],
           running: false,
+          optimizing: false,
+          optNotes: "",
+          prevPrompt: null,
           progress: 0,
           stage: "",
           abortCtrl: null,
@@ -8281,6 +8401,9 @@ console.log(await res.json());`,
         lastFrame: null,
         refImages: [],
         running: false,
+        optimizing: false,
+        optNotes: "",
+        prevPrompt: null,
         progress: 0,
         stage: "",
         abortCtrl: null,
@@ -8390,6 +8513,50 @@ console.log(await res.json());`,
           renderVideoTimeline();
         };
       });
+    }
+
+    async function optimizeVideoShot(shotId) {
+      const shot = videoState.shots.find((s) => s.id === shotId);
+      if (!shot || shot.optimizing || shot.running) return;
+      if (!shot.prompt.trim()) {
+        toast("请先输入分镜想法再点击优化", "err");
+        return;
+      }
+      shot.optimizing = true;
+      renderVideoShots();
+      try {
+        const body = {
+          prompt: shot.prompt.trim(),
+          mode: shot.mode,
+          frames: Number(shot.frames) || 56,
+          resolution: shot.resolution || "832x480",
+          language: "zh",
+        };
+        if (shot.firstFrame) body.first_frame_url = shot.firstFrame;
+        if (shot.lastFrame) body.last_frame_url = shot.lastFrame;
+        if (shot.refImages.length > 0) body.ref_image_urls = shot.refImages;
+
+        const resp = await fetch("/api/optimize-video-prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error?.message || `HTTP ${resp.status}`);
+        shot.prevPrompt = shot.prompt;
+        shot.prompt = data.prompt || shot.prompt;
+        const metaParts = [];
+        if (data.camera_move) metaParts.push(`🎥 ${data.camera_move}`);
+        if (data.audio_summary) metaParts.push(`🔊 ${data.audio_summary}`);
+        if (data.notes) metaParts.push(data.notes);
+        shot.optNotes = metaParts.join(" · ");
+        toast(`分镜 #${shot.id} DeepSeek 视听提示词优化完成`);
+      } catch (e) {
+        toast(`视频提示词优化失败: ${e.message || e}`, "err");
+      } finally {
+        shot.optimizing = false;
+        renderVideoShots();
+      }
     }
 
     async function runVideoShot(shotId) {
@@ -8535,8 +8702,15 @@ console.log(await res.json());`,
 
             ${chips.length > 0 ? `<div class="vid-shot-frames">${chips.join("")}</div>` : ""}
 
-            <label for="${promptId}" style="display:block;font-size:11.5px;color:var(--text-3);margin-bottom:4px;">画面动作、运镜与对白/音效描述（Ctrl+Enter 生成）</label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
+              <label for="${promptId}" style="font-size:11.5px;color:var(--text-3);">画面动作、运镜与对白/音效描述（Ctrl+Enter 生成）</label>
+              <div style="display:inline-flex;align-items:center;gap:6px;">
+                ${shot.prevPrompt !== null ? `<button type="button" class="btn ghost sm" data-undo-opt-shot="${shot.id}" style="padding:2px 8px;font-size:11px;">↩️ 撤销优化</button>` : ""}
+                <button type="button" class="btn ghost sm" data-opt-shot="${shot.id}" style="padding:2px 9px;font-size:11px;" ${shot.optimizing || shot.running ? "disabled" : ""} title="使用 DeepSeek（看图+视听导演模式）按 MiniMax H3-Video 规律优化动作、运镜与 48kHz 声音">${shot.optimizing ? "⏳ 优化中..." : "✨ DeepSeek 优化"}</button>
+              </div>
+            </div>
             <textarea id="${promptId}" data-shot-prompt="${shot.id}" rows="3" style="width:100%;min-height:68px;" placeholder="例：雨夜霓虹街头，撑透明雨伞的女孩缓缓抬头看向镜头，轻声说“好久不见”，背景是细密雨声与远处车流声...">${esc(shot.prompt)}</textarea>
+            ${shot.optNotes ? `<div class="opt-notes" style="margin-top:6px;"><span style="flex:1;">${esc(shot.optNotes)}</span><button type="button" class="btn ghost sm" data-close-opt-notes="${shot.id}" style="padding:1px 6px;font-size:11px;">✕</button></div>` : ""}
 
             <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
               ${shot.running
@@ -8582,6 +8756,25 @@ console.log(await res.json());`,
         });
       });
       wrap.querySelectorAll("[data-run-shot]").forEach((b) => { b.onclick = () => runVideoShot(Number(b.dataset.runShot)); });
+      wrap.querySelectorAll("[data-opt-shot]").forEach((b) => { b.onclick = () => optimizeVideoShot(Number(b.dataset.optShot)); });
+      wrap.querySelectorAll("[data-undo-opt-shot]").forEach((b) => {
+        b.onclick = () => {
+          const s = videoState.shots.find((x) => x.id === Number(b.dataset.undoOptShot));
+          if (s && s.prevPrompt !== null) {
+            s.prompt = s.prevPrompt;
+            s.prevPrompt = null;
+            s.optNotes = "";
+            renderVideoShots();
+            toast("已撤销优化");
+          }
+        };
+      });
+      wrap.querySelectorAll("[data-close-opt-notes]").forEach((b) => {
+        b.onclick = () => {
+          const s = videoState.shots.find((x) => x.id === Number(b.dataset.closeOptNotes));
+          if (s) { s.optNotes = ""; renderVideoShots(); }
+        };
+      });
       wrap.querySelectorAll("[data-cancel-shot]").forEach((b) => {
         b.onclick = () => {
           const s = videoState.shots.find((x) => x.id === Number(b.dataset.cancelShot));
