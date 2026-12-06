@@ -8687,9 +8687,9 @@ console.log(vid.url);`,
                 <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 标清 16:9</option>
               </select>
               <select data-shot-field="frames" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (~3.5s)</option>
-                <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (~5.5s)</option>
-                <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (~7.7s)</option>
+                <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (2.3s @ 24fps)</option>
+                <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (3.7s @ 24fps)</option>
+                <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (5.2s @ 24fps)</option>
               </select>
               <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
                 <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步草稿</option>

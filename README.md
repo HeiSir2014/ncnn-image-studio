@@ -53,19 +53,19 @@
 | **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB**（Dynamic-Q4） | **-60%** | 100% 显存常驻（`0 MiB` 分页） | 4-Step / 8-Step 共享 TE / Vision / VAE |
 | **Z-Image-Turbo** | ~20.6 GB（FP16/BF16） | **9.19 GB**（Q4_1 / Q8_0） | **-55%** | 100% 显存常驻，支持至 **4MP (2048×2048)** | `tools/zimage-convert` 直转 |
 | **MiniMax H3-Image** | **93.46 GB**（含 `fixed-build` 达 **119.57 GB**） | **31.67 GB**（TE Q4_1 + DiT Q4_1） | **-66% ~ -74%** | 100% 显存常驻（峰值 VRAM 14.79 GB / RAM 0.6 GB，`0 MiB` 分页） | 离线烘焙 6-Step `H3FIXED` 调制表 |
-| **MiniMax H3-Video**（FL2VA + Ref2VA + 音视频 VAE） | **~201 GB**（调制器 `26.11 GB`） | **26.97 GB 增量**（FL2VA 12.0 GB + Ref2VA 12.0 GB + **Q4_1 Video VAE 1.47 GB** + Audio VAE 1.5 GB；调制器仅 **`92.5 MB`**） | **-87%**（调制器 **282×**，Video VAE **6.29×**） | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页**（Video VAE 显存 **9.77 → 1.99 GB**，峰值 RAM 0.64 ~ 2.9 GB） | `processor / text_encoder / vision` 零拷贝复用 `models/h3image/`（**+0 GB**） |
+| **MiniMax H3-Video**（FL2VA + Ref2VA + 音视频 VAE） | **~206 GB**（完整目录；T2VA 128 GB + FL2VA 2.9 GB + Ref2VA 70 GB；调制器 `26.11 GB`） | **27.54 GB 增量**（`h3-turbo8` 仅 **24.29 GB**；含 **Q4_1 Video VAE 1.47 GB**，调制器 **`92.5 MB`**） | **-87%**（调制器 **282×**，Video VAE **6.29×**） | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页**（Video VAE 显存 **9.77 → 1.99 GB**，峰值 RAM 0.64 ~ 2.9 GB） | `processor / text_encoder / vision` 零拷贝复用 `models/h3image/`（**+0 GB**） |
 
 ### 2. 推理速度实测对比
 
-> 注：官方 README 基准测试硬件为 `RX 9060 XT` / `RTX 3060`（BF16 + 权重分页）；本项目实测硬件为 `RTX 4070 Ti SUPER 16 GB`（Windows 11 + Vulkan CoopMat + `QuantGemm Q4_1`，`0 MiB` 磁盘分页）。不同显卡架构存在绝对算力差异，下表同时列出硬件与规格以便客观参考。
+> 注：官方 README 基准测试硬件为 `RX 9060 XT` / `RTX 3060`（BF16 + 权重分页，H3-Video 官方测试设 `14 GiB RAM budget`）；本项目实测硬件为 `RTX 4070 Ti SUPER 16 GB`（Windows 11 + Vulkan CoopMat + `QuantGemm Q4_1`，`0 MiB` 磁盘分页）。不同显卡架构存在绝对算力差异，下表严格按官方 README 原文数据逐项对齐以便客观参考。
 
 | 任务场景 | `stable-diffusion.cpp` (Vulkan) | `nihui` 官方原版 ncnn (BF16) | 本项目 `QuantGemm Q4_1` + CoopMat (RTX 4070 Ti SUPER 16 GB) |
 | :--- | :---: | :---: | :---: |
-| **Qwen-Image-2.1 T2I `512×512` / `1024×1024`**（热态 4-Step） | — | — | **~2.9 s** / **~12.3 s**（端到端 HTTP，100% 常驻） |
+| **Qwen-Image-2.1 T2I `1024×1024`**（DiT step / 4-Step 端到端） | 5.31 s/it (9060XT) | 4.17 s/it (9060XT) | **`~2.7 s/it`**（4-Step 端到端 **~12.3 s**，`512×512` **~2.9 s**，100% 常驻） |
 | **Qwen-Image-2.1 Edit `1024×1024`**（热态 4-Step） | — | — | **~28.2 s**（端到端 HTTP，Edit KV Cache 100% 常驻） |
 | **H3-Image T2I `1024×1024`**（6-Step PDD） | 9.24 s/it (9060XT) / 11.83 s/it (3060) | 4.57 s/it (9060XT) / 10.03 s/it (3060) | **`1.86 s/it`**（DiT 6 步共 **11.17 s**，100% 显存常驻） |
-| **H3-Video T2VA `832×480, 124 frames`**（14,865 tokens） | 83.81 s/it (9060XT) / 375.59 s/it (3060) | 51.15 s/it (9060XT) / 101.46 s/it (3060) | **`42.29 s/it`**（峰值 RAM **1.71 GB**，`0 MiB` 分页；CoopMat SDPA 提速 **2.52×**） |
-| **H3-Video FL2VA `832×480, 56 frames`**（`rough-mode 0`） | 46.19 s/it (9060XT) | 25.50 s/it (9060XT) | **`13.15 s/it`**（DiT 100% 常驻 14.1 GB，峰值 RAM **1.19 GB**） |
+| **H3-Video T2VA `832×480, 124 frames`**（2nd step, 14GiB RAM） | 83.81 s/it (9060XT) / 375.59 s/it (3060) | 51.15 s/it (9060XT) / 101.46 s/it (3060) | **`42.29 s/it`**（峰值 RAM **1.71 GB**，`0 MiB` 分页；CoopMat SDPA 提速 **2.52×**） |
+| **H3-Video FL2VA `832×480, 56 frames`**（`rough-mode 0`, 14GiB RAM） | 46.19 s/it (9060XT) | 25.50 s/it (9060XT) | **`13.15 s/it`**（DiT 100% 常驻 14.1 GB，峰值 RAM **1.19 GB**） |
 | **H3-Video FL2VA `832×480, 56 frames`**（`rough-mode 1 / 2 / 3`） | — | 23.54 / 22.53 / 19.43 s/it (9060XT) | **`13.18 / 11.75 / 11.91 s/it`**（K/V 复用步，`0 MiB` 分页） |
 | **H3-Video T2VA `832×480, 56 frames`**（8-Step Turbo 融合 + Q4_1 VAE） | — | — | **`11.55 s/it`**（DiT 8 步 **93.8 s** + Q4_1 VAE **37.8 s**，端到端 **~3 分钟**直出 HD 音画视频） |
 | **H3-Video T2VA `384×256, 56 frames`**（48kHz 立体声 Opus） | — | — | **`3.25 s/it`**（24 步共 78.6 s，音频 Peak `-1.67 dB` / Flat `0.000`） |

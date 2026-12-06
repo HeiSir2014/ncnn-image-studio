@@ -51,7 +51,7 @@ Powered by **C++17 (`ncnn-vulkan` + custom quantized/CoopMat shaders) + Rust (`n
 | **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB** (Dynamic-Q4) | **-60%** | 100% resident (`0 MiB` paging) · `512` **~2.9 s** / `1024` **~12.3 s** |
 | **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (Q4_1 / Q8_0) | **-55%** | 100% resident up to **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | **93.46–119.57 GB** | **31.67 GB** (TE Q4_1 + DiT Q4_1) | **-66% ~ -74%** | **`1.86 s/it`** (`1024×1024`, 6 steps = **11.17 s**, peak VRAM 14.79 GB, `0 MiB` paging) |
-| **MiniMax H3-Video** | **~201 GB** (modulators `26.11 GB`) | **26.97 GB delta** (Q4_1 DiT + **Q4_1 Video VAE 1.47 GB**; modulators **`92.5 MB`**) | **-87%** | FL2VA `832×480×56f`: **`13.15 s/it`**; 8-Step Turbo + Q4_1 VAE: **`11.55 s/it`** (~3 min end-to-end HD + 48kHz stereo, `0 MiB` paging) |
+| **MiniMax H3-Video** | **~206 GB** (complete folder; modulators `26.11 GB`) | **27.54 GB delta** (`h3-turbo8`: **24.29 GB**; **Q4_1 Video VAE 1.47 GB**; modulators **`92.5 MB`**) | **-87%** | FL2VA `832×480×56f`: **`13.15 s/it`**; 8-Step Turbo + Q4_1 VAE: **`11.55 s/it`** (~3 min end-to-end HD + 48kHz stereo, `0 MiB` paging) |
 | **BiRefNet_dynamic** | — | **474 MB** (Shared-Backbone FP16) | — | **~165 ms** inference / **~211 ms** HTTP E2E |
 
 > Measured on RTX 4070 Ti SUPER 16 GB (Windows 11 + Vulkan CoopMat + `QuantGemm Q4_1`). Full side-by-side comparison tables against `stable-diffusion.cpp` and upstream `nihui` ncnn are in [README.md](README.md) and [docs/](docs/README.md).
