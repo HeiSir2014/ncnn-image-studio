@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v0.1.0)"
+        description: "Release tag name (e.g. v0.3.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.3.0"
 
 permissions:
   contents: write
@@ -35,6 +35,9 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
+      - name: Keep Unix line endings for MSYS2 builds
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -45,11 +48,45 @@ jobs:
         with:
           workspaces: server/native
 
-      - name: Build C++ Engine (qwenimage_c.dll)
+      - name: Build Qwen-Image-2.1 Engine (qwenimage_c.dll)
         shell: pwsh
         run: |
           cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build -A x64
           cmake --build qwenimage-ncnn-vulkan/build --config Release -j 4
+
+      - name: Build Z-Image-Turbo Engine (zimage_c.dll)
+        shell: pwsh
+        run: |
+          cmake -S zimage-ncnn-vulkan/src -B zimage-ncnn-vulkan/build -A x64
+          cmake --build zimage-ncnn-vulkan/build --target zimage_c --config Release -j 4
+
+      - name: Build MiniMax H3-Image Engine (h3image_c.dll)
+        shell: pwsh
+        run: |
+          cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build -A x64
+          cmake --build h3image-ncnn-vulkan/build --target h3image_c --config Release -j 4
+
+      - name: Setup MSYS2 UCRT64 for H3-Video (libvpx/opus)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            diffutils
+            perl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nasm
+
+      - name: Build MiniMax H3-Video Engine (h3-ncnn-vulkan.exe)
+        shell: msys2 {0}
+        run: |
+          cd h3-ncnn-vulkan
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static \
+            -DOpenMP_gomp_LIBRARY="$(gcc -print-file-name=libgomp.a)"
+          cmake --build build --config Release -j 4
 
       - name: Build Rust N-API Addon
         shell: pwsh
@@ -63,6 +100,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "qwenimage-ncnn-vulkan/build/Release/qwenimage_c.dll" "$stage/"
           Copy-Item "qwenimage-ncnn-vulkan/build/Release/qwenimage-ncnn-vulkan.exe" "$stage/"
+          Copy-Item "zimage-ncnn-vulkan/build/Release/zimage_c.dll" "$stage/"
+          Copy-Item "h3image-ncnn-vulkan/build/Release/h3image_c.dll" "$stage/"
+          Copy-Item "h3-ncnn-vulkan/build/h3-ncnn-vulkan.exe" "$stage/"
           Copy-Item "C:\Windows\System32\vcomp140.dll" "$stage/"
           Copy-Item "server/native/target/release/qwenimage_native.dll" "$stage/qwenimage_native.node"
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/ncnn-image-studio-native-win32-x64.zip" -Force
@@ -82,7 +122,7 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build libomp-dev
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build libomp-dev nasm perl
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -90,10 +130,25 @@ jobs:
         with:
           workspaces: server/native
 
-      - name: Build C++ Engine (libqwenimage_c.so)
+      - name: Build Qwen-Image-2.1 Engine (libqwenimage_c.so)
         run: |
           cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build qwenimage-ncnn-vulkan/build -j "$(nproc)"
+
+      - name: Build Z-Image-Turbo Engine (libzimage_c.so)
+        run: |
+          cmake -S zimage-ncnn-vulkan/src -B zimage-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build zimage-ncnn-vulkan/build --target zimage_c -j "$(nproc)"
+
+      - name: Build MiniMax H3-Image Engine (libh3image_c.so)
+        run: |
+          cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build h3image-ncnn-vulkan/build --target h3image_c -j "$(nproc)"
+
+      - name: Build MiniMax H3-Video Engine (h3-ncnn-vulkan)
+        run: |
+          cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build h3-ncnn-vulkan/build -j "$(nproc)"
 
       - name: Build Rust N-API Addon
         run: |
@@ -105,8 +160,11 @@ jobs:
           mkdir -p "$STAGE"
           cp qwenimage-ncnn-vulkan/build/libqwenimage_c.so "$STAGE/"
           cp qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan "$STAGE/"
+          cp zimage-ncnn-vulkan/build/libzimage_c.so "$STAGE/"
+          cp h3image-ncnn-vulkan/build/libh3image_c.so "$STAGE/"
+          cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp server/native/target/release/libqwenimage_native.so "$STAGE/qwenimage_native.node"
-          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan"
+          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/h3-ncnn-vulkan"
           tar -czf dist/ncnn-image-studio-native-linux-x64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -161,19 +219,32 @@ jobs:
         with:
           workspaces: server/native
 
-      - name: Build C++ Engine (libqwenimage_c.dylib)
+      - name: Build All 4 C++ Engines (arm64)
         run: |
           export VULKAN_SDK="$GITHUB_WORKSPACE/vulkansdk/macOS"
-          cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES="arm64" \
-            -DOpenMP_C_FLAGS="-Xclang -fopenmp -I$GITHUB_WORKSPACE/openmp-arm64-install/include" \
-            -DOpenMP_CXX_FLAGS="-Xclang -fopenmp -I$GITHUB_WORKSPACE/openmp-arm64-install/include" \
-            -DOpenMP_C_LIB_NAMES="libomp" \
-            -DOpenMP_CXX_LIB_NAMES="libomp" \
-            -DOpenMP_libomp_LIBRARY="$GITHUB_WORKSPACE/openmp-arm64-install/lib/libomp.a" \
+          COMMON_CMAKE_ARGS=(
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_OSX_ARCHITECTURES=arm64
+            -DOpenMP_C_FLAGS="-Xclang -fopenmp -I$GITHUB_WORKSPACE/openmp-arm64-install/include"
+            -DOpenMP_CXX_FLAGS="-Xclang -fopenmp -I$GITHUB_WORKSPACE/openmp-arm64-install/include"
+            -DOpenMP_C_LIB_NAMES=libomp
+            -DOpenMP_CXX_LIB_NAMES=libomp
+            -DOpenMP_libomp_LIBRARY="$GITHUB_WORKSPACE/openmp-arm64-install/lib/libomp.a"
             -DVulkan_LIBRARY="$VULKAN_SDK/lib/MoltenVK.xcframework/macos-arm64_x86_64/libMoltenVK.a"
-          cmake --build qwenimage-ncnn-vulkan/build -j "$(sysctl -n hw.ncpu)"
+          )
+          NCPU="$(sysctl -n hw.ncpu)"
+
+          cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build qwenimage-ncnn-vulkan/build -j "$NCPU"
+
+          cmake -S zimage-ncnn-vulkan/src -B zimage-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build zimage-ncnn-vulkan/build --target zimage_c -j "$NCPU"
+
+          cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build h3image-ncnn-vulkan/build --target h3image_c -j "$NCPU"
+
+          cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build h3-ncnn-vulkan/build -j "$NCPU"
 
       - name: Build Rust N-API Addon
         run: |
@@ -185,8 +256,11 @@ jobs:
           mkdir -p "$STAGE"
           cp qwenimage-ncnn-vulkan/build/libqwenimage_c.dylib "$STAGE/"
           cp qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan "$STAGE/"
+          cp zimage-ncnn-vulkan/build/libzimage_c.dylib "$STAGE/"
+          cp h3image-ncnn-vulkan/build/libh3image_c.dylib "$STAGE/"
+          cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp server/native/target/release/libqwenimage_native.dylib "$STAGE/qwenimage_native.node"
-          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan"
+          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/h3-ncnn-vulkan"
           tar -czf dist/ncnn-image-studio-native-darwin-arm64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -216,9 +290,16 @@ jobs:
           name: Release ${{ needs.meta.outputs.tag }}
           generate_release_notes: true
           body: |
-            ## Prebuilt Native Binaries (Zero-Compile Deployment)
+            ## Prebuilt Multi-Engine Native Binaries (v0.3.0)
 
-            Run `cd server && bun install && bun run setup` to automatically download the matching native binary package for your platform and the pre-quantized Dynamic-Q4 model pack from [`heisir/qwen-image-2.1-ncnn-q4`](https://huggingface.co/heisir/qwen-image-2.1-ncnn-q4).
+            Includes prebuilt Vulkan engines for **Windows x64**, **Linux x64**, and **macOS arm64**:
+            - `qwenimage_c` (Qwen-Image-2.1 + BiRefNet_dynamic cutout)
+            - `zimage_c` (Z-Image-Turbo)
+            - `h3image_c` (MiniMax H3-Image with BF16 CoopMat Flash-SDPA)
+            - `h3-ncnn-vulkan` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)
+            - `qwenimage_native.node` (Rust napi-rs addon)
+
+            Run `bun run setup && bun start` to download matching platform binaries and start Studio.
           files: |
             artifacts/ncnn-image-studio-native-*
             artifacts/SHA256SUMS.txt
