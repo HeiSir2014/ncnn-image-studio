@@ -175,14 +175,21 @@ export function resolveSafeLoraPath(
   return realResolved;
 }
 
-export function validateSteps(steps: number | undefined, isTurboModel: boolean): number | undefined {
+export function validateSteps(
+  steps: number | undefined,
+  isTurboModel: boolean,
+  family?: string,
+  defaultSteps?: number
+): number | undefined {
   if (steps === undefined || steps === null || steps === 0) return undefined;
   const n = Math.trunc(Number(steps));
   if (!Number.isFinite(n) || n < 1 || n > 100) {
     throw new Error("steps must be an integer between 1 and 100");
   }
-  if (isTurboModel && n !== 8) {
-    throw new Error("Turbo models require steps=8 (or omit steps to use the default 8-step schedule)");
+  const isFixedQwen8StepTurbo =
+    isTurboModel && (!family || family === "qwen-image-2.1") && (defaultSteps === undefined || defaultSteps === 8);
+  if (isFixedQwen8StepTurbo && n !== 8) {
+    throw new Error("Qwen 8-Step Turbo requires steps=8 (or omit steps to use the default 8-step schedule)");
   }
   return n;
 }

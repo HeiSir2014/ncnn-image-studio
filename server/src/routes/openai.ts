@@ -531,7 +531,7 @@ export async function handleOpenAIGenerations(
     let guidanceVal: number | undefined;
     try {
       ({ width, height } = parseSize(body.size, isEdit));
-      steps = validateSteps(body.steps ?? preset.defaultSteps, preset.isTurboModel);
+      steps = validateSteps(body.steps ?? preset.defaultSteps, preset.isTurboModel, preset.family, preset.defaultSteps);
       loraPath = body.lora_path
         ? (cfg.role === "gateway" ? body.lora_path.trim() : resolveSafeLoraPath(body.lora_path, cfg.loraDir))
         : preset.defaultLoraPath;
@@ -828,7 +828,7 @@ export async function handleOpenAIEdits(
     try {
       ({ width, height } = parseSize(sizeStr, refBuffers.length > 0));
       const reqSteps = parseOptionalFiniteNumber(form.get("steps"), "steps");
-      steps = validateSteps(reqSteps ?? preset.defaultSteps, preset.isTurboModel);
+      steps = validateSteps(reqSteps ?? preset.defaultSteps, preset.isTurboModel, preset.family, preset.defaultSteps);
       const rawN = parseOptionalFiniteNumber(form.get("n"), "n") ?? 1;
       n = Math.max(1, Math.min(8, Math.trunc(rawN)));
       responseFormat = validateResponseFormat(form.get("response_format"));
