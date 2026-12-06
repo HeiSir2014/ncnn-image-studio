@@ -16,6 +16,8 @@ export interface ServerConfig {
   isTurboModel: boolean;
   binPath: string;
   dllPath: string;
+  h3VideoBinPath: string;
+  h3VideoModelDir: string;
   cutoutModelDir: string;
   gpuId?: number;
   loraDir: string;
@@ -153,6 +155,39 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const hasH3VideoInDir = (dir: string) =>
+    fs.existsSync(path.join(dir, "transformer", "fl2va", "transformer-core.ncnn.bin")) ||
+    fs.existsSync(path.join(dir, "transformer", "ref2va", "transformer-core.ncnn.bin"));
+  const h3VideoDirCandidates = [
+    process.env.H3VIDEO_MODEL_DIR ?? "",
+    path.join(ROOT_DIR, "models", "h3-turbo8"),
+    path.join(ROOT_DIR, "models", "h3"),
+  ].filter(Boolean);
+  const h3VideoDir =
+    h3VideoDirCandidates.find((d) => hasH3VideoInDir(d)) ??
+    (process.env.H3VIDEO_MODEL_DIR ?? path.join(ROOT_DIR, "models", "h3"));
+  const isWin = process.platform === "win32";
+  const h3VideoExeName = isWin ? "h3-ncnn-vulkan.exe" : "h3-ncnn-vulkan";
+  const h3VideoBinCandidates = [
+    process.env.H3VIDEO_BIN_PATH ?? "",
+    path.join(ROOT_DIR, "bin", h3VideoExeName),
+    path.join(ROOT_DIR, "h3-ncnn-vulkan", "build", h3VideoExeName),
+    path.join(ROOT_DIR, "h3-ncnn-vulkan", "build", "Release", h3VideoExeName),
+  ].filter(Boolean);
+  const h3VideoBinPath =
+    h3VideoBinCandidates.find((p) => fs.existsSync(p)) ?? path.join(ROOT_DIR, "bin", h3VideoExeName);
+  const hasH3VideoModel = hasH3VideoInDir(h3VideoDir);
+  if (hasH3VideoModel && fs.existsSync(h3VideoBinPath)) {
+    candidates.push({
+      id: "minimax-h3-video",
+      label: "MiniMax H3-Video（Q4_1 音画同步视频 · T2VA/FL2VA/Ref2VA）",
+      family: "h3video",
+      modelDir: h3VideoDir,
+      isTurboModel: true,
+      defaultSteps: 8,
+    });
+  }
+
   // Respect explicit QI_MODEL_DIR override if provided
   if (process.env.QI_MODEL_DIR) {
     const customDir = process.env.QI_MODEL_DIR;
@@ -195,7 +230,6 @@ export function loadConfig(): ServerConfig {
     (process.env.QI_AUTH_REQUIRED !== "0" && (role === "gateway" || apiKeys.length > 0));
   const defaultStorageMb = role === "gateway" ? 2048 : 0;
 
-  const isWin = process.platform === "win32";
   const isMac = process.platform === "darwin";
   const exeName = isWin ? "qwenimage-ncnn-vulkan.exe" : "qwenimage-ncnn-vulkan";
   const libName = isWin ? "qwenimage_c.dll" : isMac ? "libqwenimage_c.dylib" : "libqwenimage_c.so";
@@ -257,6 +291,8 @@ export function loadConfig(): ServerConfig {
     isTurboModel: primary.isTurboModel,
     binPath: process.env.QI_BIN_PATH ?? resolveBuildArtifact(exeName),
     dllPath: process.env.QI_DLL_PATH ?? resolveBuildArtifact(libName),
+    h3VideoBinPath,
+    h3VideoModelDir: h3VideoDir,
     cutoutModelDir:
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??

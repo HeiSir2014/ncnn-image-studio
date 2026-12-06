@@ -2,9 +2,10 @@ import path from "node:path";
 import { AuthManager } from "./auth";
 import { WorkerAgent } from "./cluster/worker_agent";
 import { SystemMetricsSampler } from "./cluster/sys_metrics";
-import { WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
+import { capabilitiesForFamily, WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
 import { hasCutoutModelFiles, loadConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
+import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
 import { EngineRegistry } from "./engines/registry";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
@@ -12,13 +13,14 @@ import { buildOpenApiSpec } from "./openapi";
 import { loadDeepSeekSettings, optimizePromptWithDeepSeek } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
+import { handleVideoConcat, handleVideoGeneration } from "./routes/video";
 import type { NativeCutoutEngine } from "./types";
 import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
 const cfg = loadConfig();
 setDefaultCorsOrigin(cfg.corsOrigin);
 
-const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/i;
+const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
 const logDir = process.env.QI_LOG_DIR ?? path.resolve(cfg.staticDir, "..", "logs");
 const logPrefix = cfg.role === "worker" ? "worker" : cfg.role === "gateway" ? "gateway" : "studio";
 const logger = new RotatingLogger({
@@ -54,7 +56,8 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
     idleUnloadSec: cfg.idleUnloadSec,
   };
 
-  return new EngineRegistry(cfg.presets, {
+  const imagePresets = cfg.presets.filter((p) => p.family !== "h3video");
+  return new EngineRegistry(imagePresets.length > 0 ? imagePresets : cfg.presets, {
     "qwen-image-2.1": createQwenDriverFactory(sharedBaseConfig),
     zimage: createZImageDriverFactory(sharedBaseConfig),
     h3image: createH3ImageDriverFactory(sharedBaseConfig),
@@ -96,7 +99,23 @@ async function createLocalCutoutEngine(): Promise<NativeCutoutEngine | null> {
 if (cfg.role === "worker") {
   const registry = await createLocalRegistry();
   const cutoutEngine = await createLocalCutoutEngine();
-  const agent = new WorkerAgent({ cfg, registry, cutoutEngine, history, logger });
+  const h3VideoRunner = new H3VideoRunner({
+    binPath: cfg.h3VideoBinPath,
+    modelDir: cfg.h3VideoModelDir,
+    gpuId: cfg.gpuId,
+    beforeRun: () => {
+      registry.unloadActive();
+      cutoutEngine?.unload();
+    },
+  });
+  const agent = new WorkerAgent({
+    cfg,
+    registry,
+    cutoutEngine,
+    h3VideoRunner: h3VideoRunner.available ? h3VideoRunner : null,
+    history,
+    logger,
+  });
   agent.start();
 
   const shutdown = () => {
@@ -124,6 +143,18 @@ if (cfg.role === "worker") {
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   const localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
+  const localVideoRunner =
+    cfg.role === "standalone"
+      ? new H3VideoRunner({
+          binPath: cfg.h3VideoBinPath,
+          modelDir: cfg.h3VideoModelDir,
+          gpuId: cfg.gpuId,
+          beforeRun: () => {
+            localRegistry?.unloadActive();
+            localCutout?.unload();
+          },
+        })
+      : null;
   const hub =
     cfg.role === "gateway"
       ? new WorkerHub({
@@ -250,7 +281,7 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/video", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
         if (
           req.method === "GET" &&
           (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))
@@ -336,6 +367,7 @@ if (cfg.role === "worker") {
             cluster: clusterStatus,
             controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
             cutoutAvailable: clusterStatus ? clusterStatus.cutoutAvailable : Boolean(localCutout),
+            videoAvailable: clusterStatus ? clusterStatus.videoAvailable : Boolean(localVideoRunner?.available),
             availableLoras: clusterStatus ? clusterStatus.availableLoras : undefined,
             modelName: activePreset.id,
             isTurboModel: activePreset.isTurboModel,
@@ -351,6 +383,8 @@ if (cfg.role === "worker") {
               label: p.label,
               family: p.family,
               defaultSteps: p.defaultSteps,
+              capabilities: capabilitiesForFamily(p.family),
+              onlineWorkers: clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) : 1,
             })),
           });
         }
@@ -661,14 +695,37 @@ if (cfg.role === "worker") {
           if (!(await file.exists())) {
             return errorResponse("File not found", 404, "not_found_error");
           }
-          return new Response(file, {
-            headers: {
-              "Cache-Control": "private, max-age=604800, immutable",
-              "Cross-Origin-Resource-Policy": "same-origin",
-              "X-Content-Type-Options": "nosniff",
-              Vary: "Cookie, Authorization",
-            },
-          });
+          const baseHeaders: Record<string, string> = {
+            "Cache-Control": "private, max-age=604800, immutable",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+            Vary: "Cookie, Authorization",
+          };
+          const rangeHeader = req.headers.get("range");
+          if (rangeHeader && /\.(mp4|webm)$/i.test(filename)) {
+            const size = file.size;
+            const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+            if (m) {
+              const start = m[1] ? Number(m[1]) : 0;
+              const end = m[2] ? Math.min(size - 1, Number(m[2])) : size - 1;
+              if (start >= 0 && start <= end && end < size) {
+                return new Response(file.slice(start, end + 1), {
+                  status: 206,
+                  headers: {
+                    ...baseHeaders,
+                    "Content-Type": filename.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4",
+                    "Accept-Ranges": "bytes",
+                    "Content-Range": `bytes ${start}-${end}/${size}`,
+                    "Content-Length": String(end - start + 1),
+                  },
+                });
+              }
+            }
+          }
+          if (/\.(mp4|webm)$/i.test(filename)) {
+            baseHeaders["Accept-Ranges"] = "bytes";
+          }
+          return new Response(file, { headers: baseHeaders });
         }
 
         if (req.method === "GET" && url.pathname === "/api/logs/recent") {
@@ -697,6 +754,22 @@ if (cfg.role === "worker") {
           return await handleImageCutout(req, runCutout, effectiveCfg, logger, (entry) => {
             history.recordCutoutUsage(entry);
           });
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/videos/generations") {
+          const videoRunner: VideoRunner | null = hub
+            ? {
+                available: hub.getClusterStatus().videoAvailable,
+                generate: (opts) => hub.dispatchVideoJob(opts, "minimax-h3-video"),
+              }
+            : localVideoRunner?.available
+              ? localVideoRunner
+              : null;
+          return await handleVideoGeneration(req, effectiveCfg, videoRunner);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/videos/concat") {
+          return await handleVideoConcat(req, effectiveCfg);
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");

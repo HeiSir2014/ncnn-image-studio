@@ -30,7 +30,13 @@ export type ClusterMessageType =
   | "cutout.dispatch"
   | "cutout.mask"
   | "cutout.result"
-  | "cutout.error";
+  | "cutout.error"
+  | "video.frame"
+  | "video.dispatch"
+  | "video.progress"
+  | "video.result"
+  | "video.error"
+  | "video.cancel";
 
 export interface EnvelopeHeader {
   type: ClusterMessageType;
@@ -244,6 +250,63 @@ export interface CutoutErrorHeader extends EnvelopeHeader {
   type: "cutout.error";
   jobId: string;
   message: string;
+}
+
+export interface VideoFrameHeader extends EnvelopeHeader {
+  type: "video.frame";
+  jobId: string;
+  slot: "first" | "last" | "ref";
+  refIndex?: number;
+}
+
+export interface VideoDispatchHeader extends EnvelopeHeader {
+  type: "video.dispatch";
+  jobId: string;
+  modelId: string;
+  mode: "t2va" | "fl2va" | "ref2va";
+  prompt: string;
+  width: number;
+  height: number;
+  frames: number;
+  steps?: number;
+  seed?: number;
+  roughMode?: number;
+  refCount: number;
+  hasFirstFrame?: boolean;
+  hasLastFrame?: boolean;
+}
+
+export interface VideoProgressHeader extends EnvelopeHeader {
+  type: "video.progress";
+  jobId: string;
+  stage: "prepare" | "encode" | "denoise" | "vae" | "mux";
+  step?: number;
+  totalSteps?: number;
+  pct: number;
+  message: string;
+}
+
+export interface VideoResultHeader extends EnvelopeHeader {
+  type: "video.result";
+  jobId: string;
+  width: number;
+  height: number;
+  frames: number;
+  seed: number;
+  durationMs: number;
+  backend: string;
+}
+
+export interface VideoErrorHeader extends EnvelopeHeader {
+  type: "video.error";
+  jobId: string;
+  message: string;
+  cancelled?: boolean;
+}
+
+export interface VideoCancelHeader extends EnvelopeHeader {
+  type: "video.cancel";
+  jobId: string;
 }
 
 export interface DecodedEnvelope {

@@ -225,6 +225,7 @@
     .nav-btn:hover { background: var(--surface-3); color: var(--text); }
     .nav-btn.active,
     html[data-view="create"] .nav-btn[data-view="create"],
+    html[data-view="video"] .nav-btn[data-view="video"],
     html[data-view="cutout"] .nav-btn[data-view="cutout"],
     html[data-view="works"] .nav-btn[data-view="works"],
     html[data-view="tasks"] .nav-btn[data-view="tasks"],
@@ -237,6 +238,7 @@
       font-weight: 600;
     }
     html[data-view]:not([data-view="create"]) #view-create,
+    html[data-view]:not([data-view="video"]) #view-video,
     html[data-view]:not([data-view="cutout"]) #view-cutout,
     html[data-view]:not([data-view="works"]) #view-works,
     html[data-view]:not([data-view="tasks"]) #view-tasks,
@@ -245,6 +247,31 @@
     html[data-view]:not([data-view="docs"]) #view-docs {
       display: none !important;
     }
+
+    /* Video Studio Workbench (LibTV-inspired) */
+    .vid-layout { display: grid; grid-template-columns: 248px 1fr; gap: 14px; align-items: start; }
+    .vid-panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .vid-asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 520px; overflow-y: auto; }
+    .vid-asset-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+    .vid-asset-card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+    .vid-asset-acts { display: flex; gap: 3px; padding: 4px; justify-content: space-between; }
+    .vid-asset-acts button { flex: 1; font-size: 10.5px; padding: 2px 3px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-2); cursor: pointer; }
+    .vid-asset-acts button:hover { color: var(--text); border-color: var(--accent); }
+    .vid-shots { display: flex; flex-direction: column; gap: 12px; }
+    .vid-shot-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; transition: border-color 0.15s; }
+    .vid-shot-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.28); }
+    .vid-shot-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .vid-shot-frames { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .vid-frame-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; font-size: 11.5px; }
+    .vid-frame-chip img { width: 28px; height: 28px; border-radius: 5px; object-fit: cover; }
+    .vid-progress { height: 6px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .vid-progress-bar { height: 100%; background: var(--accent); width: 0%; transition: width 0.25s ease; }
+    .vid-player { width: 100%; max-height: 320px; border-radius: 10px; background: #000; margin-top: 8px; display: block; }
+    .vid-timeline { margin-top: 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .vid-tl-strip { display: flex; gap: 10px; overflow-x: auto; padding: 6px 0; min-height: 68px; align-items: center; }
+    .vid-tl-clip { flex: 0 0 auto; width: 156px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px; font-size: 11.5px; }
+    .vid-tl-clip video { width: 100%; height: 74px; object-fit: cover; border-radius: 6px; background: #000; display: block; margin-bottom: 4px; }
+    @media (max-width: 900px) { .vid-layout { grid-template-columns: 1fr; } }
 
     /* Analytics Dashboard */
     .dash-toolbar {
@@ -2887,6 +2914,7 @@
         <span>Yt.AGI Studio</span>
       </div>
       <button class="nav-btn" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
+      <button class="nav-btn" data-view="video"><span class="nav-btn-main"><span class="nav-ic">🎬</span><span class="nav-lb">视频工坊</span></span><span class="badge hidden" id="video-nav-badge">H3</span></button>
       <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
       <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb">日志</span></span><span class="badge" id="tasks-count">0</span></button>
@@ -3053,6 +3081,52 @@
           </div>
           <div class="recent-feed" id="recent-gallery"></div>
         </aside>
+      </section>
+
+      <!-- VIDEO STUDIO VIEW (LibTV-inspired Storyboard & Timeline Workbench) -->
+      <section id="view-video" class="view-scroll hidden">
+        <div class="container">
+          <div class="page-head">
+            <h1>🎬 视频工坊</h1>
+            <span class="sub-count">MiniMax H3-Video · 音画同步 (T2VA / FL2VA / Ref2VA)</span>
+            <span class="badge" id="vid-status-badge" style="margin-left:4px;">检测中...</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn ghost sm" id="vid-add-shot-btn">+ 新增分镜</button>
+            <button type="button" class="btn sm" id="vid-concat-btn">🎞️ 拼接时间轴成片</button>
+          </div>
+
+          <div class="vid-layout">
+            <aside class="vid-panel" aria-label="素材库">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <strong style="font-size:13px;">🖼️ 作品素材</strong>
+                <button type="button" class="btn ghost sm" id="vid-refresh-assets-btn" style="padding:2px 7px;font-size:11px;">刷新</button>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-3);margin-bottom:8px;">点击图片下方按钮，绑定到当前选中的分镜卡</div>
+              <div class="vid-asset-grid" id="vid-asset-list"></div>
+            </aside>
+
+            <div>
+              <div class="vid-shots" id="vid-shot-list"></div>
+            </div>
+          </div>
+
+          <div class="vid-timeline">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+              <strong style="font-size:13px;">🎞️ 时间轴拼接轨道 <span class="badge" id="vid-tl-count">0</span></strong>
+              <span style="font-size:11.5px;color:var(--text-3);">将生成好的镜头加入时间轴，点击右上角「拼接时间轴成片」由 FFmpeg 合成完整 MP4</span>
+            </div>
+            <div class="vid-tl-strip" id="vid-timeline-strip">
+              <span style="font-size:12px;color:var(--text-3);">时间轴为空，请在分镜生成完成后点击「+ 加入时间轴」</span>
+            </div>
+            <div id="vid-movie-wrap" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                <strong style="font-size:13px;">✅ 拼接成片</strong>
+                <a id="vid-movie-dl" class="btn ghost sm" download>⬇️ 下载成片 MP4</a>
+              </div>
+              <video id="vid-movie-player" class="vid-player" controls playsinline preload="metadata"></video>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- CUTOUT VIEW -->
@@ -3837,6 +3911,8 @@
       compareRefIdx: 0,
       comparePos: 50,
       lastOptSnapshot: null,
+      presetsById: {},
+      videoAvailable: false,
     };
 
     const STYLE_PRESETS = [
@@ -3874,7 +3950,7 @@
       setTimeout(() => el.remove(), 3200);
     }
 
-    const VALID_VIEWS = ["create", "cutout", "works", "tasks", "dashboard", "nodes", "docs"];
+    const VALID_VIEWS = ["create", "video", "cutout", "works", "tasks", "dashboard", "nodes", "docs"];
     function viewFromLocation() {
       const cleanPath = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
@@ -3903,6 +3979,9 @@
         fetchClusterNodes();
       } else if (target === "dashboard") {
         fetchDashboard();
+      } else if (target === "video") {
+        renderVideoAssets();
+        renderVideoShots();
       } else if (target === "cutout") {
         refreshCutoutHealth();
       } else if (target === "docs") {
@@ -4021,12 +4100,42 @@
         $("cfg-warn").classList.toggle("hidden", !show);
       }
     }
+    function getSelectedPreset() {
+      const id = $("model-select")?.value || "";
+      return state.presetsById[id] || null;
+    }
+    function applyModelCapabilities() {
+      const preset = getSelectedPreset();
+      const cap = preset?.capabilities || null;
+      const refStrip = $("ref-strip");
+      const refHint = $("ref-hint");
+      const negEl = $("neg-prompt-input");
+      const ctrlHint = $("control-status-hint");
+      if (cap && cap.maxRefImages === 0) {
+        if (refStrip) refStrip.style.opacity = "0.55";
+        if (refHint) refHint.textContent = "当前模型仅支持文生图（不支持参考图编辑）";
+      } else {
+        if (refStrip) refStrip.style.opacity = "";
+        if (refHint) {
+          refHint.textContent = cap?.refTagFormat
+            ? `最多 ${cap.maxRefImages} 张参考图 · 可在提示词中用 ${cap.refTagFormat} 引用`
+            : "可拖入或粘贴图片进入多图编辑模式";
+        }
+      }
+      if (negEl) {
+        negEl.style.opacity = cap && cap.supportsNegativePrompt === false ? "0.6" : "";
+      }
+      if (ctrlHint && !state.controlFile && preset && preset.family && preset.family !== "qwen-image-2.1") {
+        ctrlHint.textContent = "当前模型暂不支持 ControlNet 控图（仅 Qwen-Image-2.1 支持）";
+      }
+      checkCfgWarn();
+    }
     $("neg-prompt-input").oninput = checkCfgWarn;
     $("cfg-input").oninput = checkCfgWarn;
-    $("model-select").addEventListener("change", checkCfgWarn);
+    $("model-select").addEventListener("change", applyModelCapabilities);
     checkCfgWarn();
 
-    let presetsInitialized = false;
+    let lastPresetSig = "";
 
     // Health & Manual Unload
     async function fetchHealth() {
@@ -4071,14 +4180,38 @@
             ? `${activeLabel}空闲 ${idleSec}s 释显存`
             : `${activeLabel}常驻不卸载`;
         }
-        if (!presetsInitialized && Array.isArray(d.presets) && d.presets.length > 0) {
-          presetsInitialized = true;
-          const sel = $("model-select");
-          sel.innerHTML = d.presets
-            .map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`)
-            .join("");
-          if (d.activePreset?.id) sel.value = d.activePreset.id;
-          checkCfgWarn();
+        state.videoAvailable = Boolean(d.videoAvailable);
+        const vidBadge = $("vid-status-badge");
+        if (vidBadge) {
+          vidBadge.textContent = state.videoAvailable ? "✅ H3-Video 在线" : "⏸️ 无可用 H3-Video 节点";
+        }
+        const vidNavBadge = $("video-nav-badge");
+        if (vidNavBadge) vidNavBadge.classList.toggle("hidden", !state.videoAvailable);
+
+        if (Array.isArray(d.presets) && d.presets.length > 0) {
+          const imagePresets = d.presets.filter((p) => p.family !== "h3video");
+          state.presetsById = {};
+          for (const p of d.presets) state.presetsById[p.id] = p;
+          const sig = imagePresets.map((p) => `${p.id}:${p.onlineWorkers ?? ""}`).join("|");
+          if (sig !== lastPresetSig && imagePresets.length > 0) {
+            lastPresetSig = sig;
+            const sel = $("model-select");
+            const prevVal = sel.value;
+            sel.innerHTML = imagePresets
+              .map((p) => {
+                const suffix = d.role === "gateway" && typeof p.onlineWorkers === "number"
+                  ? ` · ${p.onlineWorkers} 节点`
+                  : "";
+                return `<option value="${esc(p.id)}">${esc(p.label + suffix)}</option>`;
+              })
+              .join("");
+            if (prevVal && imagePresets.some((p) => p.id === prevVal)) {
+              sel.value = prevVal;
+            } else if (d.activePreset?.id && imagePresets.some((p) => p.id === d.activePreset.id)) {
+              sel.value = d.activePreset.id;
+            }
+            applyModelCapabilities();
+          }
         }
         $("mobile-status-dot").className = $("status-dot").className;
         $("mobile-status-text").textContent = $("status-text").textContent;
@@ -8105,6 +8238,417 @@ console.log(await res.json());`,
       await addRefFiles([file]);
       setView("create");
       toast("已将抠图添加到创作参考图");
+    };
+
+    // ==================== VIDEO STUDIO WORKBENCH ====================
+    const videoState = {
+      nextId: 1,
+      activeShotId: 1,
+      shots: [
+        {
+          id: 1,
+          mode: "t2va",
+          prompt: "",
+          resolution: "384x256",
+          frames: 56,
+          steps: 16,
+          seed: "",
+          firstFrame: null,
+          lastFrame: null,
+          refImages: [],
+          running: false,
+          progress: 0,
+          stage: "",
+          abortCtrl: null,
+          videoUrl: null,
+          filename: null,
+        },
+      ],
+      timeline: [],
+    };
+
+    function createEmptyShot() {
+      const id = ++videoState.nextId;
+      return {
+        id,
+        mode: "t2va",
+        prompt: "",
+        resolution: "384x256",
+        frames: 56,
+        steps: 16,
+        seed: "",
+        firstFrame: null,
+        lastFrame: null,
+        refImages: [],
+        running: false,
+        progress: 0,
+        stage: "",
+        abortCtrl: null,
+        videoUrl: null,
+        filename: null,
+      };
+    }
+
+    function getActiveShot() {
+      return videoState.shots.find((s) => s.id === videoState.activeShotId) || videoState.shots[0];
+    }
+
+    function attachAssetToActiveShot(file, slot) {
+      const shot = getActiveShot();
+      if (!shot) return;
+      const url = `/files/${encodeURIComponent(file)}`;
+      if (slot === "first") {
+        shot.firstFrame = url;
+        if (shot.mode === "t2va") shot.mode = "fl2va";
+      } else if (slot === "last") {
+        shot.lastFrame = url;
+        if (shot.mode === "t2va") shot.mode = "fl2va";
+      } else if (slot === "ref") {
+        if (!shot.refImages.includes(url)) {
+          if (shot.refImages.length >= 5) {
+            toast("最多绑定 5 张参考图", "err");
+            return;
+          }
+          shot.refImages.push(url);
+        }
+        shot.mode = "ref2va";
+      }
+      renderVideoShots();
+      toast(`已绑定到分镜 #${shot.id}`);
+    }
+
+    function renderVideoAssets() {
+      const list = $("vid-asset-list");
+      if (!list) return;
+      const files = [];
+      for (const item of state.items || []) {
+        if (Array.isArray(item.files)) {
+          for (const f of item.files) {
+            if (/\.(png|jpe?g|webp)$/i.test(f)) files.push(f);
+          }
+        }
+      }
+      const unique = [...new Set(files)].slice(0, 24);
+      if (unique.length === 0) {
+        list.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-3);padding:12px 0;">暂无图片素材，请先在「创作」页生成图像</div>`;
+        return;
+      }
+      list.innerHTML = unique.map((f) => {
+        const src = `/files/${encodeURIComponent(f)}`;
+        return `
+          <div class="vid-asset-card">
+            <img src="${src}" alt="${esc(f)}" loading="lazy" />
+            <div class="vid-asset-acts">
+              <button type="button" data-vid-asset="${esc(f)}" data-slot="first">首帧</button>
+              <button type="button" data-vid-asset="${esc(f)}" data-slot="last">尾帧</button>
+              <button type="button" data-vid-asset="${esc(f)}" data-slot="ref">参考</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+      list.querySelectorAll("button[data-vid-asset]").forEach((btn) => {
+        btn.onclick = () => attachAssetToActiveShot(btn.dataset.vidAsset, btn.dataset.slot);
+      });
+    }
+
+    function renderVideoTimeline() {
+      const strip = $("vid-timeline-strip");
+      const countEl = $("vid-tl-count");
+      if (!strip || !countEl) return;
+      countEl.textContent = String(videoState.timeline.length);
+      if (videoState.timeline.length === 0) {
+        strip.innerHTML = `<span style="font-size:12px;color:var(--text-3);">时间轴为空，请在分镜生成完成后点击「+ 加入时间轴」</span>`;
+        return;
+      }
+      strip.innerHTML = videoState.timeline.map((clip, idx) => `
+        <div class="vid-tl-clip">
+          <video src="${esc(clip.url)}" muted playsinline preload="metadata"></video>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${idx + 1} ${esc(clip.label)}</span>
+            <span style="display:inline-flex;gap:2px;">
+              <button type="button" class="btn ghost sm" data-tl-move="${idx}" data-dir="-1" style="padding:1px 5px;font-size:10px;" ${idx === 0 ? "disabled" : ""}>←</button>
+              <button type="button" class="btn ghost sm" data-tl-move="${idx}" data-dir="1" style="padding:1px 5px;font-size:10px;" ${idx === videoState.timeline.length - 1 ? "disabled" : ""}>→</button>
+              <button type="button" class="btn ghost sm" data-tl-del="${idx}" style="padding:1px 5px;font-size:10px;">✕</button>
+            </span>
+          </div>
+        </div>
+      `).join("");
+      strip.querySelectorAll("button[data-tl-move]").forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.tlMove);
+          const d = Number(btn.dataset.dir);
+          const j = i + d;
+          if (j < 0 || j >= videoState.timeline.length) return;
+          const [item] = videoState.timeline.splice(i, 1);
+          videoState.timeline.splice(j, 0, item);
+          renderVideoTimeline();
+        };
+      });
+      strip.querySelectorAll("button[data-tl-del]").forEach((btn) => {
+        btn.onclick = () => {
+          videoState.timeline.splice(Number(btn.dataset.tlDel), 1);
+          renderVideoTimeline();
+        };
+      });
+    }
+
+    async function runVideoShot(shotId) {
+      const shot = videoState.shots.find((s) => s.id === shotId);
+      if (!shot || shot.running) return;
+      if (!shot.prompt.trim()) {
+        toast("请输入分镜提示词", "err");
+        return;
+      }
+      if (!state.videoAvailable) {
+        toast("当前集群暂无在线的 H3-Video 节点", "err");
+        return;
+      }
+      const [w, h] = shot.resolution.split("x").map(Number);
+      const ctrl = new AbortController();
+      shot.running = true;
+      shot.abortCtrl = ctrl;
+      shot.progress = 2;
+      shot.stage = "提交视频生成任务...";
+      renderVideoShots();
+
+      try {
+        const body = {
+          prompt: shot.prompt.trim(),
+          mode: shot.mode,
+          width: w || 384,
+          height: h || 256,
+          frames: Number(shot.frames) || 56,
+          steps: Number(shot.steps) || 16,
+          stream: true,
+        };
+        if (shot.seed !== "" && Number.isFinite(Number(shot.seed))) body.seed = Number(shot.seed);
+        if (shot.firstFrame) body.first_frame_url = shot.firstFrame;
+        if (shot.lastFrame) body.last_frame_url = shot.lastFrame;
+        if (shot.refImages.length > 0) body.ref_image_urls = shot.refImages;
+
+        const resp = await fetch("/v1/videos/generations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        if (!resp.ok) {
+          const errText = await resp.text();
+          throw new Error(errText || `HTTP ${resp.status}`);
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let curEvent = "message";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith("event:")) {
+              curEvent = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const payloadStr = line.slice(5).trim();
+              if (!payloadStr) continue;
+              let payload;
+              try { payload = JSON.parse(payloadStr); } catch { continue; }
+              if (curEvent === "progress") {
+                const pct = typeof payload.pct === "number" ? payload.pct : payload.percent;
+                if (typeof pct === "number") shot.progress = Math.max(2, Math.min(99, pct));
+                shot.stage = payload.message || payload.stage || "推理中...";
+                renderVideoShots();
+              } else if (curEvent === "done") {
+                const durMs = Number(payload.duration_ms ?? payload.elapsed_ms ?? 0);
+                shot.progress = 100;
+                shot.stage = `完成 · ${(durMs / 1000).toFixed(1)}s`;
+                shot.videoUrl = payload.url;
+                shot.filename = payload.filename;
+                toast(`分镜 #${shot.id} 生成完成`);
+              } else if (curEvent === "error") {
+                throw new Error(payload.message || payload.error?.message || "视频生成失败");
+              }
+            }
+          }
+        }
+      } catch (e) {
+        if (e.name === "AbortError") {
+          shot.stage = "已取消";
+          toast(`分镜 #${shot.id} 已取消`);
+        } else {
+          shot.stage = `失败: ${e.message || e}`;
+          toast(`分镜 #${shot.id} 失败: ${e.message || e}`, "err");
+        }
+      } finally {
+        shot.running = false;
+        shot.abortCtrl = null;
+        renderVideoShots();
+      }
+    }
+
+    function renderVideoShots() {
+      const wrap = $("vid-shot-list");
+      if (!wrap) return;
+      wrap.innerHTML = videoState.shots.map((shot, idx) => {
+        const isActive = shot.id === videoState.activeShotId;
+        const promptId = `vid-prompt-${shot.id}`;
+        const chips = [];
+        if (shot.firstFrame) {
+          chips.push(`<span class="vid-frame-chip"><img src="${esc(shot.firstFrame)}" alt="首帧" />首帧 <button type="button" class="btn ghost sm" data-clear-first="${shot.id}" style="padding:0 4px;">×</button></span>`);
+        }
+        if (shot.lastFrame) {
+          chips.push(`<span class="vid-frame-chip"><img src="${esc(shot.lastFrame)}" alt="尾帧" />尾帧 <button type="button" class="btn ghost sm" data-clear-last="${shot.id}" style="padding:0 4px;">×</button></span>`);
+        }
+        shot.refImages.forEach((u, ri) => {
+          chips.push(`<span class="vid-frame-chip"><img src="${esc(u)}" alt="参考" />参考${ri + 1} <button type="button" class="btn ghost sm" data-clear-ref="${shot.id}" data-ref-idx="${ri}" style="padding:0 4px;">×</button></span>`);
+        });
+        return `
+          <div class="vid-shot-card ${isActive ? "active" : ""}" data-shot-card="${shot.id}">
+            <div class="vid-shot-head">
+              <strong style="font-size:13.5px;">分镜 #${idx + 1}</strong>
+              <select data-shot-field="mode" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
+                <option value="t2va" ${shot.mode === "t2va" ? "selected" : ""}>T2VA 文生音画</option>
+                <option value="fl2va" ${shot.mode === "fl2va" ? "selected" : ""}>FL2VA 首尾帧动画</option>
+                <option value="ref2va" ${shot.mode === "ref2va" ? "selected" : ""}>Ref2VA 主体参考</option>
+              </select>
+              <select data-shot-field="resolution" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
+                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 极速预览</option>
+                <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 标清 16:9</option>
+              </select>
+              <select data-shot-field="frames" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
+                <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (~3.5s)</option>
+                <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (~5.5s)</option>
+                <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (~7.7s)</option>
+              </select>
+              <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
+                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步草稿</option>
+                <option value="16" ${Number(shot.steps) === 16 ? "selected" : ""}>16 步标准</option>
+                <option value="24" ${Number(shot.steps) === 24 ? "selected" : ""}>24 步精细</option>
+              </select>
+              <div class="spacer"></div>
+              ${videoState.shots.length > 1 ? `<button type="button" class="btn ghost sm" data-del-shot="${shot.id}" style="font-size:11px;">删除</button>` : ""}
+            </div>
+
+            ${chips.length > 0 ? `<div class="vid-shot-frames">${chips.join("")}</div>` : ""}
+
+            <label for="${promptId}" style="display:block;font-size:11.5px;color:var(--text-3);margin-bottom:4px;">画面动作、运镜与对白/音效描述（Ctrl+Enter 生成）</label>
+            <textarea id="${promptId}" data-shot-prompt="${shot.id}" rows="3" style="width:100%;min-height:68px;" placeholder="例：雨夜霓虹街头，撑透明雨伞的女孩缓缓抬头看向镜头，轻声说“好久不见”，背景是细密雨声与远处车流声...">${esc(shot.prompt)}</textarea>
+
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              ${shot.running
+                ? `<button type="button" class="btn ghost sm" data-cancel-shot="${shot.id}">⏹ 取消生成</button>`
+                : `<button type="button" class="btn sm" data-run-shot="${shot.id}">▶ 生成镜头</button>`}
+              ${shot.videoUrl ? `<button type="button" class="btn ghost sm" data-add-tl="${shot.id}">+ 加入时间轴</button><a class="btn ghost sm" href="${esc(shot.videoUrl)}" download>⬇️ 下载</a>` : ""}
+              <span style="font-size:11.5px;color:var(--text-3);">${esc(shot.stage)}</span>
+            </div>
+
+            ${shot.running ? `<div class="vid-progress"><div class="vid-progress-bar" style="width:${shot.progress}%;"></div></div>` : ""}
+            ${shot.videoUrl ? `<video class="vid-player" src="${esc(shot.videoUrl)}" controls playsinline preload="metadata"></video>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      wrap.querySelectorAll("[data-shot-card]").forEach((card) => {
+        card.addEventListener("click", () => {
+          const id = Number(card.dataset.shotCard);
+          if (videoState.activeShotId !== id) {
+            videoState.activeShotId = id;
+            wrap.querySelectorAll("[data-shot-card]").forEach((c) => c.classList.toggle("active", Number(c.dataset.shotCard) === id));
+          }
+        });
+      });
+      wrap.querySelectorAll("[data-shot-field]").forEach((el) => {
+        el.onchange = () => {
+          const s = videoState.shots.find((x) => x.id === Number(el.dataset.shotId));
+          if (s) s[el.dataset.shotField] = el.value;
+        };
+      });
+      wrap.querySelectorAll("textarea[data-shot-prompt]").forEach((ta) => {
+        const id = Number(ta.dataset.shotPrompt);
+        ta.oninput = () => {
+          const s = videoState.shots.find((x) => x.id === id);
+          if (s) s.prompt = ta.value;
+        };
+        ta.addEventListener("keydown", (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            runVideoShot(id);
+          }
+        });
+      });
+      wrap.querySelectorAll("[data-run-shot]").forEach((b) => { b.onclick = () => runVideoShot(Number(b.dataset.runShot)); });
+      wrap.querySelectorAll("[data-cancel-shot]").forEach((b) => {
+        b.onclick = () => {
+          const s = videoState.shots.find((x) => x.id === Number(b.dataset.cancelShot));
+          if (s?.abortCtrl) s.abortCtrl.abort();
+        };
+      });
+      wrap.querySelectorAll("[data-del-shot]").forEach((b) => {
+        b.onclick = () => {
+          const id = Number(b.dataset.delShot);
+          videoState.shots = videoState.shots.filter((x) => x.id !== id);
+          if (videoState.activeShotId === id && videoState.shots[0]) videoState.activeShotId = videoState.shots[0].id;
+          renderVideoShots();
+        };
+      });
+      wrap.querySelectorAll("[data-clear-first]").forEach((b) => {
+        b.onclick = () => { const s = videoState.shots.find((x) => x.id === Number(b.dataset.clearFirst)); if (s) { s.firstFrame = null; renderVideoShots(); } };
+      });
+      wrap.querySelectorAll("[data-clear-last]").forEach((b) => {
+        b.onclick = () => { const s = videoState.shots.find((x) => x.id === Number(b.dataset.clearLast)); if (s) { s.lastFrame = null; renderVideoShots(); } };
+      });
+      wrap.querySelectorAll("[data-clear-ref]").forEach((b) => {
+        b.onclick = () => { const s = videoState.shots.find((x) => x.id === Number(b.dataset.clearRef)); if (s) { s.refImages.splice(Number(b.dataset.refIdx), 1); renderVideoShots(); } };
+      });
+      wrap.querySelectorAll("[data-add-tl]").forEach((b) => {
+        b.onclick = () => {
+          const s = videoState.shots.find((x) => x.id === Number(b.dataset.addTl));
+          if (!s?.videoUrl) return;
+          videoState.timeline.push({ url: s.videoUrl, filename: s.filename, label: `分镜 #${s.id}` });
+          renderVideoTimeline();
+          toast("已加入时间轴");
+        };
+      });
+    }
+
+    $("vid-add-shot-btn").onclick = () => {
+      const next = createEmptyShot();
+      videoState.shots.push(next);
+      videoState.activeShotId = next.id;
+      renderVideoShots();
+    };
+    $("vid-refresh-assets-btn").onclick = renderVideoAssets;
+    $("vid-concat-btn").onclick = async () => {
+      if (videoState.timeline.length < 2) {
+        toast("时间轴至少需要 2 段视频才能拼接", "err");
+        return;
+      }
+      const btn = $("vid-concat-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ FFmpeg 拼接中...";
+      try {
+        const resp = await fetch("/v1/videos/concat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clips: videoState.timeline.map((c) => c.url) }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error?.message || `HTTP ${resp.status}`);
+        $("vid-movie-wrap").classList.remove("hidden");
+        $("vid-movie-player").src = data.url;
+        $("vid-movie-dl").href = data.url;
+        toast(`拼接成功（${data.clip_count} 段）`);
+      } catch (e) {
+        toast(`拼接失败: ${e.message || e}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🎞️ 拼接时间轴成片";
+      }
     };
 
     (async function bootstrapAuth() {

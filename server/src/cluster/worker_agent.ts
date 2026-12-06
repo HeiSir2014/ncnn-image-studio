@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ServerConfig } from "../config";
 import type { EngineDriver } from "../engines/driver";
+import type { H3VideoRunner } from "../engines/h3video_driver";
 import type { EngineRegistry } from "../engines/registry";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
@@ -28,6 +29,12 @@ import {
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
+  type VideoCancelHeader,
+  type VideoDispatchHeader,
+  type VideoErrorHeader,
+  type VideoFrameHeader,
+  type VideoProgressHeader,
+  type VideoResultHeader,
   type WorkerHelloHeader,
   type WorkerWelcomeHeader,
 } from "./protocol";
@@ -53,6 +60,9 @@ export class WorkerAgent {
   private readonly cfg: ServerConfig;
   private readonly registry: EngineRegistry;
   private readonly cutoutEngine: NativeCutoutEngine | null;
+  private readonly h3VideoRunner: H3VideoRunner | null;
+  private readonly stagedVideoFrames = new Map<string, { first?: Buffer; last?: Buffer; refs: Buffer[] }>();
+  private readonly activeVideoAborts = new Map<string, AbortController>();
   private readonly history: HistoryStore;
   private readonly logger: RotatingLogger;
   private readonly sessionId = crypto.randomUUID();
@@ -217,12 +227,14 @@ export class WorkerAgent {
     cfg: ServerConfig;
     registry: EngineRegistry;
     cutoutEngine?: NativeCutoutEngine | null;
+    h3VideoRunner?: H3VideoRunner | null;
     history: HistoryStore;
     logger: RotatingLogger;
   }) {
     this.cfg = opts.cfg;
     this.registry = opts.registry;
     this.cutoutEngine = opts.cutoutEngine ?? null;
+    this.h3VideoRunner = opts.h3VideoRunner ?? null;
     this.history = opts.history;
     this.logger = opts.logger;
     this.sysMetrics = new SystemMetricsSampler(opts.cfg.staticDir);
@@ -455,7 +467,20 @@ export class WorkerAgent {
         workerId: this.cfg.workerId,
         sessionId: this.sessionId,
         lastServerSeq: this.lastServerSeq,
-        presets: this.registry.listPresets().map(presetToWorkerInfo),
+        presets: [
+          ...this.registry.listPresets().map(presetToWorkerInfo),
+          ...(this.h3VideoRunner?.available
+            ? [
+                {
+                  id: "minimax-h3-video",
+                  label: "MiniMax H3-Video（Q4_1 音画同步视频 · T2VA/FL2VA/Ref2VA）",
+                  family: "h3video",
+                  isTurboModel: true,
+                  defaultSteps: 8,
+                },
+              ]
+            : []),
+        ],
         capabilities: activeDriver.capabilities,
         gpuName: gpu.gpuName,
         vramTotalMb: gpu.vramTotalMb,
@@ -687,6 +712,34 @@ export class WorkerAgent {
     if (header.type === "cutout.dispatch") {
       const reqHdr = header as CutoutDispatchHeader;
       void this.executeCutout(reqHdr, Buffer.from(payload));
+      return;
+    }
+
+    if (header.type === "video.frame") {
+      const fh = header as VideoFrameHeader;
+      let staged = this.stagedVideoFrames.get(fh.jobId);
+      if (!staged) {
+        staged = { refs: [] };
+        this.stagedVideoFrames.set(fh.jobId, staged);
+      }
+      const copy = Buffer.from(payload);
+      if (fh.slot === "first") staged.first = copy;
+      else if (fh.slot === "last") staged.last = copy;
+      else if (fh.slot === "ref") staged.refs[fh.refIndex ?? staged.refs.length] = copy;
+      return;
+    }
+
+    if (header.type === "video.cancel") {
+      const ch = header as VideoCancelHeader;
+      const ac = this.activeVideoAborts.get(ch.jobId);
+      if (ac) ac.abort();
+      this.stagedVideoFrames.delete(ch.jobId);
+      return;
+    }
+
+    if (header.type === "video.dispatch") {
+      const vh = header as VideoDispatchHeader;
+      void this.executeVideo(vh);
       return;
     }
 
@@ -1140,6 +1193,70 @@ export class WorkerAgent {
         jobId: job.jobId,
         message: msg,
       } as CutoutErrorHeader);
+    }
+  }
+
+  private async executeVideo(job: VideoDispatchHeader): Promise<void> {
+    const staged = this.stagedVideoFrames.get(job.jobId);
+    this.stagedVideoFrames.delete(job.jobId);
+    if (!this.h3VideoRunner?.available) {
+      this.sendReliable({
+        type: "video.error",
+        jobId: job.jobId,
+        message: "H3-Video runner is not available on this worker",
+      } as VideoErrorHeader);
+      return;
+    }
+    const ac = new AbortController();
+    this.activeVideoAborts.set(job.jobId, ac);
+    try {
+      const result = await this.h3VideoRunner.generate({
+        mode: job.mode,
+        prompt: job.prompt,
+        width: job.width,
+        height: job.height,
+        frames: job.frames,
+        steps: job.steps,
+        seed: job.seed,
+        roughMode: job.roughMode,
+        firstFrameBuffer: staged?.first,
+        lastFrameBuffer: staged?.last,
+        refImageBuffers: staged?.refs.filter(Boolean),
+        signal: ac.signal,
+        onProgress: (ev) => {
+          const prog: VideoProgressHeader = {
+            type: "video.progress",
+            jobId: job.jobId,
+            stage: ev.stage,
+            step: ev.step,
+            totalSteps: ev.totalSteps,
+            pct: ev.pct,
+            message: ev.message,
+          };
+          this.sendRaw(prog);
+        },
+      });
+      const resHdr: VideoResultHeader = {
+        type: "video.result",
+        jobId: job.jobId,
+        width: result.width,
+        height: result.height,
+        frames: result.frames,
+        seed: result.seed,
+        durationMs: result.durationMs,
+        backend: result.backend,
+      };
+      this.sendReliable(resHdr, undefined, result.mp4Data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.sendReliable({
+        type: "video.error",
+        jobId: job.jobId,
+        message: msg,
+        cancelled: msg.toLowerCase().includes("cancel"),
+      } as VideoErrorHeader);
+    } finally {
+      this.activeVideoAborts.delete(job.jobId);
     }
   }
 }

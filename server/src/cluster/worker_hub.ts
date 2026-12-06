@@ -2,6 +2,11 @@ import crypto from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver } from "../engines/driver";
+import type {
+  VideoGenerateOptions,
+  VideoGenerateResult,
+  VideoProgressEvent,
+} from "../engines/h3video_driver";
 import type { RotatingLogger } from "../logger";
 import type {
   CutoutOptions,
@@ -30,6 +35,12 @@ import {
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
+  type VideoCancelHeader,
+  type VideoDispatchHeader,
+  type VideoErrorHeader,
+  type VideoFrameHeader,
+  type VideoProgressHeader,
+  type VideoResultHeader,
   type WorkerHelloHeader,
   type WorkerPresetInfo,
   type WorkerWelcomeHeader,
@@ -92,6 +103,16 @@ interface PendingCutout {
   createdAt: number;
 }
 
+interface PendingVideo {
+  jobId: string;
+  resolve: (result: VideoGenerateResult) => void;
+  reject: (err: Error) => void;
+  onProgress?: (ev: VideoProgressEvent) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  createdAt: number;
+}
+
 interface WorkerSession {
   workerId: string;
   sessionId: string;
@@ -135,6 +156,7 @@ interface WorkerSession {
   totalImages: number;
   totalJobMs: number;
   ewmaJobMs: number | null;
+  ewmaByModel: Map<string, number>;
   ewmaDenoiseMs: number | null;
   ewmaEncodeMs: number | null;
   ewmaCutoutMs: number | null;
@@ -146,16 +168,44 @@ interface WorkerSession {
   pendingJobs: Map<string, PendingJob>;
   pendingEncodes: Map<string, PendingEncode>;
   pendingCutouts: Map<string, PendingCutout>;
+  pendingVideos: Map<string, PendingVideo>;
   cachedConditionKeys: Set<string>;
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
 
-const DEFAULT_CAPABILITIES: EngineCapabilities = {
-  family: "qwen-image-2.1",
-  maxRefImages: 10,
-  supportsNegativePrompt: true,
-  refTagFormat: "<image{n}>",
-};
+export function capabilitiesForFamily(family: string): EngineCapabilities {
+  const f = (family || "").trim().toLowerCase();
+  if (f === "zimage") {
+    return {
+      family: "zimage",
+      maxRefImages: 0,
+      supportsNegativePrompt: false,
+    };
+  }
+  if (f === "h3image") {
+    return {
+      family: "h3image",
+      maxRefImages: 10,
+      supportsNegativePrompt: false,
+      refTagFormat: "<Picture {n}>",
+    };
+  }
+  if (f === "h3video") {
+    return {
+      family: "h3video",
+      maxRefImages: 5,
+      supportsNegativePrompt: false,
+    };
+  }
+  return {
+    family: "qwen-image-2.1",
+    maxRefImages: 10,
+    supportsNegativePrompt: true,
+    refTagFormat: "<image{n}>",
+  };
+}
+
+const DEFAULT_CAPABILITIES: EngineCapabilities = capabilitiesForFamily("qwen-image-2.1");
 
 export class WorkerHub {
   private readonly sessions = new Map<string, WorkerSession>();
@@ -298,6 +348,13 @@ export class WorkerHub {
       cj.reject(new Error(reason));
     }
     session.pendingCutouts.clear();
+    for (const vj of session.pendingVideos.values()) {
+      if (vj.signal && vj.onAbort) {
+        vj.signal.removeEventListener("abort", vj.onAbort);
+      }
+      vj.reject(new Error(reason));
+    }
+    session.pendingVideos.clear();
   }
 
   handleOpen(_ws: ServerWebSocket<WorkerSocketData>): void {
@@ -425,6 +482,12 @@ export class WorkerHub {
       this.onCutoutResult(session, header as CutoutResultHeader, payload);
     } else if (header.type === "cutout.error") {
       this.onCutoutError(session, header as CutoutErrorHeader);
+    } else if (header.type === "video.progress") {
+      this.onVideoProgress(session, header as VideoProgressHeader);
+    } else if (header.type === "video.result") {
+      this.onVideoResult(session, header as VideoResultHeader, payload);
+    } else if (header.type === "video.error") {
+      this.onVideoError(session, header as VideoErrorHeader);
     }
   }
 
@@ -553,6 +616,7 @@ export class WorkerHub {
         totalImages: 0,
         totalJobMs: 0,
         ewmaJobMs: this.historicalSpeeds.get(workerId) ?? null,
+        ewmaByModel: new Map(),
         ewmaDenoiseMs: null,
         ewmaEncodeMs: null,
         ewmaCutoutMs: null,
@@ -564,6 +628,7 @@ export class WorkerHub {
         pendingJobs: new Map(),
         pendingEncodes: new Map(),
         pendingCutouts: new Map(),
+        pendingVideos: new Map(),
         cachedConditionKeys: new Set(),
         graceTimer: null,
       };
@@ -637,6 +702,12 @@ export class WorkerHub {
       } else {
         session.ewmaJobMs =
           session.ewmaJobMs === null ? perImgMs : Math.round(0.35 * perImgMs + 0.65 * session.ewmaJobMs);
+        const mk = job.modelId.toLowerCase();
+        const prevM = session.ewmaByModel.get(mk);
+        session.ewmaByModel.set(
+          mk,
+          prevM === undefined ? Math.round(perImgMs) : Math.round(0.35 * perImgMs + 0.65 * prevM)
+        );
         this.historicalSpeeds.set(session.workerId, session.ewmaJobMs);
       }
       if (session.activeJobId === header.jobId) session.activeJobId = null;
@@ -792,11 +863,37 @@ export class WorkerHub {
     const cutoutWaitMs = s.pendingCutouts.size * estCutoutMs;
     const activeGenJobs = Math.max(s.pendingJobs.size, s.queuedJobs);
     const genContentionMs = activeGenJobs > 0 ? Math.min(20_000, activeGenJobs * 5_000) : 0;
+    const videoContentionMs = s.pendingVideos.size * 90_000;
     const failPenaltyMs = Date.now() < s.cutoutFailCooldownUntil ? 60_000 : 0;
-    return Math.round(estCutoutMs + cutoutWaitMs + genContentionMs + failPenaltyMs + (s.rttMs ?? 20));
+    return Math.round(estCutoutMs + cutoutWaitMs + genContentionMs + videoContentionMs + failPenaltyMs + (s.rttMs ?? 20));
   }
 
-  private estimateNodeSpeedMs(s: WorkerSession): number {
+  private getModelFamily(s: WorkerSession, modelId?: string): string {
+    if (!modelId) return s.capabilities?.family || "qwen-image-2.1";
+    const key = modelId.toLowerCase();
+    const hit = s.presets.find((p) => p.id.toLowerCase() === key);
+    return hit?.family || s.capabilities?.family || "qwen-image-2.1";
+  }
+
+  private getOnlineModelCounts(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const s of this.sessions.values()) {
+      if (s.state !== "online" || s.draining) continue;
+      for (const p of s.presets) {
+        const k = p.id.toLowerCase();
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  private estimateNodeSpeedMs(s: WorkerSession, modelId?: string): number {
+    if (modelId) {
+      const mSpeed = s.ewmaByModel.get(modelId.toLowerCase());
+      if (mSpeed !== undefined && Number.isFinite(mSpeed) && mSpeed > 0) {
+        return mSpeed;
+      }
+    }
     if (s.ewmaJobMs !== null && Number.isFinite(s.ewmaJobMs) && s.ewmaJobMs > 0) {
       return s.ewmaJobMs;
     }
@@ -809,7 +906,7 @@ export class WorkerHub {
   }
 
   private estimateWorkerEtaMs(s: WorkerSession, modelId: string): number {
-    const estJobMs = this.estimateNodeSpeedMs(s);
+    const estJobMs = this.estimateNodeSpeedMs(s, modelId);
     const inFlight = Math.max(s.pendingJobs.size, s.queuedJobs);
     let queueWaitMs = 0;
     if (inFlight > 0) {
@@ -823,7 +920,27 @@ export class WorkerHub {
     }
     const isHot = s.modelsLoaded && s.activeModelId?.toLowerCase() === modelId.toLowerCase();
     const isApple = /apple\s+m[1-9]|moltenvk/i.test(s.gpuName || "");
-    const coldPenaltyMs = isHot ? 0 : isApple ? 25_000 : 8_000;
+    let coldPenaltyMs = 0;
+    if (!isHot) {
+      const targetFamily = this.getModelFamily(s, modelId);
+      const activeFamily = s.modelsLoaded && s.activeModelId ? this.getModelFamily(s, s.activeModelId) : null;
+      const isCrossFamilySwitch = Boolean(activeFamily && activeFamily !== targetFamily);
+      if (isCrossFamilySwitch) {
+        // Unloading a 10-15 GB engine family (e.g. H3-Image -> Qwen) and loading another is much heavier
+        coldPenaltyMs = isApple ? 45_000 : 25_000;
+      } else {
+        coldPenaltyMs = isApple ? 25_000 : 8_000;
+      }
+    }
+    // Gentle scarcity bias: if this worker holds exclusive/rarer models (e.g. Z-Image / H3-Image / H3-Video)
+    // and multiple online workers can serve the requested model (e.g. Qwen), nudge general traffic toward
+    // Qwen-only nodes when speeds are comparable, without starving fast GPUs when Qwen-only nodes are busy.
+    let scarcityPenaltyMs = 0;
+    const onlineCounts = this.getOnlineModelCounts();
+    const reqCount = onlineCounts.get(modelId.toLowerCase()) ?? 1;
+    if (reqCount > 1 && s.presets.some((p) => (onlineCounts.get(p.id.toLowerCase()) ?? 0) < reqCount)) {
+      scarcityPenaltyMs = 6_000;
+    }
     // Penalize GPUs whose free VRAM is severely occupied by unrelated local processes (e.g. local LLM/TTS).
     // Use <8.5 GB free threshold (Windows DWM/browsers normally use 2-5 GB on 16 GB cards) and a moderate 60s penalty.
     const externalVramBusy =
@@ -833,8 +950,10 @@ export class WorkerHub {
       s.vramTotalMb > 0 &&
       s.vramTotalMb - s.vramUsedMb < 8_500;
     const vramPenaltyMs = externalVramBusy ? 60_000 : 0;
+    // Video generation consumes nearly full VRAM for 1-3 minutes; steer concurrent image jobs away
+    const videoBusyPenaltyMs = s.pendingVideos.size * 90_000;
     const rttMs = s.rttMs ?? 20;
-    return Math.round(queueWaitMs + coldPenaltyMs + vramPenaltyMs + estJobMs + rttMs);
+    return Math.round(queueWaitMs + coldPenaltyMs + scarcityPenaltyMs + vramPenaltyMs + videoBusyPenaltyMs + estJobMs + rttMs);
   }
 
   private selectWorker(modelId: string, requiresControlNet = false, excludeWorkerIds?: Set<string>): WorkerSession | null {
@@ -914,8 +1033,11 @@ export class WorkerHub {
     if (online.length === 0) return null;
 
     const fullWorkers = online.filter((s) => s.workerRoles.includes("full"));
-    const encodeWorkers = online.filter((s) => s.workerRoles.includes("encode"));
-    const denoiseWorkers = online.filter((s) => s.workerRoles.includes("denoise"));
+    // Decoupled QIC1 (encode -> denoise) split pipeline is only implemented for qwen-image-2.1
+    const modelFamily = this.getModelFamily(online[0], modelId);
+    const supportsSplit = modelFamily === "qwen-image-2.1";
+    const encodeWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("encode")) : [];
+    const denoiseWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("denoise")) : [];
 
     type PlanCandidate =
       | { mode: "full"; worker: WorkerSession; etaMs: number; label: string }
@@ -1009,7 +1131,10 @@ export class WorkerHub {
 
   listPresets(fallback: EngineDescriptor[]): EngineDescriptor[] {
     const seen = new Map<string, EngineDescriptor>();
-    for (const s of this.sessions.values()) {
+    // Prefer presets from online, non-draining workers so unavailable exclusive models don't appear selectable
+    const activeSessions = [...this.sessions.values()].filter((s) => s.state === "online" && !s.draining);
+    const sourceSessions = activeSessions.length > 0 ? activeSessions : [...this.sessions.values()];
+    for (const s of sourceSessions) {
       for (const p of s.presets) {
         if (!seen.has(p.id)) {
           seen.set(p.id, {
@@ -1054,8 +1179,8 @@ export class WorkerHub {
       modelsLoaded: s.modelsLoaded,
       activeModelId: s.activeModelId ?? null,
       activeJobId: s.activeJobId ?? null,
-      queuedJobs: Math.max(s.pendingJobs.size, s.queuedJobs),
-      pendingJobs: s.pendingJobs.size,
+      queuedJobs: Math.max(s.pendingJobs.size, s.queuedJobs) + s.pendingVideos.size,
+      pendingJobs: s.pendingJobs.size + s.pendingVideos.size,
       rttMs: s.rttMs ?? null,
       connectedAt: s.connectedAt,
       uptimeSec: Math.max(0, Math.floor((now - s.connectedAt) / 1000)),
@@ -1090,6 +1215,14 @@ export class WorkerHub {
     const controlnetAvailable = workers.some((w) => w.state === "online" && w.controlnetAvailable);
     const cutoutAvailable = workers.some((w) => w.state === "online" && w.cutoutAvailable);
     const availableLoras = [...new Set(workers.flatMap((w) => w.availableLoras || []))];
+    const modelAvailability: Record<string, number> = {};
+    for (const s of this.sessions.values()) {
+      if (s.state !== "online" || s.draining) continue;
+      for (const p of s.presets) {
+        modelAvailability[p.id] = (modelAvailability[p.id] ?? 0) + 1;
+      }
+    }
+    const videoAvailable = (modelAvailability["minimax-h3-video"] ?? 0) > 0;
     return {
       onlineWorkers,
       activeSchedulableWorkers,
@@ -1101,7 +1234,9 @@ export class WorkerHub {
       graceMs: this.graceMs,
       controlnetAvailable,
       cutoutAvailable,
+      videoAvailable,
       availableLoras,
+      modelAvailability,
       workers,
     };
   }
@@ -1167,7 +1302,7 @@ export class WorkerHub {
 
   createRemoteDriver(preset: EngineDescriptor): EngineDriver {
     return {
-      capabilities: DEFAULT_CAPABILITIES,
+      capabilities: capabilitiesForFamily(preset.family),
       status: (): EngineStatus => {
         const cs = this.getClusterStatus();
         return {
@@ -1719,5 +1854,131 @@ export class WorkerHub {
     }
 
     throw lastError ?? new Error("Cutout dispatch failed");
+  }
+
+  private onVideoProgress(session: WorkerSession, header: VideoProgressHeader): void {
+    const pending = session.pendingVideos.get(header.jobId);
+    if (!pending) return;
+    pending.onProgress?.({
+      stage: header.stage,
+      step: header.step,
+      totalSteps: header.totalSteps,
+      pct: header.pct,
+      message: header.message,
+    });
+  }
+
+  private onVideoResult(session: WorkerSession, header: VideoResultHeader, payload: Buffer): void {
+    const pending = session.pendingVideos.get(header.jobId);
+    if (!pending) return;
+    session.pendingVideos.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    session.completedJobs += 1;
+    pending.resolve({
+      mp4Data: Buffer.from(payload),
+      width: header.width,
+      height: header.height,
+      frames: header.frames,
+      seed: header.seed,
+      durationMs: header.durationMs,
+      backend: `${header.backend}@${session.workerId}`,
+      workerId: session.workerId,
+    });
+  }
+
+  private onVideoError(session: WorkerSession, header: VideoErrorHeader): void {
+    const pending = session.pendingVideos.get(header.jobId);
+    if (!pending) return;
+    session.pendingVideos.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    session.failedJobs += 1;
+    pending.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker video generation failed")));
+  }
+
+  async dispatchVideoJob(options: VideoGenerateOptions, modelId = "minimax-h3-video"): Promise<VideoGenerateResult> {
+    if (options.signal?.aborted) {
+      throw new Error("cancelled");
+    }
+    const candidates = [...this.sessions.values()].filter(
+      (s) =>
+        s.state === "online" &&
+        !s.draining &&
+        s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())
+    );
+    if (candidates.length === 0) {
+      throw new Error(`No online GPU worker available for video model '${modelId}'`);
+    }
+    candidates.sort((a, b) => {
+      const qa = a.pendingVideos.size + a.pendingJobs.size;
+      const qb = b.pendingVideos.size + b.pendingJobs.size;
+      return qa - qb || (a.rttMs ?? 20) - (b.rttMs ?? 20);
+    });
+    const session = candidates[0];
+    const jobId = crypto.randomUUID();
+    this.logger?.info("cluster", "scheduled video job", {
+      jobId,
+      modelId,
+      mode: options.mode,
+      workerId: session.workerId,
+    });
+
+    return await new Promise<VideoGenerateResult>((resolve, reject) => {
+      const pending: PendingVideo = {
+        jobId,
+        resolve,
+        reject,
+        onProgress: options.onProgress,
+        signal: options.signal,
+        createdAt: Date.now(),
+      };
+      if (options.signal) {
+        const onAbort = () => {
+          const cancelHdr: VideoCancelHeader = { type: "video.cancel", jobId };
+          this.sendReliable(session, cancelHdr);
+          if (session.pendingVideos.delete(jobId)) {
+            reject(new Error("cancelled"));
+          }
+        };
+        pending.onAbort = onAbort;
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      session.pendingVideos.set(jobId, pending);
+
+      if (options.firstFrameBuffer && options.firstFrameBuffer.length > 0) {
+        const fh: VideoFrameHeader = { type: "video.frame", jobId, slot: "first" };
+        this.sendReliable(session, fh, options.firstFrameBuffer);
+      }
+      if (options.lastFrameBuffer && options.lastFrameBuffer.length > 0) {
+        const lh: VideoFrameHeader = { type: "video.frame", jobId, slot: "last" };
+        this.sendReliable(session, lh, options.lastFrameBuffer);
+      }
+      const refs = options.refImageBuffers ?? [];
+      for (let i = 0; i < refs.length; i++) {
+        const rh: VideoFrameHeader = { type: "video.frame", jobId, slot: "ref", refIndex: i };
+        this.sendReliable(session, rh, refs[i]);
+      }
+
+      const dispatchHdr: VideoDispatchHeader = {
+        type: "video.dispatch",
+        jobId,
+        modelId,
+        mode: options.mode,
+        prompt: options.prompt,
+        width: options.width,
+        height: options.height,
+        frames: options.frames,
+        steps: options.steps,
+        seed: options.seed,
+        roughMode: options.roughMode,
+        refCount: refs.length,
+        hasFirstFrame: Boolean(options.firstFrameBuffer && options.firstFrameBuffer.length > 0),
+        hasLastFrame: Boolean(options.lastFrameBuffer && options.lastFrameBuffer.length > 0),
+      };
+      this.sendReliable(session, dispatchHdr);
+    });
   }
 }
