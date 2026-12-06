@@ -157,8 +157,8 @@ export class H3VideoRunner implements VideoRunner {
           args.push("--last-image", pLast);
         }
       } else if (options.mode === "ref2va" && options.refImageBuffers && options.refImageBuffers.length > 0) {
-        // Cap ref2va short edge to 1024 (up from 512, below default 2048 which overflows Vulkan's 4GB maxStorageBufferRange)
-        args.push("--reference-short-edge", "1024");
+        // Cap ref2va short edge to 768 (16:9 long edge ~1365, safe under Vulkan's 4GB maxStorageBufferRange)
+        args.push("--reference-short-edge", "768");
         for (let i = 0; i < Math.min(5, options.refImageBuffers.length); i++) {
           const pRef = path.join(tmpDir, `ref_${i}.png`);
           fs.writeFileSync(pRef, options.refImageBuffers[i]);
