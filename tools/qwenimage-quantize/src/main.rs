@@ -378,6 +378,7 @@ enum QuantMode {
     Q8Sq,
     DynamicQ4Sq,
     AllQ4Sq,
+    RepackQ4Sq,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,6 +444,7 @@ fn decide_layer_qtype(mode: QuantMode, layer_name: &str, n: usize, k: usize) -> 
         QuantMode::AllQ4Sq => {
             if k % 64 == 0 { LayerQType::Q4Sq } else { LayerQType::Q8_0 }
         }
+        QuantMode::RepackQ4Sq => LayerQType::KeepBf16,
         QuantMode::DynamicQ4Sq => {
             if k % 64 != 0 {
                 LayerQType::Q8_0
@@ -1031,6 +1033,195 @@ fn quantize_q4_sq(
     }
 }
 
+fn repack_q4_1_to_q4_sq(
+    src_q: &[u8],
+    src_sm: &[u8],
+    n: usize,
+    k: usize,
+    act_max: Option<&[f32]>,
+    alpha: f32,
+    out_qdata: &mut Vec<u8>,
+    out_sub_scales: &mut Vec<u8>,
+    out_scales: &mut Vec<u8>,
+    out_smooth: &mut Vec<u8>,
+) -> QuantMetrics {
+    let groups_per_row = k / GROUP_SIZE;
+    let mut smooth_s = vec![1.0f32; k];
+    let mut smooth_inv_s = vec![1.0f32; k];
+    if let Some(amax) = act_max {
+        if amax.len() == k && alpha > 0.0 {
+            let mut w_col_max = vec![0.0f32; k];
+            for row in 0..n {
+                let q_row = &src_q[row * (k / 2)..(row + 1) * (k / 2)];
+                let sm_row = &src_sm[row * groups_per_row * 4..(row + 1) * groups_per_row * 4];
+                for g in 0..groups_per_row {
+                    let sc = f16::from_le_bytes([sm_row[g * 4], sm_row[g * 4 + 1]]).to_f32();
+                    let mn = f16::from_le_bytes([sm_row[g * 4 + 2], sm_row[g * 4 + 3]]).to_f32();
+                    let cbase = g * GROUP_SIZE;
+                    let qbase = g * (GROUP_SIZE / 2);
+                    for p in 0..(GROUP_SIZE / 2) {
+                        let pk = q_row[qbase + p];
+                        let a0 = ((pk & 0x0F) as f32 * sc + mn).abs();
+                        let a1 = (((pk >> 4) & 0x0F) as f32 * sc + mn).abs();
+                        if a0 > w_col_max[cbase + p * 2] { w_col_max[cbase + p * 2] = a0; }
+                        if a1 > w_col_max[cbase + p * 2 + 1] { w_col_max[cbase + p * 2 + 1] = a1; }
+                    }
+                }
+            }
+            for c in 0..k {
+                let a = amax[c];
+                let w = w_col_max[c];
+                if a > 1e-6 && w > 1e-6 {
+                    let s = (a.powf(alpha) / w.powf(1.0 - alpha)).clamp(1e-3, 1e3);
+                    smooth_s[c] = s;
+                    smooth_inv_s[c] = 1.0 / s;
+                }
+            }
+        }
+    }
+
+    out_qdata.clear();
+    out_qdata.resize(n * (k / 2), 0);
+    out_sub_scales.clear();
+    out_sub_scales.resize(n * groups_per_row, 0);
+    out_scales.clear();
+    out_scales.resize(n * 4, 0);
+    out_smooth.clear();
+    out_smooth.reserve(k * 4);
+    for &inv in &smooth_inv_s {
+        out_smooth.extend_from_slice(&inv.to_le_bytes());
+    }
+
+    let num_threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(8).min(n.max(1));
+    let rows_per_chunk = (n + num_threads - 1) / num_threads;
+    let qrow_bytes = k / 2;
+    let srow_bytes = groups_per_row;
+    let mut partial_stats = vec![(0.0f64, 0.0f64, 0.0f64, 0.0f64); num_threads];
+
+    std::thread::scope(|s| {
+        let q_chunks = out_qdata.chunks_mut(rows_per_chunk * qrow_bytes);
+        let sub_chunks = out_sub_scales.chunks_mut(rows_per_chunk * srow_bytes);
+        let sc_chunks = out_scales.chunks_mut(rows_per_chunk * 4);
+        let smooth_s_ref = &smooth_s;
+        let smooth_inv_ref = &smooth_inv_s;
+        for (t_idx, (((qc, subc), scc), stat_slot)) in q_chunks.zip(sub_chunks).zip(sc_chunks).zip(partial_stats.iter_mut()).enumerate() {
+            let row_start = t_idx * rows_per_chunk;
+            s.spawn(move || {
+                let chunk_rows = qc.len() / qrow_bytes;
+                let mut row_vals = vec![0.0f32; k];
+                let mut dot = 0.0f64;
+                let mut norm_orig = 0.0f64;
+                let mut norm_quant = 0.0f64;
+                let mut err_sq = 0.0f64;
+
+                for r_local in 0..chunk_rows {
+                    let row = row_start + r_local;
+                    let q_in = &src_q[row * qrow_bytes..(row + 1) * qrow_bytes];
+                    let sm_in = &src_sm[row * groups_per_row * 4..(row + 1) * groups_per_row * 4];
+                    let mut rmax = 0.0f32;
+                    for g in 0..groups_per_row {
+                        let sc = f16::from_le_bytes([sm_in[g * 4], sm_in[g * 4 + 1]]).to_f32();
+                        let mn = f16::from_le_bytes([sm_in[g * 4 + 2], sm_in[g * 4 + 3]]).to_f32();
+                        let cbase = g * GROUP_SIZE;
+                        let qbase = g * (GROUP_SIZE / 2);
+                        for p in 0..(GROUP_SIZE / 2) {
+                            let pk = q_in[qbase + p];
+                            let v0 = ((pk & 0x0F) as f32 * sc + mn) * smooth_s_ref[cbase + p * 2];
+                            let v1 = (((pk >> 4) & 0x0F) as f32 * sc + mn) * smooth_s_ref[cbase + p * 2 + 1];
+                            row_vals[cbase + p * 2] = v0;
+                            row_vals[cbase + p * 2 + 1] = v1;
+                            let a0 = v0.abs();
+                            let a1 = v1.abs();
+                            if a0 > rmax { rmax = a0; }
+                            if a1 > rmax { rmax = a1; }
+                        }
+                    }
+                    let row_sc = if rmax > 0.0 { rmax / 126.0 } else { 0.0 };
+                    scc[r_local * 4..(r_local + 1) * 4].copy_from_slice(&row_sc.to_le_bytes());
+                    let dq_row = &mut qc[r_local * qrow_bytes..(r_local + 1) * qrow_bytes];
+                    let ds_row = &mut subc[r_local * srow_bytes..(r_local + 1) * srow_bytes];
+
+                    for g in 0..groups_per_row {
+                        let gbase = g * GROUP_SIZE;
+                        let mut gmax = 0.0f32;
+                        for i in 0..GROUP_SIZE {
+                            let a = row_vals[gbase + i].abs();
+                            if a > gmax { gmax = a; }
+                        }
+                        let best_ss: i32 = if row_sc <= 0.0 || gmax <= 0.0 {
+                            0
+                        } else {
+                            let init_ss = ((gmax / (7.0 * row_sc)).ceil() as i32).clamp(1, 18);
+                            let lo = (init_ss - 1).max(1);
+                            let hi = (init_ss + 1).min(18);
+                            let mut best = init_ss;
+                            let mut best_err = f64::INFINITY;
+                            for cand in lo..=hi {
+                                let gsc = row_sc * (cand as f32);
+                                let inv_gsc = 1.0 / gsc;
+                                let mut e = 0.0f64;
+                                for i in 0..GROUP_SIZE {
+                                    let v = row_vals[gbase + i];
+                                    let q = (v * inv_gsc).round().clamp(-7.0, 7.0);
+                                    let diff = (v - q * gsc) as f64;
+                                    e += diff * diff;
+                                }
+                                if e < best_err { best_err = e; best = cand; }
+                            }
+                            best
+                        };
+                        ds_row[g] = best_ss as u8;
+                        let gsc = row_sc * (best_ss as f32);
+                        let inv_gsc = if gsc > 0.0 { 1.0 / gsc } else { 0.0 };
+                        let qbase = g * (GROUP_SIZE / 2);
+                        for p in 0..(GROUP_SIZE / 2) {
+                            let c0 = gbase + p * 2;
+                            let c1 = c0 + 1;
+                            let v0 = row_vals[c0];
+                            let v1 = row_vals[c1];
+                            let q0 = (v0 * inv_gsc).round().clamp(-7.0, 7.0) as i32;
+                            let q1 = (v1 * inv_gsc).round().clamp(-7.0, 7.0) as i32;
+                            dq_row[qbase + p] = (((q0 + 8) as u8) & 0x0F) | ((((q1 + 8) as u8) & 0x0F) << 4);
+
+                            let orig0 = (v0 * smooth_inv_ref[c0]) as f64;
+                            let orig1 = (v1 * smooth_inv_ref[c1]) as f64;
+                            let rec0 = ((q0 as f32) * gsc * smooth_inv_ref[c0]) as f64;
+                            let rec1 = ((q1 as f32) * gsc * smooth_inv_ref[c1]) as f64;
+                            dot += orig0 * rec0 + orig1 * rec1;
+                            norm_orig += orig0 * orig0 + orig1 * orig1;
+                            norm_quant += rec0 * rec0 + rec1 * rec1;
+                            let d0 = orig0 - rec0;
+                            let d1 = orig1 - rec1;
+                            err_sq += d0 * d0 + d1 * d1;
+                        }
+                    }
+                }
+                *stat_slot = (dot, norm_orig, norm_quant, err_sq);
+            });
+        }
+    });
+
+    let (dot, norm_orig, norm_quant, err_sq) = partial_stats.into_iter().fold((0.0, 0.0, 0.0, 0.0), |a, b| {
+        (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3)
+    });
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_sub_scales.len() + out_scales.len() + out_smooth.len(),
+    }
+}
+
 fn copy_exact_stream<R: Read, W: Write>(reader: &mut R, writer: &mut W, mut remaining: usize) -> std::io::Result<()> {
     let mut buf = vec![0u8; 4 * 1024 * 1024];
     while remaining > 0 {
@@ -1259,6 +1450,67 @@ fn convert_pair(
                     out_param_lines.push(line.clone());
                 }
             }
+            "QuantGemm" => {
+                let qtype = parse_kv_usize(&tokens, "0=").unwrap_or(0);
+                let n = parse_kv_usize(&tokens, "1=").unwrap_or(0);
+                let k = parse_kv_usize(&tokens, "2=").unwrap_or(0);
+                let g = parse_kv_usize(&tokens, "3=").unwrap_or(GROUP_SIZE);
+                let groups_per_row = k / g.max(1);
+                if mode == QuantMode::RepackQ4Sq && qtype == 3 && g == GROUP_SIZE && k % 64 == 0 {
+                    let q_bytes = n * (k / 2);
+                    let s_bytes = n * groups_per_row * 4;
+                    raw_buf.resize(q_bytes, 0);
+                    bin_reader.read_exact(&mut raw_buf)?;
+                    let mut in_sm = vec![0u8; s_bytes];
+                    bin_reader.read_exact(&mut in_sm)?;
+                    bytes_read += (q_bytes + s_bytes) as u64;
+
+                    let act_max = calib.and_then(|m| m.get(layer_name)).map(|v| v.as_slice());
+                    let metrics = repack_q4_1_to_q4_sq(
+                        &raw_buf,
+                        &in_sm,
+                        n,
+                        k,
+                        act_max,
+                        smooth_alpha,
+                        &mut qdata_buf,
+                        &mut sub_scales_buf,
+                        &mut scales_buf,
+                        &mut smooth_buf,
+                    );
+                    if metrics.cosine < worst_cosine {
+                        worst_cosine = metrics.cosine;
+                        worst_sqnr = metrics.sqnr_db;
+                        worst_layer = layer_name.to_string();
+                    }
+                    q4_count += 1;
+                    bin_writer.write_all(&qdata_buf)?;
+                    bin_writer.write_all(&sub_scales_buf)?;
+                    bin_writer.write_all(&scales_buf)?;
+                    bin_writer.write_all(&smooth_buf)?;
+                    bytes_written += metrics.out_bytes as u64;
+
+                    let in_blob = tokens[4];
+                    let out_blob = tokens[5];
+                    out_param_lines.push(format!(
+                        "QuantGemm                {:<24} 1 1 {} {} 0=5 1={} 2={} 3={}",
+                        layer_name, in_blob, out_blob, n, k, g
+                    ));
+                } else {
+                    let payload = match qtype {
+                        1 => n * k + n * groups_per_row * 2,
+                        3 => n * (k / 2) + n * groups_per_row * 4,
+                        4 => n * (k / 4) + n * groups_per_row * 4,
+                        5 => n * (k / 2) + n * groups_per_row + n * 4 + k * 4,
+                        6 => n * k + n * 4 + k * 4,
+                        other => return Err(format!("unsupported QuantGemm qtype {other} in {layer_name}").into()),
+                    };
+                    copy_exact_stream(&mut bin_reader, &mut bin_writer, payload)?;
+                    bytes_read += payload as u64;
+                    bytes_written += payload as u64;
+                    out_param_lines.push(line.clone());
+                }
+            }
             "RMSNorm" => {
                 // RMSNorm has affine=1 by default unless 2=0; weight is affine_size * fp32 (no tag)
                 let affine = parse_kv_i64(&tokens, "2=").unwrap_or(1);
@@ -1360,6 +1612,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "q8-sq" => QuantMode::Q8Sq,
         "dynamic-q4-sq" => QuantMode::DynamicQ4Sq,
         "q4-sq" => QuantMode::AllQ4Sq,
+        "repack-q4-sq" => QuantMode::RepackQ4Sq,
         other => return Err(format!("unknown mode '{other}'").into()),
     };
 
