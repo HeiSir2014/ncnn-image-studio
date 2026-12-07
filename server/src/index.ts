@@ -107,6 +107,7 @@ if (cfg.role === "worker") {
   const h3VideoRunner = new H3VideoRunner({
     binPath: cfg.h3VideoBinPath,
     modelDir: cfg.h3VideoModelDir,
+    latentUpscalerDir: cfg.h3LatentUpscalerDir,
     gpuId: cfg.gpuId,
     beforeRun: () => {
       registry.unloadActive();
@@ -127,6 +128,7 @@ if (cfg.role === "worker") {
   const shutdown = () => {
     logger.info("worker", "shutting down worker agent");
     agent.stop();
+    h3VideoRunner.unload();
     registry.unloadActive();
     cutoutEngine?.unload();
     process.exit(0);
@@ -154,6 +156,7 @@ if (cfg.role === "worker") {
       ? new H3VideoRunner({
           binPath: cfg.h3VideoBinPath,
           modelDir: cfg.h3VideoModelDir,
+          latentUpscalerDir: cfg.h3LatentUpscalerDir,
           gpuId: cfg.gpuId,
           beforeRun: () => {
             localRegistry?.unloadActive();

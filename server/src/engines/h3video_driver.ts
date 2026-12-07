@@ -22,6 +22,9 @@ export interface VideoGenerateOptions {
   steps?: number;
   seed?: number;
   roughMode?: number;
+  draftScale?: number;
+  draftSteps?: number;
+  useLatentUpscaler?: boolean;
   firstFrameBuffer?: Buffer;
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
@@ -52,23 +55,114 @@ export interface VideoRunner {
 export class H3VideoRunner implements VideoRunner {
   private readonly binPath: string;
   private readonly modelDir: string;
+  private readonly latentUpscalerDir?: string;
   private readonly gpuId?: number;
   private readonly beforeRun?: () => void;
   private readonly onLog?: (level: "info" | "warn" | "error", msg: string) => void;
   private activeQueue: Promise<void> = Promise.resolve();
 
+  // Persistent `--serve` worker state (keeps Vulkan device + prompt/vision conditioning cache warm).
+  private workerProc: ReturnType<typeof Bun.spawn> | null = null;
+  private workerReady = false;
+  private workerStdoutReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private workerStdoutBuf = "";
+  private activeLineHandler: ((line: string) => void) | null = null;
+
   constructor(opts: {
     binPath: string;
     modelDir: string;
+    latentUpscalerDir?: string;
     gpuId?: number;
     beforeRun?: () => void;
     onLog?: (level: "info" | "warn" | "error", msg: string) => void;
   }) {
     this.binPath = opts.binPath;
     this.modelDir = opts.modelDir;
+    this.latentUpscalerDir = opts.latentUpscalerDir;
     this.gpuId = opts.gpuId;
     this.beforeRun = opts.beforeRun;
     this.onLog = opts.onLog;
+  }
+
+  unload(): void {
+    const proc = this.workerProc;
+    this.workerProc = null;
+    this.workerReady = false;
+    this.workerStdoutReader = null;
+    this.workerStdoutBuf = "";
+    this.activeLineHandler = null;
+    if (proc) {
+      try {
+        proc.kill();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private async readWorkerStdoutLine(): Promise<string | null> {
+    if (!this.workerStdoutReader) return null;
+    const decoder = new TextDecoder();
+    while (true) {
+      const nl = this.workerStdoutBuf.indexOf("\n");
+      if (nl !== -1) {
+        const line = this.workerStdoutBuf.slice(0, nl).replace(/\r$/, "");
+        this.workerStdoutBuf = this.workerStdoutBuf.slice(nl + 1);
+        return line;
+      }
+      const { value, done } = await this.workerStdoutReader.read();
+      if (done) {
+        if (this.workerStdoutBuf.length > 0) {
+          const rest = this.workerStdoutBuf.replace(/\r$/, "");
+          this.workerStdoutBuf = "";
+          return rest;
+        }
+        return null;
+      }
+      this.workerStdoutBuf += decoder.decode(value, { stream: true });
+    }
+  }
+
+  private async ensureWorker(): Promise<void> {
+    if (this.workerProc && this.workerReady) return;
+    this.unload();
+
+    const proc = Bun.spawn([this.binPath, "--serve"], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    this.workerProc = proc;
+    this.workerStdoutReader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+    this.workerStdoutBuf = "";
+
+    // Background stderr pump routed to whichever job is currently active.
+    void (async () => {
+      const reader = (proc.stderr as ReadableStream<Uint8Array>).getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const parts = buf.split(/\r?\n/);
+          buf = parts.pop() ?? "";
+          for (const p of parts) this.activeLineHandler?.(p);
+        }
+        if (buf.trim()) this.activeLineHandler?.(buf);
+      } catch {
+        // stream closed on kill
+      }
+    })();
+
+    const readyLine = await this.readWorkerStdoutLine();
+    if (readyLine !== "H3_SERVE_READY") {
+      this.unload();
+      throw new Error(`h3-ncnn-vulkan --serve failed to start (got: ${readyLine ?? "EOF"})`);
+    }
+    this.workerReady = true;
+    this.onLog?.("info", `persistent worker ready (${path.basename(this.binPath)} --serve)`);
   }
 
   get available(): boolean {
@@ -169,6 +263,39 @@ export class H3VideoRunner implements VideoRunner {
         args.push("--rough-mode", String(roughMode));
       }
 
+      // Coarse-to-Fine + FP16 CoopMat 3D Latent Upscaler (commercial 2-step refine default for 720P).
+      const hasUpscaler =
+        options.useLatentUpscaler !== false &&
+        Boolean(this.latentUpscalerDir) &&
+        fs.existsSync(path.join(this.latentUpscalerDir!, "upscaler_in.ncnn.bin"));
+      const maxEdge = Math.max(width, height);
+      let draftScale =
+        typeof options.draftScale === "number" && Number.isFinite(options.draftScale) ? options.draftScale : -1;
+      let draftSteps =
+        typeof options.draftSteps === "number" && Number.isFinite(options.draftSteps)
+          ? Math.floor(options.draftSteps)
+          : 0;
+      if (draftScale < 0 && steps >= 6) {
+        if (maxEdge >= 960) {
+          draftScale = 0.5;
+          if (draftSteps <= 0) draftSteps = Math.max(1, steps - 2);
+        } else if (maxEdge >= 768) {
+          draftScale = 0.6;
+          if (draftSteps <= 0) draftSteps = Math.max(1, steps - 3);
+        } else {
+          draftScale = 0;
+        }
+      }
+      if (draftScale > 0 && draftScale < 1) {
+        args.push("--draft-scale", String(draftScale));
+        if (draftSteps > 0) {
+          args.push("--draft-steps", String(draftSteps));
+        }
+        if (hasUpscaler && maxEdge >= 960) {
+          args.push("--latent-upscaler", this.latentUpscalerDir!);
+        }
+      }
+
       if (options.mode === "fl2va") {
         if (options.firstFrameBuffer && options.firstFrameBuffer.length > 0) {
           const pFirst = path.join(tmpDir, "first.png");
@@ -190,18 +317,14 @@ export class H3VideoRunner implements VideoRunner {
         }
       }
 
-      this.onLog?.("info", `spawning ${path.basename(this.binPath)} mode=${options.mode} size=${width}x${height} frames=${frames} steps=${steps} seed=${seed}`);
-      const proc = Bun.spawn([this.binPath, ...args], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      this.onLog?.(
+        "info",
+        `dispatching ${path.basename(this.binPath)} --serve mode=${options.mode} size=${width}x${height} frames=${frames} steps=${steps} seed=${seed} draftScale=${draftScale > 0 ? draftScale : 0}`
+      );
+      await this.ensureWorker();
 
       const onAbort = () => {
-        try {
-          proc.kill();
-        } catch {
-          // ignore
-        }
+        this.unload();
       };
       options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -213,7 +336,7 @@ export class H3VideoRunner implements VideoRunner {
         if (stderrLines.length > 80) stderrLines.shift();
         this.onLog?.("info", trimmed);
 
-        const stepMatch = trimmed.match(/\b(?:DiT|step)\s+(\d+)\s*\/\s*(\d+)/i);
+        const stepMatch = trimmed.match(/\b(?:DiT(?:\[[^\]]+\])?|step)\s+(\d+)\s*\/\s*(\d+)/i);
         if (stepMatch) {
           const cur = Number(stepMatch[1]);
           const tot = Math.max(1, Number(stepMatch[2]));
@@ -227,41 +350,41 @@ export class H3VideoRunner implements VideoRunner {
           });
           return;
         }
-        if (/text_encoder|encode|vision/i.test(trimmed)) {
+        if (/latent upscaler 3D/i.test(trimmed)) {
+          options.onProgress?.({ stage: "denoise", pct: 76, message: "FP16 3D 潜空间超分中..." });
+        } else if (/text_encoder|encode|vision|conditioning/i.test(trimmed)) {
           options.onProgress?.({ stage: "encode", pct: 8, message: "编码提示词与参考图..." });
-        } else if (/video_vae|vae_decode|decode_video/i.test(trimmed)) {
-          options.onProgress?.({ stage: "vae", pct: 86, message: "Q4_1 Video VAE 解码中..." });
+        } else if (/video_vae|vae_decode|decode_video|video VAE/i.test(trimmed)) {
+          options.onProgress?.({ stage: "vae", pct: 86, message: "Video VAE 解码中..." });
         } else if (/audio_vae|mux|mp4|saved/i.test(trimmed)) {
-          options.onProgress?.({ stage: "mux", pct: 95, message: "合成 48kHz 立体声音轨与 MP4..." });
+          options.onProgress?.({ stage: "mux", pct: 95, message: "合成 48kHz 立体声音轨..." });
         }
       };
 
-      const pumpStream = async (stream: ReadableStream<Uint8Array> | null) => {
-        if (!stream) return;
-        const reader = stream.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          const parts = buf.split(/\r?\n/);
-          buf = parts.pop() ?? "";
-          for (const p of parts) parseLine(p);
-        }
-        if (buf.trim()) parseLine(buf);
-      };
+      this.activeLineHandler = parseLine;
+      const escapeArg = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+      const payload = `RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`;
+      const stdin = this.workerProc!.stdin as { write: (data: string) => unknown; flush?: () => unknown };
+      stdin.write(payload);
+      stdin.flush?.();
 
-      await Promise.all([pumpStream(proc.stderr), pumpStream(proc.stdout)]);
-      const code = await proc.exited;
+      const reply = await this.readWorkerStdoutLine();
+      this.activeLineHandler = null;
       options.signal?.removeEventListener("abort", onAbort);
 
       if (options.signal?.aborted) {
         throw new Error("cancelled");
       }
-      if (code !== 0 || !fs.existsSync(outPath)) {
+      if (reply === null) {
+        this.unload();
         const tail = stderrLines.slice(-6).join(" | ");
-        const errMsg = `h3-ncnn-vulkan failed (exit=${code}): ${tail || "no output webm"}`;
+        const errMsg = `h3-ncnn-vulkan worker exited unexpectedly: ${tail || "EOF"}`;
+        this.onLog?.("error", errMsg);
+        throw new Error(errMsg);
+      }
+      if (!reply.startsWith("H3_SERVE_OK") || !fs.existsSync(outPath)) {
+        const tail = stderrLines.slice(-6).join(" | ");
+        const errMsg = `h3-ncnn-vulkan failed (${reply}): ${tail || "no output webm"}`;
         this.onLog?.("error", errMsg);
         throw new Error(errMsg);
       }

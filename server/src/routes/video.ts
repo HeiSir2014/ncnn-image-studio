@@ -63,6 +63,9 @@ async function parseVideoRequest(
   let steps = 8;
   let seed: number | undefined;
   let roughMode = 0;
+  let draftScale: number | undefined;
+  let draftSteps: number | undefined;
+  let useLatentUpscaler: boolean | undefined;
   let firstFrameBuffer: Buffer | undefined;
   let lastFrameBuffer: Buffer | undefined;
   const refImageBuffers: Buffer[] = [];
@@ -89,6 +92,16 @@ async function parseVideoRequest(
       seed = Number(form.get("seed"));
     }
     if (form.get("rough_mode")) roughMode = Number(form.get("rough_mode"));
+    if (form.get("draft_scale") !== null && String(form.get("draft_scale")).trim() !== "") {
+      draftScale = Number(form.get("draft_scale"));
+    }
+    if (form.get("draft_steps") !== null && String(form.get("draft_steps")).trim() !== "") {
+      draftSteps = Number(form.get("draft_steps"));
+    }
+    if (form.get("latent_upscaler") !== null) {
+      const raw = String(form.get("latent_upscaler")).toLowerCase();
+      useLatentUpscaler = raw !== "false" && raw !== "0";
+    }
     if (form.get("stream") === "true" || form.get("stream") === "1") stream = true;
 
     const fFirst = form.get("first_frame");
@@ -132,6 +145,9 @@ async function parseVideoRequest(
     if (typeof body.steps === "number") steps = body.steps;
     if (typeof body.seed === "number") seed = body.seed;
     if (typeof body.rough_mode === "number") roughMode = body.rough_mode;
+    if (typeof body.draft_scale === "number") draftScale = body.draft_scale;
+    if (typeof body.draft_steps === "number") draftSteps = body.draft_steps;
+    if (typeof body.latent_upscaler === "boolean") useLatentUpscaler = body.latent_upscaler;
     if (body.stream === true) stream = true;
 
     const firstUrl = typeof body.first_frame_url === "string"
@@ -184,6 +200,9 @@ async function parseVideoRequest(
       steps,
       seed,
       roughMode,
+      draftScale,
+      draftSteps,
+      useLatentUpscaler,
       firstFrameBuffer,
       lastFrameBuffer,
       refImageBuffers: refImageBuffers.length > 0 ? refImageBuffers : undefined,

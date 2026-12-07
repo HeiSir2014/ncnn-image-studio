@@ -18,6 +18,7 @@ export interface ServerConfig {
   dllPath: string;
   h3VideoBinPath: string;
   h3VideoModelDir: string;
+  h3LatentUpscalerDir?: string;
   cutoutModelDir: string;
   gpuId?: number;
   loraDir: string;
@@ -177,6 +178,15 @@ export function loadConfig(): ServerConfig {
   ].filter(Boolean);
   const h3VideoBinPath =
     h3VideoBinCandidates.find((p) => fs.existsSync(p)) ?? path.join(ROOT_DIR, "bin", h3VideoExeName);
+  const h3UpscalerCandidates = [
+    process.env.H3_LATENT_UPSCALER_DIR ?? "",
+    path.join(ROOT_DIR, "models", "h3-latent-upscaler"),
+  ].filter(Boolean);
+  const h3LatentUpscalerDir = h3UpscalerCandidates.find(
+    (d) =>
+      fs.existsSync(path.join(d, "upscaler_in.ncnn.bin")) &&
+      fs.existsSync(path.join(d, "upscaler_out.ncnn.bin"))
+  );
   const hasH3VideoModel = hasH3VideoInDir(h3VideoDir);
   if (hasH3VideoModel && fs.existsSync(h3VideoBinPath)) {
     candidates.push({
@@ -294,6 +304,7 @@ export function loadConfig(): ServerConfig {
     dllPath: process.env.QI_DLL_PATH ?? resolveBuildArtifact(libName),
     h3VideoBinPath,
     h3VideoModelDir: h3VideoDir,
+    h3LatentUpscalerDir,
     cutoutModelDir:
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??
