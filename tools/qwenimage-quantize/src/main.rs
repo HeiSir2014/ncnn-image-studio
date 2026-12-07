@@ -375,6 +375,9 @@ enum QuantMode {
     Q8_0,
     DynamicQ4,
     DynamicQ2,
+    Q8Sq,
+    DynamicQ4Sq,
+    AllQ4Sq,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,6 +386,45 @@ enum LayerQType {
     Q8_0 = 1,
     Q4_1 = 3,
     Q2_1 = 4,
+    Q4Sq = 5,
+    Q8Sq = 6,
+}
+
+fn load_calib_file(path: &Path) -> Result<HashMap<String, Vec<f32>>, Box<dyn std::error::Error>> {
+    let data = fs::read(path)?;
+    let mut map = HashMap::new();
+    let mut off = 0usize;
+    while off + 4 <= data.len() {
+        let nlen = u32::from_le_bytes(data[off..off + 4].try_into()?) as usize;
+        off += 4;
+        if off + nlen + 4 > data.len() {
+            break;
+        }
+        let name = std::str::from_utf8(&data[off..off + nlen])?.to_string();
+        off += nlen;
+        let k = u32::from_le_bytes(data[off..off + 4].try_into()?) as usize;
+        off += 4;
+        if off + k * 4 > data.len() {
+            break;
+        }
+        let mut vals = Vec::with_capacity(k);
+        for i in 0..k {
+            let p = off + i * 4;
+            vals.push(f32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]));
+        }
+        off += k * 4;
+        map.entry(name)
+            .and_modify(|prev: &mut Vec<f32>| {
+                for (a, &b) in prev.iter_mut().zip(vals.iter()) {
+                    if b > *a {
+                        *a = b;
+                    }
+                }
+            })
+            .or_insert(vals);
+    }
+    println!("[Calib] Loaded {} layers from {}", map.len(), path.display());
+    Ok(map)
 }
 
 fn bf16_to_f32(bits: u16) -> f32 {
@@ -395,6 +437,25 @@ fn decide_layer_qtype(mode: QuantMode, layer_name: &str, n: usize, k: usize) -> 
     }
     match mode {
         QuantMode::Q8_0 => LayerQType::Q8_0,
+        QuantMode::Q8Sq => {
+            if k % 64 == 0 { LayerQType::Q8Sq } else { LayerQType::Q8_0 }
+        }
+        QuantMode::AllQ4Sq => {
+            if k % 64 == 0 { LayerQType::Q4Sq } else { LayerQType::Q8_0 }
+        }
+        QuantMode::DynamicQ4Sq => {
+            if k % 64 != 0 {
+                LayerQType::Q8_0
+            } else if layer_name.starts_with("b00_")
+                || layer_name.starts_with("b01_")
+                || layer_name.starts_with("b30_")
+                || layer_name.starts_with("b31_")
+            {
+                LayerQType::Q8Sq
+            } else {
+                LayerQType::Q4Sq
+            }
+        }
         QuantMode::DynamicQ4 => {
             if layer_name.starts_with("b00_")
                 || layer_name.starts_with("b01_")
@@ -731,6 +792,245 @@ fn quantize_q2_1(bf16_raw: &[u8], n: usize, k: usize, out_qdata: &mut Vec<u8>, o
     }
 }
 
+fn compute_smooth_scales(bf16_raw: &[u8], n: usize, k: usize, act_max: Option<&[f32]>, alpha: f32) -> (Vec<f32>, Vec<f32>) {
+    let mut smooth_s = vec![1.0f32; k];
+    let mut smooth_inv_s = vec![1.0f32; k];
+    let Some(amax) = act_max else {
+        return (smooth_s, smooth_inv_s);
+    };
+    if amax.len() != k || alpha <= 0.0 {
+        return (smooth_s, smooth_inv_s);
+    }
+    let mut w_col_max = vec![0.0f32; k];
+    for row in 0..n {
+        let base = row * k;
+        for c in 0..k {
+            let idx = (base + c) * 2;
+            let v = bf16_to_f32(u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]])).abs();
+            if v > w_col_max[c] {
+                w_col_max[c] = v;
+            }
+        }
+    }
+    for c in 0..k {
+        let a = amax[c];
+        let w = w_col_max[c];
+        if a > 1e-6 && w > 1e-6 {
+            let s = (a.powf(alpha) / w.powf(1.0 - alpha)).clamp(1e-3, 1e3);
+            smooth_s[c] = s;
+            smooth_inv_s[c] = 1.0 / s;
+        }
+    }
+    (smooth_s, smooth_inv_s)
+}
+
+fn quantize_q8_sq(
+    bf16_raw: &[u8],
+    n: usize,
+    k: usize,
+    act_max: Option<&[f32]>,
+    alpha: f32,
+    out_qdata: &mut Vec<u8>,
+    out_scales: &mut Vec<u8>,
+    out_smooth: &mut Vec<u8>,
+) -> QuantMetrics {
+    let (smooth_s, smooth_inv_s) = compute_smooth_scales(bf16_raw, n, k, act_max, alpha);
+    out_qdata.clear();
+    out_qdata.resize(n * k, 0);
+    out_scales.clear();
+    out_scales.reserve(n * 4);
+    out_smooth.clear();
+    out_smooth.reserve(k * 4);
+    for &inv in &smooth_inv_s {
+        out_smooth.extend_from_slice(&inv.to_le_bytes());
+    }
+
+    let mut dot = 0.0f64;
+    let mut norm_orig = 0.0f64;
+    let mut norm_quant = 0.0f64;
+    let mut err_sq = 0.0f64;
+
+    let mut row_vals = vec![0.0f32; k];
+    for row in 0..n {
+        let base = row * k;
+        let mut rmax = 0.0f32;
+        for c in 0..k {
+            let idx = (base + c) * 2;
+            let v = bf16_to_f32(u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]])) * smooth_s[c];
+            row_vals[c] = v;
+            let a = v.abs();
+            if a > rmax {
+                rmax = a;
+            }
+        }
+        let sc = if rmax > 0.0 { rmax / 127.0 } else { 0.0 };
+        let inv_sc = if sc > 0.0 { 1.0 / sc } else { 0.0 };
+        out_scales.extend_from_slice(&sc.to_le_bytes());
+
+        for c in 0..k {
+            let q = (row_vals[c] * inv_sc).round().clamp(-127.0, 127.0) as i8;
+            out_qdata[base + c] = q as u8;
+            let dq = (q as f32) * sc * smooth_inv_s[c];
+            let orig = (row_vals[c] * smooth_inv_s[c]) as f64;
+            let rec = dq as f64;
+            dot += orig * rec;
+            norm_orig += orig * orig;
+            norm_quant += rec * rec;
+            let diff = orig - rec;
+            err_sq += diff * diff;
+        }
+    }
+
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_scales.len() + out_smooth.len(),
+    }
+}
+
+fn quantize_q4_sq(
+    bf16_raw: &[u8],
+    n: usize,
+    k: usize,
+    act_max: Option<&[f32]>,
+    alpha: f32,
+    out_qdata: &mut Vec<u8>,
+    out_sub_scales: &mut Vec<u8>,
+    out_scales: &mut Vec<u8>,
+    out_smooth: &mut Vec<u8>,
+) -> QuantMetrics {
+    let (smooth_s, smooth_inv_s) = compute_smooth_scales(bf16_raw, n, k, act_max, alpha);
+    let groups_per_row = k / GROUP_SIZE;
+    out_qdata.clear();
+    out_qdata.resize(n * (k / 2), 0);
+    out_sub_scales.clear();
+    out_sub_scales.resize(n * groups_per_row, 0);
+    out_scales.clear();
+    out_scales.reserve(n * 4);
+    out_smooth.clear();
+    out_smooth.reserve(k * 4);
+    for &inv in &smooth_inv_s {
+        out_smooth.extend_from_slice(&inv.to_le_bytes());
+    }
+
+    let mut dot = 0.0f64;
+    let mut norm_orig = 0.0f64;
+    let mut norm_quant = 0.0f64;
+    let mut err_sq = 0.0f64;
+
+    let mut row_vals = vec![0.0f32; k];
+    for row in 0..n {
+        let base = row * k;
+        let qrow_offset = row * (k / 2);
+        let mut rmax = 0.0f32;
+        for c in 0..k {
+            let idx = (base + c) * 2;
+            let v = bf16_to_f32(u16::from_le_bytes([bf16_raw[idx], bf16_raw[idx + 1]])) * smooth_s[c];
+            row_vals[c] = v;
+            let a = v.abs();
+            if a > rmax {
+                rmax = a;
+            }
+        }
+        // 18 * 7 = 126 <= 127 (fits in signed int8!)
+        let row_sc = if rmax > 0.0 { rmax / 126.0 } else { 0.0 };
+        out_scales.extend_from_slice(&row_sc.to_le_bytes());
+
+        for g in 0..groups_per_row {
+            let gbase = g * GROUP_SIZE;
+            let mut gmax = 0.0f32;
+            for i in 0..GROUP_SIZE {
+                let a = row_vals[gbase + i].abs();
+                if a > gmax {
+                    gmax = a;
+                }
+            }
+            let best_ss: i32 = if row_sc <= 0.0 || gmax <= 0.0 {
+                0
+            } else {
+                let init_ss = ((gmax / (7.0 * row_sc)).ceil() as i32).clamp(1, 18);
+                let lo = (init_ss - 1).max(1);
+                let hi = (init_ss + 1).min(18);
+                let mut best = init_ss;
+                let mut best_err = f64::INFINITY;
+                for cand in lo..=hi {
+                    let gsc = row_sc * (cand as f32);
+                    let inv_gsc = 1.0 / gsc;
+                    let mut e = 0.0f64;
+                    for i in 0..GROUP_SIZE {
+                        let v = row_vals[gbase + i];
+                        let q = (v * inv_gsc).round().clamp(-7.0, 7.0);
+                        let diff = (v - q * gsc) as f64;
+                        e += diff * diff;
+                    }
+                    if e < best_err {
+                        best_err = e;
+                        best = cand;
+                    }
+                }
+                best
+            };
+            out_sub_scales[row * groups_per_row + g] = best_ss as u8;
+            let gsc = row_sc * (best_ss as f32);
+            let inv_gsc = if gsc > 0.0 { 1.0 / gsc } else { 0.0 };
+
+            let qbase = qrow_offset + g * (GROUP_SIZE / 2);
+            for p in 0..(GROUP_SIZE / 2) {
+                let c0 = gbase + p * 2;
+                let c1 = c0 + 1;
+                let v0 = row_vals[c0];
+                let v1 = row_vals[c1];
+                let q0 = (v0 * inv_gsc).round().clamp(-7.0, 7.0) as i32;
+                let q1 = (v1 * inv_gsc).round().clamp(-7.0, 7.0) as i32;
+                let n0 = (q0 + 8) as u8;
+                let n1 = (q1 + 8) as u8;
+                out_qdata[qbase + p] = (n0 & 0x0F) | ((n1 & 0x0F) << 4);
+
+                let dq0 = (q0 as f32) * gsc * smooth_inv_s[c0];
+                let dq1 = (q1 as f32) * gsc * smooth_inv_s[c1];
+                for (orig, rec) in [
+                    ((v0 * smooth_inv_s[c0]) as f64, dq0 as f64),
+                    ((v1 * smooth_inv_s[c1]) as f64, dq1 as f64),
+                ] {
+                    dot += orig * rec;
+                    norm_orig += orig * orig;
+                    norm_quant += rec * rec;
+                    let diff = orig - rec;
+                    err_sq += diff * diff;
+                }
+            }
+        }
+    }
+
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_sub_scales.len() + out_scales.len() + out_smooth.len(),
+    }
+}
+
 fn copy_exact_stream<R: Read, W: Write>(reader: &mut R, writer: &mut W, mut remaining: usize) -> std::io::Result<()> {
     let mut buf = vec![0u8; 4 * 1024 * 1024];
     while remaining > 0 {
@@ -767,6 +1067,8 @@ fn convert_pair(
     mode: QuantMode,
     min_cosine: f64,
     lora: Option<&SafeTensorsLora>,
+    calib: Option<&HashMap<String, Vec<f32>>>,
+    smooth_alpha: f32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let in_bin_size = fs::metadata(in_bin)?.len();
@@ -803,6 +1105,8 @@ fn convert_pair(
     let mut raw_buf = Vec::new();
     let mut qdata_buf = Vec::new();
     let mut scales_buf = Vec::new();
+    let mut sub_scales_buf = Vec::new();
+    let mut smooth_buf = Vec::new();
 
     for line in &param_lines[2..] {
         let trimmed = line.trim();
@@ -878,10 +1182,13 @@ fn convert_pair(
                     }
 
                     if target_qtype != LayerQType::KeepBf16 && !has_bias {
+                        let act_max = calib.and_then(|m| m.get(layer_name)).map(|v| v.as_slice());
                         let mut metrics = match target_qtype {
                             LayerQType::Q8_0 => quantize_q8_0(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
                             LayerQType::Q4_1 => quantize_q4_1(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
                             LayerQType::Q2_1 => quantize_q2_1(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf),
+                            LayerQType::Q8Sq => quantize_q8_sq(&raw_buf, n, k, act_max, smooth_alpha, &mut qdata_buf, &mut scales_buf, &mut smooth_buf),
+                            LayerQType::Q4Sq => quantize_q4_sq(&raw_buf, n, k, act_max, smooth_alpha, &mut qdata_buf, &mut sub_scales_buf, &mut scales_buf, &mut smooth_buf),
                             LayerQType::KeepBf16 => unreachable!(),
                         };
 
@@ -894,6 +1201,10 @@ fn convert_pair(
                             target_qtype = LayerQType::Q8_0;
                             metrics = quantize_q8_0(&raw_buf, n, k, &mut qdata_buf, &mut scales_buf);
                         }
+                        if target_qtype == LayerQType::Q4Sq && mode == QuantMode::DynamicQ4Sq && metrics.cosine < min_cosine {
+                            target_qtype = LayerQType::Q8Sq;
+                            metrics = quantize_q8_sq(&raw_buf, n, k, act_max, smooth_alpha, &mut qdata_buf, &mut scales_buf, &mut smooth_buf);
+                        }
 
                         if metrics.cosine < worst_cosine {
                             worst_cosine = metrics.cosine;
@@ -902,15 +1213,21 @@ fn convert_pair(
                         }
 
                         match target_qtype {
-                            LayerQType::Q8_0 => q8_count += 1,
-                            LayerQType::Q4_1 => q4_count += 1,
+                            LayerQType::Q8_0 | LayerQType::Q8Sq => q8_count += 1,
+                            LayerQType::Q4_1 | LayerQType::Q4Sq => q4_count += 1,
                             LayerQType::Q2_1 => q2_count += 1,
                             LayerQType::KeepBf16 => {}
                         }
 
                         // Write raw quantized payloads (no 4-byte tag: loaded with ModelBin::load(len, 1))
                         bin_writer.write_all(&qdata_buf)?;
+                        if target_qtype == LayerQType::Q4Sq {
+                            bin_writer.write_all(&sub_scales_buf)?;
+                        }
                         bin_writer.write_all(&scales_buf)?;
+                        if target_qtype == LayerQType::Q4Sq || target_qtype == LayerQType::Q8Sq {
+                            bin_writer.write_all(&smooth_buf)?;
+                        }
                         bytes_written += metrics.out_bytes as u64;
 
                         // Rewrite param line: QuantGemm <name> 1 1 <in> <out> 0=<qtype> 1=<N> 2=<K> 3=<group_size>
@@ -1031,7 +1348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 6 {
         eprintln!(
-            "Usage: qwenimage-quantize <q8|dynamic-q4|dynamic-q2> <in.param> <in.bin> <out.param> <out.bin> [min_cosine] [--lora <path>] [--lora-scale <f32>]"
+            "Usage: qwenimage-quantize <q8|dynamic-q4|dynamic-q2|q8-sq|dynamic-q4-sq|q4-sq> <in.param> <in.bin> <out.param> <out.bin> [min_cosine] [--lora <path>] [--lora-scale <f32>] [--calib <path>] [--alpha <f32>]"
         );
         std::process::exit(1);
     }
@@ -1040,17 +1357,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "q8" | "q8_0" => QuantMode::Q8_0,
         "q4" | "dynamic-q4" => QuantMode::DynamicQ4,
         "q2" | "dynamic-q2" => QuantMode::DynamicQ2,
-        other => return Err(format!("unknown mode '{other}', expected 'q8', 'dynamic-q4', or 'dynamic-q2'").into()),
+        "q8-sq" => QuantMode::Q8Sq,
+        "dynamic-q4-sq" => QuantMode::DynamicQ4Sq,
+        "q4-sq" => QuantMode::AllQ4Sq,
+        other => return Err(format!("unknown mode '{other}'").into()),
     };
 
     let in_param = PathBuf::from(&args[2]);
     let in_bin = PathBuf::from(&args[3]);
     let out_param = PathBuf::from(&args[4]);
     let out_bin = PathBuf::from(&args[5]);
-    let default_min_cos = if mode == QuantMode::DynamicQ2 { 0.94 } else { 0.995 };
+    let default_min_cos = match mode {
+        QuantMode::DynamicQ2 => 0.94,
+        QuantMode::DynamicQ4Sq | QuantMode::AllQ4Sq => 0.985,
+        _ => 0.995,
+    };
     let mut min_cosine: f64 = default_min_cos;
     let mut lora_path: Option<PathBuf> = None;
     let mut lora_scale: f32 = 1.0;
+    let mut calib_path: Option<PathBuf> = None;
+    let mut smooth_alpha: f32 = 0.5;
 
     let mut i = 6usize;
     while i < args.len() {
@@ -1067,6 +1393,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     lora_scale = args[i].parse()?;
                 }
             }
+            "--calib" => {
+                i += 1;
+                if i < args.len() {
+                    calib_path = Some(PathBuf::from(&args[i]));
+                }
+            }
+            "--alpha" => {
+                i += 1;
+                if i < args.len() {
+                    smooth_alpha = args[i].parse()?;
+                }
+            }
             other => {
                 if let Ok(v) = other.parse::<f64>() {
                     min_cosine = v;
@@ -1080,6 +1418,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(ref p) => Some(SafeTensorsLora::load(p, lora_scale)?),
         None => None,
     };
+    let calib = match calib_path {
+        Some(ref p) => Some(load_calib_file(p)?),
+        None => None,
+    };
 
-    convert_pair(&in_param, &in_bin, &out_param, &out_bin, mode, min_cosine, lora.as_ref())
+    convert_pair(&in_param, &in_bin, &out_param, &out_bin, mode, min_cosine, lora.as_ref(), calib.as_ref(), smooth_alpha)
 }
