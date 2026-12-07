@@ -73,7 +73,7 @@ fn spawn_local_server() -> Option<Child> {
     }
 
     let mut cmd = Command::new("bun");
-    cmd.args(["run", "start"])
+    cmd.args(["src/index.ts"])
         .current_dir(&server_dir)
         .env("QI_DESKTOP_MODE", "1")
         .env("QI_AUTH_REQUIRED", "0")
@@ -85,7 +85,14 @@ fn spawn_local_server() -> Option<Child> {
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    cmd.spawn().ok()
+    let child = cmd.spawn().ok()?;
+    for _ in 0..35 {
+        if is_server_listening() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Some(child)
 }
 
 #[tauri::command]
