@@ -152,6 +152,119 @@ export function loadDeepSeekSettings(): DeepSeekSettings | null {
   return { apiKey, baseUrl, model };
 }
 
+function maskSecret(key: string): string {
+  if (!key) return "";
+  if (key.length <= 8) return "••••";
+  return `${key.slice(0, 4)}••••${key.slice(-4)}`;
+}
+
+export function getMaskedDeepSeekSettings(): {
+  configured: boolean;
+  maskedKey: string;
+  baseUrl: string;
+  model: string;
+} {
+  const fileEnv: Record<string, string> = {};
+  const candidates = [
+    path.resolve(import.meta.dir, "..", ".env"),
+    path.resolve(import.meta.dir, "..", "..", ".env"),
+    path.resolve(import.meta.dir, "..", "..", "..", ".env"),
+  ];
+  for (const p of candidates) readEnvFileIntoMap(p, fileEnv);
+
+  const apiKey = (process.env.DEEPSEEK_API_KEY ?? fileEnv.DEEPSEEK_API_KEY ?? "").trim();
+  const baseUrl = (process.env.DEEPSEEK_API_BASEURL ?? fileEnv.DEEPSEEK_API_BASEURL ?? "https://api.deepseek.com")
+    .trim()
+    .replace(/\/+$/, "");
+  const model = (process.env.DEEPSEEK_MODEL ?? fileEnv.DEEPSEEK_MODEL ?? DEFAULT_MODEL).trim();
+  return {
+    configured: Boolean(apiKey),
+    maskedKey: maskSecret(apiKey),
+    baseUrl,
+    model,
+  };
+}
+
+function upsertEnvKeys(envPath: string, updates: Record<string, string | null>): void {
+  const existingLines = fs.existsSync(envPath)
+    ? fs.readFileSync(envPath, "utf8").split(/\r?\n/)
+    : [];
+  const remaining = new Map<string, string | null>(Object.entries(updates));
+  const nextLines: string[] = [];
+
+  for (const line of existingLines) {
+    const trimmed = line.trim();
+    const eq = trimmed.indexOf("=");
+    if (trimmed && !trimmed.startsWith("#") && eq > 0) {
+      const k = trimmed.slice(0, eq).trim();
+      if (remaining.has(k)) {
+        const val = remaining.get(k);
+        remaining.delete(k);
+        if (val !== null) {
+          nextLines.push(`${k}=${val}`);
+        }
+        continue;
+      }
+    }
+    nextLines.push(line);
+  }
+
+  for (const [k, val] of remaining.entries()) {
+    if (val !== null) {
+      nextLines.push(`${k}=${val}`);
+    }
+  }
+
+  const content = nextLines.join("\n").replace(/\n+$/, "") + "\n";
+  fs.writeFileSync(envPath, content, "utf8");
+}
+
+export function saveDeepSeekSettings(patch: {
+  apiKey?: string;
+  clearApiKey?: boolean;
+  baseUrl?: string;
+  model?: string;
+}): ReturnType<typeof getMaskedDeepSeekSettings> {
+  const envPath = path.resolve(import.meta.dir, "..", ".env");
+  const updates: Record<string, string | null> = {};
+
+  if (patch.clearApiKey) {
+    updates.DEEPSEEK_API_KEY = null;
+    delete process.env.DEEPSEEK_API_KEY;
+  } else if (typeof patch.apiKey === "string" && patch.apiKey.trim()) {
+    const cleanKey = patch.apiKey.trim().replace(/[\r\n]/g, "");
+    updates.DEEPSEEK_API_KEY = cleanKey;
+    process.env.DEEPSEEK_API_KEY = cleanKey;
+  }
+
+  if (typeof patch.baseUrl === "string") {
+    const cleanUrl = patch.baseUrl.trim().replace(/[\r\n]/g, "").replace(/\/+$/, "");
+    if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
+      updates.DEEPSEEK_API_BASEURL = cleanUrl;
+      process.env.DEEPSEEK_API_BASEURL = cleanUrl;
+    } else if (!cleanUrl) {
+      updates.DEEPSEEK_API_BASEURL = null;
+      delete process.env.DEEPSEEK_API_BASEURL;
+    }
+  }
+
+  if (typeof patch.model === "string") {
+    const cleanModel = patch.model.trim().replace(/[\r\n]/g, "");
+    if (cleanModel) {
+      updates.DEEPSEEK_MODEL = cleanModel;
+      process.env.DEEPSEEK_MODEL = cleanModel;
+    } else {
+      updates.DEEPSEEK_MODEL = null;
+      delete process.env.DEEPSEEK_MODEL;
+    }
+  }
+
+  if (Object.keys(updates).length > 0) {
+    upsertEnvKeys(envPath, updates);
+  }
+  return getMaskedDeepSeekSettings();
+}
+
 function buildToolSpec(hasRefs: boolean) {
   const allowedAspects = hasRefs ? [...ASPECTS, FOLLOW_REF] : [...ASPECTS];
   return {
@@ -596,5 +709,247 @@ export async function optimizeVideoPromptWithDeepSeek(
       const reason2 = err2 instanceof Error ? err2.message : String(err2);
       throw new Error(`DeepSeek 两次视频优化均未返回合规结构（第一次：${reason1}；第二次：${reason2}）`);
     }
+  }
+}
+
+// ============================================================================
+// Natural-language -> Three.js 3D Box Scene Graph via DeepSeek
+// ============================================================================
+
+const SCENE3D_TOOL_NAME = "submit_3dbox_scene";
+
+export interface Scene3DObject {
+  id: string;
+  label: string;
+  type: "humanoid" | "box" | "pillar" | "tree" | "arch" | "table" | "vehicle" | "rock" | "sword" | "sphere";
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+  color: string;
+}
+
+export interface Scene3DGraph {
+  title: string;
+  aspect: string;
+  suggested_prompt: string;
+  notes: string;
+  camera: {
+    position: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+  };
+  lighting: {
+    background: string;
+    key_color: string;
+    key_pos: [number, number, number];
+    ambient_intensity: number;
+  };
+  objects: Scene3DObject[];
+  usage?: OptimizePromptUsage;
+}
+
+function build3DBoxToolSpec() {
+  return {
+    type: "function",
+    function: {
+      name: SCENE3D_TOOL_NAME,
+      description: "提交可供 Three.js 直接渲染的 3D Box 舞台构图场景 JSON",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "简短中文场景名（4-12字）" },
+          aspect: { type: "string", enum: [...ASPECTS], description: "推荐画幅比例" },
+          suggested_prompt: {
+            type: "string",
+            description: "与当前 3D 机位、景别、站位完全一致的高质量中文生图提示词（80-220字）",
+          },
+          notes: { type: "string", description: "1-2句说明镜头焦段、前后景层次与布光思路" },
+          camera: {
+            type: "object",
+            properties: {
+              position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+              target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+              fov: { type: "number", description: "垂直视场角，35mm约38，50mm约28，85mm约18，广角约55" },
+            },
+            required: ["position", "target", "fov"],
+          },
+          lighting: {
+            type: "object",
+            properties: {
+              background: { type: "string", description: "16进制背景色，如 #0f172a" },
+              key_color: { type: "string", description: "16进制主光色，如 #ffd9a0" },
+              key_pos: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+              ambient_intensity: { type: "number", description: "环境光强度 0.25~1.0" },
+            },
+            required: ["background", "key_color", "key_pos", "ambient_intensity"],
+          },
+          objects: {
+            type: "array",
+            minItems: 2,
+            maxItems: 18,
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                label: { type: "string", description: "中文物体名，如 白衣剑客、悬崖巨石、古松" },
+                type: {
+                  type: "string",
+                  enum: ["humanoid", "box", "pillar", "tree", "arch", "table", "vehicle", "rock", "sword", "sphere"],
+                },
+                position: {
+                  type: "array",
+                  items: { type: "number" },
+                  minItems: 3,
+                  maxItems: 3,
+                  description: "[x, y, z] 右手坐标系，地面 y=0，-z 为景深远方",
+                },
+                rotation: {
+                  type: "array",
+                  items: { type: "number" },
+                  minItems: 3,
+                  maxItems: 3,
+                  description: "[rx, ry, rz] 欧拉角（角度制 -180~180）",
+                },
+                scale: {
+                  type: "array",
+                  items: { type: "number" },
+                  minItems: 3,
+                  maxItems: 3,
+                  description: "[sx, sy, sz] 缩放倍数，humanoid 默认 1,1,1 约 1.75m 高",
+                },
+                color: { type: "string", description: "高区分度 16进制语义色，如 #38bdf8" },
+              },
+              required: ["id", "label", "type", "position", "rotation", "scale", "color"],
+            },
+          },
+        },
+        required: ["title", "aspect", "suggested_prompt", "notes", "camera", "lighting", "objects"],
+      },
+    },
+  };
+}
+
+function clampVec3(v: unknown, fallback: [number, number, number]): [number, number, number] {
+  if (!Array.isArray(v) || v.length < 3) return fallback;
+  const n0 = Number(v[0]);
+  const n1 = Number(v[1]);
+  const n2 = Number(v[2]);
+  return [
+    Number.isFinite(n0) ? n0 : fallback[0],
+    Number.isFinite(n1) ? n1 : fallback[1],
+    Number.isFinite(n2) ? n2 : fallback[2],
+  ];
+}
+
+function parse3DBoxChoice(resp: any): Scene3DGraph {
+  const calls = resp?.choices?.[0]?.message?.tool_calls;
+  if (!Array.isArray(calls) || calls.length === 0 || !calls[0]?.function?.arguments) {
+    throw new Error("DeepSeek 未通过 3D 场景工具返回结构化数据");
+  }
+  let args: any;
+  try {
+    args = JSON.parse(calls[0].function.arguments);
+  } catch (e) {
+    throw new Error(`3D 场景工具返回的 JSON 无法解析: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const allowedTypes = new Set([
+    "humanoid", "box", "pillar", "tree", "arch", "table", "vehicle", "rock", "sword", "sphere",
+  ]);
+  const rawObjs = Array.isArray(args?.objects) ? args.objects : [];
+  if (rawObjs.length === 0) throw new Error("生成的 3D 场景物体为空");
+  const objects: Scene3DObject[] = rawObjs.slice(0, 24).map((o: any, idx: number) => {
+    const rawScale = clampVec3(o?.scale, [1, 1, 1]);
+    const scale: [number, number, number] = [
+      Math.min(50, Math.max(0.05, Math.abs(rawScale[0]) || 1)),
+      Math.min(50, Math.max(0.05, Math.abs(rawScale[1]) || 1)),
+      Math.min(50, Math.max(0.05, Math.abs(rawScale[2]) || 1)),
+    ];
+    return {
+      id: String(o?.id || `obj_${idx + 1}`),
+      label: String(o?.label || `物体 ${idx + 1}`),
+      type: (allowedTypes.has(o?.type) ? o.type : "box") as Scene3DObject["type"],
+      position: clampVec3(o?.position, [0, 0, 0]),
+      rotation: clampVec3(o?.rotation, [0, 0, 0]),
+      scale,
+      color: typeof o?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : "#60a5fa",
+    };
+  });
+
+  const aspect = ASPECTS.includes(args?.aspect) ? args.aspect : "16:9";
+  return {
+    title: String(args?.title ?? "自定义 3D 舞台").trim(),
+    aspect,
+    suggested_prompt: String(args?.suggested_prompt ?? "").trim(),
+    notes: String(args?.notes ?? "").trim(),
+    camera: {
+      position: clampVec3(args?.camera?.position, [0, 2.2, 6.5]),
+      target: clampVec3(args?.camera?.target, [0, 1.1, 0]),
+      fov: Math.min(75, Math.max(15, Number(args?.camera?.fov) || 38)),
+    },
+    lighting: {
+      background: typeof args?.lighting?.background === "string" && /^#[0-9a-fA-F]{6}$/.test(args.lighting.background)
+        ? args.lighting.background
+        : "#0d1321",
+      key_color: typeof args?.lighting?.key_color === "string" && /^#[0-9a-fA-F]{6}$/.test(args.lighting.key_color)
+        ? args.lighting.key_color
+        : "#ffdcb5",
+      key_pos: clampVec3(args?.lighting?.key_pos, [5, 8, 5]),
+      ambient_intensity: Math.min(1.2, Math.max(0.15, Number(args?.lighting?.ambient_intensity) || 0.45)),
+    },
+    objects,
+  };
+}
+
+export async function generate3DBoxSceneWithDeepSeek(input: {
+  description: string;
+  aspect?: string;
+}): Promise<Scene3DGraph> {
+  if (!input.description || !input.description.trim()) {
+    throw new Error("请先输入想要搭建的 3D 场景自然语言描述");
+  }
+  const settings = loadDeepSeekSettings();
+  if (!settings) {
+    throw new Error("未配置 DEEPSEEK_API_KEY（请在项目根目录 .env 中设置 DEEPSEEK_API_KEY）");
+  }
+  const t0 = performance.now();
+  const sys = `你是资深电影三维美术指导与 Three.js 场景空间设计师。
+你的任务是把用户的自然语言画面想法转化为**空间比例真实、前后景层次分明、机位构图讲究**的 3D Box 舞台场景 JSON，用于导出深度图（Depth Map）和结构图给本地 AI 生图/视频引擎做精准控图。
+
+坐标系规范（Three.js 右手系，单位：米）：
+- 地面为 y=0；+x 向右，+y 向上，+z 指向镜头，-z 指向远景纵深。
+- 所有落地物体（humanoid、tree、pillar、arch、table、vehicle、rock）的 position.y 默认放地面 y=0（网格模型底部已对齐 y=0）；悬空道具（如手持剑、悬浮球）再设 y>0。
+- humanoid 身高约 1.75m（scale=[1,1,1]），合理匹配前景/中景/远景物体尺度与遮挡关系。
+- 相机位置与 fov 要体现电影感（如低机位仰拍 y=0.8~1.2、特写 85mm fov=20、环境叙事 35mm fov=38）。
+- 不同语义主体使用高区分度柔和色（方便在 Shaded 视图一眼分辨角色与道具）。
+- 只通过调用一次工具 ${SCENE3D_TOOL_NAME} 提交结果。`;
+
+  const userMsg = `画面比例偏好：${input.aspect || "16:9"}\n用户场景描述：${input.description.trim()}`;
+  const baseBody = {
+    model: settings.model,
+    messages: [
+      { role: "system", content: sys },
+      { role: "user", content: userMsg },
+    ],
+    tools: [build3DBoxToolSpec()],
+    max_tokens: 4096,
+    stream: false,
+  };
+
+  const first = await callDeepSeek(settings, { ...baseBody, tool_choice: "auto" });
+  const usage1 = extractUsage(first, settings.model);
+  try {
+    const res = parse3DBoxChoice(first);
+    res.usage = { ...usage1, durationMs: Math.round(performance.now() - t0) };
+    return res;
+  } catch (err1) {
+    const second = await callDeepSeek(settings, {
+      ...baseBody,
+      thinking: { type: "disabled" },
+      tool_choice: { type: "function", function: { name: SCENE3D_TOOL_NAME } },
+    });
+    const usage2 = mergeUsage(usage1, extractUsage(second, settings.model));
+    const res = parse3DBoxChoice(second);
+    res.usage = { ...usage2, durationMs: Math.round(performance.now() - t0) };
+    return res;
   }
 }

@@ -12,9 +12,12 @@ import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { buildOpenApiSpec } from "./openapi";
 import {
+  generate3DBoxSceneWithDeepSeek,
+  getMaskedDeepSeekSettings,
   loadDeepSeekSettings,
   optimizePromptWithDeepSeek,
   optimizeVideoPromptWithDeepSeek,
+  saveDeepSeekSettings,
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
@@ -147,7 +150,8 @@ if (cfg.role === "worker") {
   });
 } else {
   const auth = new AuthManager(cfg);
-  const uiIndexPath = path.resolve(import.meta.dir, "..", "ui", "index.html");
+  const uiDir = path.resolve(import.meta.dir, "..", "ui");
+  const uiIndexPath = path.join(uiDir, "index.html");
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   const localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
@@ -291,7 +295,18 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/video", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
+        if (req.method === "GET" && url.pathname === "/ui/3dbox.js") {
+          const jsFile = Bun.file(path.join(uiDir, "3dbox.js"));
+          if (await jsFile.exists()) {
+            return new Response(jsFile, {
+              headers: {
+                "Content-Type": "application/javascript; charset=utf-8",
+                "Cache-Control": "no-cache",
+              },
+            });
+          }
+        }
         if (
           req.method === "GET" &&
           (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))
@@ -602,6 +617,24 @@ if (cfg.role === "worker") {
           );
         }
 
+        if (req.method === "POST" && url.pathname === "/api/3dbox/generate-scene") {
+          let body: any = {};
+          try {
+            body = await req.json();
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const scene = await generate3DBoxSceneWithDeepSeek({
+              description: typeof body.description === "string" ? body.description : "",
+              aspect: typeof body.aspect === "string" ? body.aspect : undefined,
+            });
+            return jsonResponse(scene);
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "scene_generation_error");
+          }
+        }
+
         if (req.method === "POST" && url.pathname === "/api/optimize-prompt") {
           const body = (await req.json()) as {
             prompt?: string;
@@ -731,6 +764,37 @@ if (cfg.role === "worker") {
             });
             throw err;
           }
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/settings") {
+          return jsonResponse({
+            llm: getMaskedDeepSeekSettings(),
+            desktopMode: process.env.QI_DESKTOP_MODE === "1",
+            authRequired: auth.enabled,
+            outputDir: cfg.staticDir,
+            role: cfg.role,
+          });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/settings") {
+          const body = (await req.json()) as {
+            apiKey?: string;
+            clearApiKey?: boolean;
+            baseUrl?: string;
+            model?: string;
+          };
+          const llm = saveDeepSeekSettings({
+            apiKey: body.apiKey,
+            clearApiKey: Boolean(body.clearApiKey),
+            baseUrl: body.baseUrl,
+            model: body.model,
+          });
+          logger.info("settings", "Updated local LLM settings", {
+            configured: llm.configured,
+            baseUrl: llm.baseUrl,
+            model: llm.model,
+          });
+          return jsonResponse({ ok: true, llm });
         }
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {

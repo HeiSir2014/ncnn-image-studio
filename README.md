@@ -282,14 +282,25 @@ bun run build:native
 
 ---
 
+## 🖥️ 独立桌面客户端（Tauri v2）与 🧊 3D 舞台
+
+- **独立 Tauri v2 原生桌面端（[`desktop/`](desktop/README.md)）**：复用现有 Studio WebUI（零重复前端），启动时自动拉起本机回环服务（`127.0.0.1` 免登录，无需 token），内置底部实时 GPU 显存 / 温度 / 利用率监控条与一键打开本地 `outputs/` 目录。
+  ```bash
+  cd desktop && bun install && bun run dev   # 开发预览
+  bun run build                              # 打包原生安装包
+  ```
+- **交互式 3D 舞台（`🧊 3D 舞台`）**：基于 Three.js 构建，支持拖入免费 `.glb/.gltf` 3D 模型（如 Poly Pizza / Poly Haven 等，自动归一化尺寸并贴地对齐 `y=0`）、**DeepSeek 自然语言一键搭建 3D 场景与镜头机位**，并可一键导出白模图 / 线性深度图送入 **ControlNet Depth** 或 **参考图编辑**。
+- **内置本地设置弹窗（`⚙️ 设置`）**：直接在界面配置 DeepSeek / OpenAI 兼容 LLM API Key、Base URL 与模型名称，自动写入本机 `server/.env` 且即时生效无需重启。
+
+---
+
 ## 🗺️ Roadmap（后续规划）
 
 - [x] 四大引擎 `INT8 16×16×32 → INT32` CoopMat + SmoothQuant（`Q8_SQ` / `Q4_SQ`）落地与实测
 - [x] 纯 Rust 流式离线 `repack-q4-sq`（零下载将 `Q4_1` 重打包为 `Q4_SQ`，显存直降 2.34 GB）
+- [x] 独立 Tauri v2 本地免登录桌面客户端（`desktop/`）+ Three.js 3D 舞台（`.glb` + DeepSeek AI 搭景）+ 本地设置 UI
 - [ ] **H3-Image & H3-Video 全自动 SmoothQuant 校准管线**：补齐 DiT-only 校准文件并发布预校准 `Q4_SQ` 权重，让 H3-Image 2K 与 H3-Video 兼得 **1.5×–1.66× 速度** 与 **PSNR 30+ dB 无损画质**
-- [ ] **本地原生桌面客户端（延期规划）**：
-  - **推荐方案：Tauri v2（Rust 后端 + 复用现有 Studio WebUI 前端）** —— 直接复用当前已打磨成熟的创作页、分镜工坊、画布对比与浏览器 WASM 抠图 UI，安装包仅 ~5–10 MB，且 Rust 侧可直接托底模型下载管理器、本地文件拖拽、系统托盘与 GPU 显存实时监控；
-  - 备选方案：纯 Rust `egui`（零 WebView 依赖，极致轻量化，适合做纯极客向的离线批量渲染器/调试器）。
+- [ ] **版本变更记录**：详见 [CHANGELOG.md](CHANGELOG.md)（每次 GitHub Release 自动同步提取对应版本说明）
 
 ---
 

@@ -272,6 +272,10 @@ jobs:
     needs: [meta, build-windows, build-linux, build-macos-arm64]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -283,23 +287,45 @@ jobs:
           sha256sum ncnn-image-studio-native-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Extract Release Notes from CHANGELOG.md
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          VER="${RELEASE_TAG#v}"
+          NOTES=""
+          if [ -f CHANGELOG.md ]; then
+            NOTES=$(awk -v ver="$VER" '
+              $0 ~ "^## \\[" ver "\\]" { found=1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md)
+          fi
+          {
+            echo "## ncnn-image-studio ${RELEASE_TAG}"
+            echo ""
+            if [ -n "$NOTES" ]; then
+              printf "%s\n\n" "$NOTES"
+            fi
+            echo "### Prebuilt Multi-Engine Native Binaries"
+            echo ""
+            echo "Includes prebuilt Vulkan engines for **Windows x64**, **Linux x64**, and **macOS arm64**:"
+            echo "- \`qwenimage_c\` (Qwen-Image-2.1 + BiRefNet_dynamic cutout)"
+            echo "- \`zimage_c\` (Z-Image-Turbo)"
+            echo "- \`h3image_c\` (MiniMax H3-Image with BF16/INT8 CoopMat)"
+            echo "- \`h3-ncnn-vulkan\` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)"
+            echo "- \`qwenimage_native.node\` (Rust napi-rs addon)"
+            echo ""
+            echo "Run \`bun run setup && bun start\` to download matching platform binaries and start Studio."
+          } > release_notes.md
+          cat release_notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
           name: Release ${{ needs.meta.outputs.tag }}
           generate_release_notes: true
-          body: |
-            ## Prebuilt Multi-Engine Native Binaries (v0.3.0)
-
-            Includes prebuilt Vulkan engines for **Windows x64**, **Linux x64**, and **macOS arm64**:
-            - `qwenimage_c` (Qwen-Image-2.1 + BiRefNet_dynamic cutout)
-            - `zimage_c` (Z-Image-Turbo)
-            - `h3image_c` (MiniMax H3-Image with BF16 CoopMat Flash-SDPA)
-            - `h3-ncnn-vulkan` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)
-            - `qwenimage_native.node` (Rust napi-rs addon)
-
-            Run `bun run setup && bun start` to download matching platform binaries and start Studio.
+          body_path: release_notes.md
           files: |
             artifacts/ncnn-image-studio-native-*
             artifacts/SHA256SUMS.txt

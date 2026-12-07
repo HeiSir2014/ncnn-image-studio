@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ncnn-image-studio</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-block-size: 100dvh;
+      display: grid;
+      place-content: center;
+      gap: 12px;
+      background: #0b1020;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      text-align: center;
+    }
+    .title { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
+    .sub { font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="title">ncnn-image-studio</div>
+  <div class="sub" id="boot-msg">正在连接本地 Vulkan 推理服务 (127.0.0.1:8787)...</div>
+  <script>
+    const TARGET = "http://127.0.0.1:8787";
+    let tries = 0;
+    async function poll() {
+      tries++;
+      try {
+        const r = await fetch(TARGET + "/health", { cache: "no-store" });
+        if (r.ok) {
+          window.location.replace(TARGET + "/create");
+          return;
+        }
+      } catch {}
+      document.getElementById("boot-msg").textContent =
+        `正在启动本地 Bun 推理服务 (${tries}s)...`;
+      setTimeout(poll, 1000);
+    }
+    poll();
+  </script>
+</body>
+</html>
