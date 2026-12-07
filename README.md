@@ -6,6 +6,39 @@
 
 基于 **C++17 (`ncnn-vulkan` + 自研量化/CoopMat 算子) + Rust (`napi-rs` + 原生模型转换器) + Bun (TypeScript)** 打造，在一套统一的 Studio WebUI 与 OpenAI 兼容接口下，原生支持四大生成模型家族与双模智能抠图，让单张 **16 GB 消费级显卡**即可流畅驾驭原本需要百 GB 级存储与大显存的多模态图像/视频大模型。
 
+<p align="center">
+  <img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — 零 Python · 消费级显卡全能影音引擎" width="100%" />
+</p>
+
+---
+
+## 效果展示（Showcase · 单张 RTX 4070 Ti SUPER 16 GB 全原创实测）
+
+> 全部展示图与音画同步视频均由本仓库 **纯 C++17 / Rust / Bun（零 Python）** 在单张 **16 GB 消费级显卡** 上直出（`0 MiB` 磁盘分页），所有 Prompt、Seed 与参数均已持久化至 [docs/showcase/manifest.json](docs/showcase/manifest.json)，可通过 `bun run docs/showcase/run_showcase.ts` 一键复现（支持断点续传）。
+
+### 1. MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler，热态纯 GPU ~16 s/张）
+
+| 黑色雨夜悬疑 (`seed=101`) | 东方古装仙侠 (`seed=202`) |
+| :---: | :---: |
+| ![Noir Detective](docs/showcase/h3img_01_noir.webp) | ![Xianxia Swordswoman](docs/showcase/h3img_02_xianxia.webp) |
+| **雨夜情绪剧情 (`seed=303`)** | **硬核科幻探索 (`seed=404`)** |
+| ![Emotional Drama](docs/showcase/h3img_03_drama.webp) | ![Hard Sci-Fi](docs/showcase/h3img_04_scifi.webp) |
+
+### 2. Qwen-Image-2.1（中英双语精准排版，热态 ~22 s） & Z-Image-Turbo（轻量极速概念图）
+
+| Qwen-Image-2.1 中文书法海报 (`896×1280`, 8步) | Z-Image-Turbo 赛博雨夜 (`1024×1024`, 9步) | Z-Image-Turbo 东方仙山 (`1024×1024`, 9步) |
+| :---: | :---: | :---: |
+| ![Xianxia Poster](docs/showcase/qwen_01_xianxia_poster.webp) | ![Cyber Alley](docs/showcase/zimg_01_cyber_alley.webp) | ![Immortal Peaks](docs/showcase/zimg_02_immortal_peaks.webp) |
+
+### 3. MiniMax H3-Video（原创音画同步微短剧 & 4 题材 Showreel · `896×512` 100% 显存常驻）
+
+> 以上方 `H3-Image` 2K 关键帧作为 `FL2VA` 首帧，经 `--serve` 常驻 Worker + `Coarse-to-Fine` + **3D FP16 CoopMat 潜空间超分（仅 `4.6 s`/镜）** 生成原生中文/英文对白与音效镜头（单镜 DiT + 3D 超分 **`~53 s`**，100% 显存常驻，零 PCIe 换页）。点击下方封面直达 YouTube 高码率正片：
+
+| 《雪夜问剑》20 镜 60 秒原创仙侠短片（[点击观看 YouTube](https://youtu.be/KaniSNNxAP8)） | 4 题材 24 秒总混剪 Showreel（[点击观看 YouTube](https://youtu.be/Yehbt8oLFCQ)） |
+| :---: | :---: |
+| [![Sword in the Snow (雪夜问剑) — Watch on YouTube](docs/showcase/xianxia_60s_cover_16x9.webp)](https://youtu.be/KaniSNNxAP8) | [![4-Genre H3-Video Showreel — Watch on YouTube](docs/showcase/showreel_grid.webp)](https://youtu.be/Yehbt8oLFCQ) |
+| 20 镜自动尾帧接力 `FL2VA` · 原生中文情感对白 · 五声调式配乐 · 双图锁脸 16:9 封面 · [剧本与复现脚本](docs/showcase/xianxia_60s.json) | 黑色雨夜悬疑 / 东方古装仙侠 / 雨夜情绪剧情 / 硬核科幻 4 题材 8 镜 · [参数清单与复现脚本](docs/showcase/manifest.json) |
+
 ---
 
 ## 功能概览

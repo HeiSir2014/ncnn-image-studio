@@ -1,0 +1,155 @@
+{
+  "id": "xianxia_60s",
+  "title": "雪夜问剑 (Sword in the Snow)",
+  "genre": "xianxia",
+  "model": "models/h3-turbo8",
+  "latent_upscaler": "models/h3-latent-upscaler",
+  "width": 896,
+  "height": 512,
+  "frames": 73,
+  "steps": 8,
+  "draft_scale": 0.5,
+  "draft_steps": 6,
+  "output_dir": "outputs/showcase/xianxia_60s",
+  "final_mp4": "outputs/showcase/xianxia_60s_final.mp4",
+  "shots": [
+    {
+      "id": "s01",
+      "act": "Act I - 雪夜赴约",
+      "first_frame": "outputs/showcase/h3img_02_xianxia.png",
+      "seed": 2101,
+      "prompt": "Epic Chinese xianxia cinema medium close-up, slow dolly push-in, no subtitles, no text overlay, clean cinema frame. Snowflakes drift past glowing golden paper lanterns in the bamboo forest as the white-robed swordswoman tightens her grip on the jade-hilted sword, her eyes cold and resolute, speaking clearly in Mandarin with natural lip sync: \"这一剑，我等了十年，今日便做个了断。\" Howling winter wind through bamboo leaves and subtle metallic sword resonance."
+    },
+    {
+      "id": "s02",
+      "act": "Act I - 雪夜赴约",
+      "chain_from": "s01",
+      "seed": 2102,
+      "prompt": "Cinematic wuxia tracking shot, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman steps steadily forward through ankle-deep snow toward the stone steps of the ancient mountain temple, her flowing white silk sleeves fluttering in the freezing wind, warm paper lanterns swaying in the dark bamboo grove. Crunching footsteps in snow and rushing winter wind."
+    },
+    {
+      "id": "s03",
+      "act": "Act I - 雪夜赴约",
+      "seed": 2103,
+      "prompt": "Epic wide establishing cinema shot, 35mm anamorphic film, no subtitles, no text overlay, clean cinema frame. An ancient Chinese mountain temple courtyard shrouded in heavy night snowfall beneath a luminous full moon, warm amber candlelight glowing behind carved wooden doors, tall dark bamboo stalks swaying in the gale. A deep bronze temple bell tolls solemnly across the snowy valley."
+    },
+    {
+      "id": "s04",
+      "act": "Act I - 雪夜赴约",
+      "chain_from": "s02",
+      "seed": 2104,
+      "prompt": "Tight cinematic detail close-up, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman's hand slides the gleaming steel blade halfway out of its dark scabbard, cold moonlight flashing sharply along the razor edge as snowflakes melt on the steel. Crisp metallic unsheathing chime and soft falling snow."
+    },
+    {
+      "id": "s05",
+      "act": "Act I - 雪夜赴约",
+      "seed": 2105,
+      "prompt": "Epic Chinese xianxia cinema medium wide shot, 35mm film grain, no subtitles, no text overlay, clean cinema frame. Across the snowy temple courtyard under ancient tiled eaves lit by warm lanterns, a tall martial arts master in black-and-gold embroidered robes wearing a sleek silver half-mask stands motionless in the falling snow, his dark cloak billowing in the wind. Deep howling winter wind."
+    },
+    {
+      "id": "s06",
+      "act": "Act II - 寒锋对峙",
+      "chain_from": "s05",
+      "seed": 2106,
+      "prompt": "Cinematic medium close-up, slow push-in, no subtitles, no text overlay, clean cinema frame. The black-robed swordsman in the silver half-mask slowly lifts his chin, his sharp eyes glinting in the warm lantern glow amidst heavy falling snow, speaking in a deep resonant Mandarin voice with natural lip sync: \"十年过去，你还是这么固执。\" Cold wind whistling through the snowy courtyard."
+    },
+    {
+      "id": "s07",
+      "act": "Act II - 寒锋对峙",
+      "first_frame": "outputs/showcase/h3img_02_xianxia.png",
+      "seed": 2107,
+      "prompt": "Reverse-angle cinematic medium close-up, 35mm anamorphic lens, no subtitles, no text overlay, clean cinema frame. Snowflakes drift past the white-robed swordswoman's calm, resolute face lit by warm lantern light and cold moonlight, speaking firmly in Mandarin with realistic lip sync: \"师门血债，岂容你轻描淡写。\" Quiet icy wind and tense atmospheric silence."
+    },
+    {
+      "id": "s08",
+      "act": "Act II - 寒锋对峙",
+      "chain_from": "s07",
+      "seed": 2108,
+      "prompt": "Dynamic Chinese wuxia medium shot, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman draws her jade-hilted steel sword completely in one swift fluid motion, sweeping the blade forward into a poised combat stance as a sudden gust kicks snow dust off the courtyard stones. Loud crisp metallic sword draw and rushing wind."
+    },
+    {
+      "id": "s09",
+      "act": "Act II - 寒锋对峙",
+      "chain_from": "s06",
+      "seed": 2109,
+      "prompt": "Dramatic Chinese wuxia medium shot, no subtitles, no text overlay, clean cinema frame. The black-robed masked swordsman flicks his wrist and unsheathes a heavy dark-iron sword, warm lantern light glinting along the dark blade as he drops low into a coiled battle stance, black cloak snapping in the gale. Heavy metallic blade ring and deep tense drum beat."
+    },
+    {
+      "id": "s10",
+      "act": "Act II - 寒锋对峙",
+      "chain_from": "s08",
+      "seed": 2110,
+      "prompt": "Extreme cinematic close-up on eyes, slow motion 35mm film, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman's sharp determined eyes narrow in focus as a single snowflake drifts slowly across the foreground in soft bokeh, warm lantern reflection shimmering in her pupils. Subtle deep heartbeat thump and hushed winter wind."
+    },
+    {
+      "id": "s11",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s10",
+      "seed": 2111,
+      "prompt": "Explosive Chinese wuxia action shot, fast handheld tracking camera, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman explodes forward across the snowy courtyard in a blur of flowing white silk, lunging into a lightning-fast diagonal sword slash that sends a spray of snowflakes flying through the lantern-lit night air. Fierce wind-cutting blade whoosh."
+    },
+    {
+      "id": "s12",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s09",
+      "seed": 2112,
+      "prompt": "High-impact wuxia duel medium shot, dramatic chiaroscuro lighting, no subtitles, no text overlay, clean cinema frame. The black-robed masked swordsman raises his dark blade to parry as the white-robed swordswoman's steel sword strikes down, both blades locking together in a brilliant burst of golden sparks illuminating their fierce faces in the swirling snowstorm. Loud metallic steel-on-steel clang and sparks."
+    },
+    {
+      "id": "s13",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s12",
+      "seed": 2113,
+      "prompt": "Sweeping 360-degree cinematic camera orbit wuxia duel, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman and black-robed masked swordsman exchange rapid, graceful sword strikes amidst tall snow-covered bamboo stalks, white and black silk robes swirling like ink and snow as severed bamboo leaves and snow burst into the air. Rapid clashing steel blades and rustling bamboo."
+    },
+    {
+      "id": "s14",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s13",
+      "seed": 2114,
+      "prompt": "Breathtaking low-angle wuxia wire-fu shot, 35mm anamorphic cinema, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman leaps effortlessly off a bending snow-covered bamboo trunk, spinning gracefully mid-air against the bright full moon like a soaring white crane, flowing silk robes trailing luminous snow mist. Dramatic guzheng chord and rushing wind."
+    },
+    {
+      "id": "s15",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s14",
+      "seed": 2115,
+      "prompt": "Epic Chinese xianxia climax action shot, no subtitles, no text overlay, clean cinema frame. Descending from mid-air, the white-robed swordswoman unleashes a decisive downward sword sweep, sending a shimmering crescent wave of swirling snow and cold silver mist surging across the lantern-lit stone temple courtyard. Thunderous resonant sword hum and roaring wind burst."
+    },
+    {
+      "id": "s16",
+      "act": "Act III - 竹林剑舞",
+      "chain_from": "s12",
+      "seed": 2116,
+      "prompt": "Cinematic wuxia action reaction shot, no subtitles, no text overlay, clean cinema frame. Driven back by the fierce strike, the black-robed masked swordsman skids three paces backward through deep snow, his dark iron blade trembling slightly as snow clouds billow around his boots and his dark cloak flutters violently. Heavy boots sliding in snow and sharp metallic vibration."
+    },
+    {
+      "id": "s17",
+      "act": "Act IV - 雪落尘埃",
+      "chain_from": "s16",
+      "seed": 2117,
+      "prompt": "Quiet cinematic medium shot, slow dolly-in, no subtitles, no text overlay, clean cinema frame. The storm subsides into gentle falling snow as the black-robed masked swordsman lowers his sword with solemn respect, looking across the courtyard and speaking softly in Mandarin with natural lip sync: \"这一剑，我认输。\" Soft winter breeze and distant bamboo rustling."
+    },
+    {
+      "id": "s18",
+      "act": "Act IV - 雪落尘埃",
+      "first_frame": "outputs/showcase/h3img_02_xianxia.png",
+      "seed": 2118,
+      "prompt": "Intimate cinematic close-up, soft lantern glow and moonlight, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman stands serenely in the gentle snowfall, exhaling a faint pale wisp of warm breath into the cold night air as her fierce expression softens into quiet peace and closure. Soft winter wind and serene quiet atmosphere."
+    },
+    {
+      "id": "s19",
+      "act": "Act IV - 雪落尘埃",
+      "chain_from": "s18",
+      "seed": 2119,
+      "prompt": "Graceful cinematic medium close-up, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman turns her wrist smoothly and slides her gleaming jade-hilted sword cleanly back into its scabbard with a crisp final click, fresh snowflakes settling softly on her embroidered white silk shoulders. Crisp metallic scabbard click and gentle snowfall."
+    },
+    {
+      "id": "s20",
+      "act": "Act IV - 雪落尘埃",
+      "chain_from": "s19",
+      "seed": 2120,
+      "prompt": "Poetic cinematic crane pull-back wide shot, 35mm film, no subtitles, no text overlay, clean cinema frame. The white-robed swordswoman turns gracefully and walks away into the lantern-lit snowy bamboo forest beneath the glowing full moon, warm golden lights of the ancient mountain temple fading softly in the mist behind her. Gentle melancholic Chinese Xiao flute melody and quiet winter wind."
+    }
+  ]
+}
