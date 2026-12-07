@@ -242,6 +242,67 @@ impl NcnnWriter {
         Ok(())
     }
 
+    fn write_fp16_slice(&mut self, bytes: &[u8]) -> Result<usize, String> {
+        self.bin
+            .write_all(&NCNN_FP16_TAG.to_le_bytes())
+            .map_err(|e| format!("write tag: {e}"))?;
+        self.bin
+            .write_all(bytes)
+            .map_err(|e| format!("write weight slice: {e}"))?;
+        Ok(bytes.len() / 2)
+    }
+
+    fn add_conv2d_from_3d(&mut self, st: &Safetensors, name: &str, inp: &str, out: &str, prefix: &str, pad: usize) -> Result<(), String> {
+        let info = st.info(&format!("{prefix}.weight"))?;
+        let out_c = info.shape[0];
+        let in_c = info.shape[1];
+        let kd = info.shape[2];
+        let kh = info.shape[3];
+        let kw = info.shape[4];
+        let center_d = kd / 2;
+        let full = st.as_f16_bytes(&format!("{prefix}.weight"))?;
+        let hw_bytes = kh * kw * 2;
+        let mut sliced = Vec::with_capacity(out_c * in_c * hw_bytes);
+        for oc in 0..out_c {
+            for ic in 0..in_c {
+                let off = ((oc * in_c + ic) * kd + center_d) * hw_bytes;
+                sliced.extend_from_slice(&full[off..off + hw_bytes]);
+            }
+        }
+        let wsize = self.write_fp16_slice(&sliced)?;
+        self.write_f32(&st.as_f32(&format!("{prefix}.bias"))?)?;
+        self.add_layer(
+            "Convolution",
+            name,
+            &[inp],
+            &[out],
+            &format!("0={out_c} 1={kw} 11={kh} 2=1 12=1 3=1 13=1 4={pad} 14={pad} 5=1 6={wsize}"),
+        );
+        Ok(())
+    }
+
+    fn add_temporal_center_scale(&mut self, st: &Safetensors, name: &str, inp: &str, out: &str, prefix: &str) -> Result<(), String> {
+        let info = st.info(&format!("{prefix}.weight"))?;
+        let channels = info.shape[0];
+        let kd = info.shape[2];
+        let center_d = kd / 2;
+        let full = st.as_f32(&format!("{prefix}.weight"))?;
+        let mut scale = Vec::with_capacity(channels);
+        for c in 0..channels {
+            scale.push(full[c * kd + center_d]);
+        }
+        self.write_f32(&scale)?;
+        self.write_f32(&st.as_f32(&format!("{prefix}.bias"))?)?;
+        self.add_layer(
+            "Scale",
+            name,
+            &[inp],
+            &[out],
+            &format!("0={channels} 1=1"),
+        );
+        Ok(())
+    }
+
     fn finish(mut self, param_path: &Path) -> Result<(), String> {
         self.bin.flush().map_err(|e| format!("flush bin: {e}"))?;
         let mut pf = BufWriter::new(
@@ -265,6 +326,7 @@ fn emit_blocks(
     channels: usize,
     mut cur: String,
     emb_act: &str,
+    is_2d: bool,
 ) -> Result<String, String> {
     // Count blocks in section
     let mut n_blocks = 0;
@@ -301,7 +363,11 @@ fn emit_blocks(
             let gn2 = format!("{section}_{b}_gn2");
             w.add_groupnorm(st, &format!("{section}_{b}_in_gn"), &x_br, &gn1, 32, channels, &format!("{pfx}.in_layers.0"))?;
             w.add_layer("Swish", &format!("{section}_{b}_in_sw"), &[&gn1], &[&sw1], "");
-            w.add_conv3d(st, &format!("{section}_{b}_in_c"), &sw1, &c1, &format!("{pfx}.in_layers.2"), (1, 1, 1))?;
+            if is_2d {
+                w.add_conv2d_from_3d(st, &format!("{section}_{b}_in_c"), &sw1, &c1, &format!("{pfx}.in_layers.2"), 1)?;
+            } else {
+                w.add_conv3d(st, &format!("{section}_{b}_in_c"), &sw1, &c1, &format!("{pfx}.in_layers.2"), (1, 1, 1))?;
+            }
             w.add_groupnorm(st, &format!("{section}_{b}_out_gn"), &c1, &gn2, 32, channels, &format!("{pfx}.out_norm"))?;
 
             let emb_proj = format!("{section}_{b}_emb_proj");
@@ -321,7 +387,11 @@ fn emit_blocks(
             w.add_layer("BinaryOp", &format!("{section}_{b}_mul"), &[&gn2, &sc], &[&mod_mul], "0=2");
             w.add_layer("BinaryOp", &format!("{section}_{b}_add"), &[&mod_mul, &sh], &[&mod_add], "0=0");
             w.add_layer("Swish", &format!("{section}_{b}_out_sw"), &[&mod_add], &[&sw2], "");
-            w.add_conv3d(st, &format!("{section}_{b}_out_c"), &sw2, &c2, &format!("{pfx}.out_layers.2"), (1, 1, 1))?;
+            if is_2d {
+                w.add_conv2d_from_3d(st, &format!("{section}_{b}_out_c"), &sw2, &c2, &format!("{pfx}.out_layers.2"), 1)?;
+            } else {
+                w.add_conv3d(st, &format!("{section}_{b}_out_c"), &sw2, &c2, &format!("{pfx}.out_layers.2"), (1, 1, 1))?;
+            }
             w.add_layer("BinaryOp", &format!("{section}_{b}_res_add"), &[&x_res, &c2], &[&out], "0=0");
             cur = out;
         } else if st.has(&format!("{pfx}.dwconv.weight")) {
@@ -336,8 +406,13 @@ fn emit_blocks(
             let out = format!("{section}_{b}_out");
             w.add_groupnorm(st, &format!("{section}_{b}_t_gn"), &x_br, &gn, 32, channels, &format!("{pfx}.norm"))?;
             w.add_layer("Swish", &format!("{section}_{b}_t_sw"), &[&gn], &[&sw], "");
-            w.add_temporal_dwconv3d(st, &format!("{section}_{b}_t_dw"), &sw, &dw, &format!("{pfx}.dwconv"))?;
-            w.add_conv3d(st, &format!("{section}_{b}_t_pw"), &dw, &pw, &format!("{pfx}.pwconv"), (0, 0, 0))?;
+            if is_2d {
+                w.add_temporal_center_scale(st, &format!("{section}_{b}_t_dw"), &sw, &dw, &format!("{pfx}.dwconv"))?;
+                w.add_conv2d_from_3d(st, &format!("{section}_{b}_t_pw"), &dw, &pw, &format!("{pfx}.pwconv"), 0)?;
+            } else {
+                w.add_temporal_dwconv3d(st, &format!("{section}_{b}_t_dw"), &sw, &dw, &format!("{pfx}.dwconv"))?;
+                w.add_conv3d(st, &format!("{section}_{b}_t_pw"), &dw, &pw, &format!("{pfx}.pwconv"), (0, 0, 0))?;
+            }
             w.add_layer("BinaryOp", &format!("{section}_{b}_t_add"), &[&x_res, &pw], &[&out], "0=0");
             cur = out;
         } else {
@@ -378,7 +453,7 @@ fn main() -> Result<(), String> {
         w.add_layer("Swish", "embed_act", &["emb_h2"], &["emb_act"], "");
 
         w.add_conv3d(&st, "conv_in", "in0", "h_in", "conv_in", (1, 1, 1))?;
-        let out_blob = emit_blocks(&mut w, &st, "in_blocks", channels, "h_in".into(), "emb_act")?;
+        let out_blob = emit_blocks(&mut w, &st, "in_blocks", channels, "h_in".into(), "emb_act", false)?;
         w.add_layer("Noop", "out0_alias", &[&out_blob], &["out0"], "");
         w.finish(&out_dir.join("upscaler_in.ncnn.param"))?;
         eprintln!("Wrote upscaler_in.ncnn.{{param,bin}}");
@@ -395,12 +470,49 @@ fn main() -> Result<(), String> {
         w.add_linear(&st, "embed_2", "emb_h1", "emb_h2", "embed.2")?;
         w.add_layer("Swish", "embed_act", &["emb_h2"], &["emb_act"], "");
 
-        let out_blob = emit_blocks(&mut w, &st, "out_blocks", channels, "in0".into(), "emb_act")?;
+        let out_blob = emit_blocks(&mut w, &st, "out_blocks", channels, "in0".into(), "emb_act", false)?;
         w.add_groupnorm(&st, "norm_out", &out_blob, "norm_out_h", 32, channels, "norm_out")?;
         w.add_layer("Swish", "swish_out", &["norm_out_h"], &["swish_out_h"], "");
         w.add_conv3d(&st, "conv_out", "swish_out_h", "out0", "conv_out", (1, 1, 1))?;
         w.finish(&out_dir.join("upscaler_out.ncnn.param"))?;
         eprintln!("Wrote upscaler_out.ncnn.{{param,bin}}");
+    }
+
+    // 3. upscaler_in_2d.ncnn.{param,bin}: exact T=1 2D slice (3x smaller & uses 2D FP16 CoopMat!)
+    {
+        let mut w = NcnnWriter::new(&out_dir.join("upscaler_in_2d.ncnn.bin"))?;
+        w.add_layer("Input", "in0", &[], &["in0"], "");
+        w.add_layer("Input", "scale_in", &[], &["scale_in"], "");
+
+        w.add_linear(&st, "embed_0", "scale_in", "emb_h0", "embed.0")?;
+        w.add_layer("Swish", "embed_1", &["emb_h0"], &["emb_h1"], "");
+        w.add_linear(&st, "embed_2", "emb_h1", "emb_h2", "embed.2")?;
+        w.add_layer("Swish", "embed_act", &["emb_h2"], &["emb_act"], "");
+
+        w.add_conv2d_from_3d(&st, "conv_in", "in0", "h_in", "conv_in", 1)?;
+        let out_blob = emit_blocks(&mut w, &st, "in_blocks", channels, "h_in".into(), "emb_act", true)?;
+        w.add_layer("Noop", "out0_alias", &[&out_blob], &["out0"], "");
+        w.finish(&out_dir.join("upscaler_in_2d.ncnn.param"))?;
+        eprintln!("Wrote upscaler_in_2d.ncnn.{{param,bin}}");
+    }
+
+    // 4. upscaler_out_2d.ncnn.{param,bin}: exact T=1 2D slice
+    {
+        let mut w = NcnnWriter::new(&out_dir.join("upscaler_out_2d.ncnn.bin"))?;
+        w.add_layer("Input", "in0", &[], &["in0"], "");
+        w.add_layer("Input", "scale_in", &[], &["scale_in"], "");
+
+        w.add_linear(&st, "embed_0", "scale_in", "emb_h0", "embed.0")?;
+        w.add_layer("Swish", "embed_1", &["emb_h0"], &["emb_h1"], "");
+        w.add_linear(&st, "embed_2", "emb_h1", "emb_h2", "embed.2")?;
+        w.add_layer("Swish", "embed_act", &["emb_h2"], &["emb_act"], "");
+
+        let out_blob = emit_blocks(&mut w, &st, "out_blocks", channels, "in0".into(), "emb_act", true)?;
+        w.add_groupnorm(&st, "norm_out", &out_blob, "norm_out_h", 32, channels, "norm_out")?;
+        w.add_layer("Swish", "swish_out", &["norm_out_h"], &["swish_out_h"], "");
+        w.add_conv2d_from_3d(&st, "conv_out", "swish_out_h", "out0", "conv_out", 1)?;
+        w.finish(&out_dir.join("upscaler_out_2d.ncnn.param"))?;
+        eprintln!("Wrote upscaler_out_2d.ncnn.{{param,bin}}");
     }
 
     Ok(())
