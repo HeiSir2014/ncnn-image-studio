@@ -86,6 +86,15 @@ console.log("[H3] Persistent worker ready.");
 const escapeArg = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
 
 try {
+  const useTwoPhase = pending.length > 1;
+  if (useTwoPhase) {
+    console.log(`[H3] Using Two-Phase Batch (Encode-All -> Denoise-All -> Decode-All) for ${pending.length} clips!`);
+    proc.stdin.write("BATCH_BEGIN\n");
+    proc.stdin.flush();
+    const bReply = await readLine();
+    if (!bReply.startsWith("H3_SERVE_OK")) throw new Error(`BATCH_BEGIN failed: ${bReply}`);
+  }
+
   for (const clip of pending) {
     const kfPath = join(KF_DIR, `${clip.first_frame}.png`);
     const outPath = join(CLIPS_DIR, `${clip.id}.webm`);
@@ -121,17 +130,35 @@ try {
       args.push("--reference-audio", clipRefAudio);
     }
 
-    console.log(`\n>>> [H3-Video] ${clip.id} (${sb.h3_width}x${sb.h3_height}, ${clip.frames}f, seed=${clip.seed})`);
-    const t0 = performance.now();
-    proc.stdin.write(`RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`);
-    proc.stdin.flush();
+    if (useTwoPhase) {
+      console.log(`>>> [Batch Queue] ${clip.id} (${sb.h3_width}x${sb.h3_height}, ${clip.frames}f, seed=${clip.seed})`);
+      proc.stdin.write(`BATCH_ADD ${args.length}\n${args.map(escapeArg).join("\n")}\n`);
+      proc.stdin.flush();
+      const addReply = await readLine();
+      if (!addReply.startsWith("H3_SERVE_OK")) throw new Error(`BATCH_ADD ${clip.id} failed: ${addReply}`);
+    } else {
+      console.log(`\n>>> [H3-Video] ${clip.id} (${sb.h3_width}x${sb.h3_height}, ${clip.frames}f, seed=${clip.seed})`);
+      const t0 = performance.now();
+      proc.stdin.write(`RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`);
+      proc.stdin.flush();
 
-    const reply = await readLine();
-    const sec = ((performance.now() - t0) / 1000).toFixed(2);
-    if (!reply.startsWith("H3_SERVE_OK")) {
-      throw new Error(`Clip ${clip.id} failed: ${reply}`);
+      const reply = await readLine();
+      const sec = ((performance.now() - t0) / 1000).toFixed(2);
+      if (!reply.startsWith("H3_SERVE_OK")) {
+        throw new Error(`Clip ${clip.id} failed: ${reply}`);
+      }
+      console.log(`<<< ${clip.id} done in ${sec}s -> ${outPath}`);
     }
-    console.log(`<<< ${clip.id} done in ${sec}s -> ${outPath}`);
+  }
+
+  if (useTwoPhase) {
+    const t0 = performance.now();
+    proc.stdin.write("BATCH_RUN\n");
+    proc.stdin.flush();
+    const runReply = await readLine();
+    const sec = ((performance.now() - t0) / 1000).toFixed(2);
+    if (!runReply.startsWith("H3_SERVE_OK")) throw new Error(`BATCH_RUN failed: ${runReply}`);
+    console.log(`<<< Two-Phase Batch (${pending.length} clips) finished in ${sec}s!`);
   }
   proc.stdin.write("QUIT\n");
   proc.stdin.flush();
