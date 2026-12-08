@@ -207,7 +207,7 @@ class Studio3DBoxEngine {
 
     const w = Math.max(320, this.mountEl.clientWidth || 800);
     const h = Math.max(240, this.mountEl.clientHeight || 480);
-    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.2, 35);
+    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.2, 200);
     this.camera.position.set(0.4, 1.35, 5.4);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

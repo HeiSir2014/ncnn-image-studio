@@ -777,24 +777,33 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/api/settings") {
-          const body = (await req.json()) as {
+          let body: {
             apiKey?: string;
             clearApiKey?: boolean;
             baseUrl?: string;
             model?: string;
           };
-          const llm = saveDeepSeekSettings({
-            apiKey: body.apiKey,
-            clearApiKey: Boolean(body.clearApiKey),
-            baseUrl: body.baseUrl,
-            model: body.model,
-          });
-          logger.info("settings", "Updated local LLM settings", {
-            configured: llm.configured,
-            baseUrl: llm.baseUrl,
-            model: llm.model,
-          });
-          return jsonResponse({ ok: true, llm });
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const llm = saveDeepSeekSettings({
+              apiKey: body.apiKey,
+              clearApiKey: Boolean(body.clearApiKey),
+              baseUrl: body.baseUrl,
+              model: body.model,
+            });
+            logger.info("settings", "Updated local LLM settings", {
+              configured: llm.configured,
+              baseUrl: llm.baseUrl,
+              model: llm.model,
+            });
+            return jsonResponse({ ok: true, llm });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
         }
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {
@@ -816,6 +825,7 @@ if (cfg.role === "worker") {
             hub.unloadAll();
             return jsonResponse({ ok: true, cluster: hub.getClusterStatus() });
           }
+          localVideoRunner?.unload();
           localRegistry!.unloadActive();
           localCutout?.unload();
           return jsonResponse({ ok: true, engine: localRegistry!.getActiveDriver().status() });
@@ -938,6 +948,15 @@ if (cfg.role === "worker") {
       }
     },
   });
+
+  const shutdownStandalone = () => {
+    localVideoRunner?.unload();
+    localRegistry?.unloadActive();
+    localCutout?.unload();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdownStandalone);
+  process.on("SIGTERM", shutdownStandalone);
 
   const initial = getActivePreset();
   logger.info(

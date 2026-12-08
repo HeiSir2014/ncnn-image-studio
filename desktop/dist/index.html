@@ -30,14 +30,16 @@
     async function poll() {
       tries++;
       try {
-        const r = await fetch(TARGET + "/health", { cache: "no-store" });
-        if (r.ok) {
-          window.location.replace(TARGET + "/create");
-          return;
-        }
+        // Use no-cors because Tauri's packaged origin (tauri://localhost or http://tauri.localhost)
+        // differs from http://127.0.0.1:8787; a resolved opaque response proves the server is up.
+        await fetch(TARGET + "/health", { mode: "no-cors", cache: "no-store" });
+        window.location.replace(TARGET + "/create");
+        return;
       } catch {}
       document.getElementById("boot-msg").textContent =
-        `正在启动本地 Bun 推理服务 (${tries}s)...`;
+        tries > 12
+          ? `仍在等待本地推理服务 (${tries}s)... 若为独立安装包，请先设置 NCNN_STUDIO_ROOT 或手动启动后端。`
+          : `正在启动本地 Bun 推理服务 (${tries}s)...`;
       setTimeout(poll, 1000);
     }
     poll();

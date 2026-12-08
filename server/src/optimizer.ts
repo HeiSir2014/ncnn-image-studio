@@ -239,10 +239,13 @@ export function saveDeepSeekSettings(patch: {
 
   if (typeof patch.baseUrl === "string") {
     const cleanUrl = patch.baseUrl.trim().replace(/[\r\n]/g, "").replace(/\/+$/, "");
-    if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
+    if (cleanUrl) {
+      if (!/^https?:\/\//i.test(cleanUrl)) {
+        throw new Error("Base URL 必须以 http:// 或 https:// 开头");
+      }
       updates.DEEPSEEK_API_BASEURL = cleanUrl;
       process.env.DEEPSEEK_API_BASEURL = cleanUrl;
-    } else if (!cleanUrl) {
+    } else {
       updates.DEEPSEEK_API_BASEURL = null;
       delete process.env.DEEPSEEK_API_BASEURL;
     }
@@ -261,6 +264,12 @@ export function saveDeepSeekSettings(patch: {
 
   if (Object.keys(updates).length > 0) {
     upsertEnvKeys(envPath, updates);
+    if (patch.clearApiKey) {
+      const rootEnvPath = path.resolve(import.meta.dir, "..", "..", ".env");
+      if (fs.existsSync(rootEnvPath)) {
+        upsertEnvKeys(rootEnvPath, { DEEPSEEK_API_KEY: null });
+      }
+    }
   }
   return getMaskedDeepSeekSettings();
 }

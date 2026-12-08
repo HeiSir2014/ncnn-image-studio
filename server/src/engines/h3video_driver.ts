@@ -65,6 +65,7 @@ export class H3VideoRunner implements VideoRunner {
   private workerProc: ReturnType<typeof Bun.spawn> | null = null;
   private workerReady = false;
   private workerStdoutReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private workerStdoutDecoder = new TextDecoder();
   private workerStdoutBuf = "";
   private activeLineHandler: ((line: string) => void) | null = null;
 
@@ -89,6 +90,7 @@ export class H3VideoRunner implements VideoRunner {
     this.workerProc = null;
     this.workerReady = false;
     this.workerStdoutReader = null;
+    this.workerStdoutDecoder = new TextDecoder();
     this.workerStdoutBuf = "";
     this.activeLineHandler = null;
     if (proc) {
@@ -102,7 +104,6 @@ export class H3VideoRunner implements VideoRunner {
 
   private async readWorkerStdoutLine(): Promise<string | null> {
     if (!this.workerStdoutReader) return null;
-    const decoder = new TextDecoder();
     while (true) {
       const nl = this.workerStdoutBuf.indexOf("\n");
       if (nl !== -1) {
@@ -112,6 +113,7 @@ export class H3VideoRunner implements VideoRunner {
       }
       const { value, done } = await this.workerStdoutReader.read();
       if (done) {
+        this.workerStdoutBuf += this.workerStdoutDecoder.decode();
         if (this.workerStdoutBuf.length > 0) {
           const rest = this.workerStdoutBuf.replace(/\r$/, "");
           this.workerStdoutBuf = "";
@@ -119,7 +121,7 @@ export class H3VideoRunner implements VideoRunner {
         }
         return null;
       }
-      this.workerStdoutBuf += decoder.decode(value, { stream: true });
+      this.workerStdoutBuf += this.workerStdoutDecoder.decode(value, { stream: true });
     }
   }
 
@@ -362,15 +364,19 @@ export class H3VideoRunner implements VideoRunner {
       };
 
       this.activeLineHandler = parseLine;
-      const escapeArg = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
-      const payload = `RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`;
-      const stdin = this.workerProc!.stdin as { write: (data: string) => unknown; flush?: () => unknown };
-      stdin.write(payload);
-      stdin.flush?.();
+      let reply: string | null = null;
+      try {
+        const escapeArg = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+        const payload = `RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`;
+        const stdin = this.workerProc!.stdin as { write: (data: string) => unknown; flush?: () => unknown };
+        stdin.write(payload);
+        stdin.flush?.();
 
-      const reply = await this.readWorkerStdoutLine();
-      this.activeLineHandler = null;
-      options.signal?.removeEventListener("abort", onAbort);
+        reply = await this.readWorkerStdoutLine();
+      } finally {
+        this.activeLineHandler = null;
+        options.signal?.removeEventListener("abort", onAbort);
+      }
 
       if (options.signal?.aborted) {
         throw new Error("cancelled");

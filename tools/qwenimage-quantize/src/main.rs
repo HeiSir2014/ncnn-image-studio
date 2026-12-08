@@ -1600,7 +1600,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 6 {
         eprintln!(
-            "Usage: qwenimage-quantize <q8|dynamic-q4|dynamic-q2|q8-sq|dynamic-q4-sq|q4-sq> <in.param> <in.bin> <out.param> <out.bin> [min_cosine] [--lora <path>] [--lora-scale <f32>] [--calib <path>] [--alpha <f32>]"
+            "Usage: qwenimage-quantize <q8|dynamic-q4|dynamic-q2|q8-sq|dynamic-q4-sq|q4-sq|repack-q4-sq> <in.param> <in.bin> <out.param> <out.bin> [min_cosine] [--lora <path>] [--lora-scale <f32>] [--calib <path>] [--alpha <f32>]"
         );
         std::process::exit(1);
     }
