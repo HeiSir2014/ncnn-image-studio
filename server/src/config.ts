@@ -92,13 +92,16 @@ export function loadConfig(): ServerConfig {
 
   const candidates: ModelPreset[] = [];
 
+  const base4StepSqDir = path.join(ROOT_DIR, "models", "qwenimage21-q4-sq-base-4step");
   const base4StepDir = path.join(ROOT_DIR, "models", "qwenimage21-q4-base-4step");
-  if (has4StepLora && fs.existsSync(path.join(base4StepDir, "transformer", "blocks.ncnn.bin"))) {
+  const hasBase4StepSq = fs.existsSync(path.join(base4StepSqDir, "transformer", "blocks.ncnn.bin"));
+  const resolvedBase4StepDir = hasBase4StepSq ? base4StepSqDir : base4StepDir;
+  if (has4StepLora && fs.existsSync(path.join(resolvedBase4StepDir, "transformer", "blocks.ncnn.bin"))) {
     candidates.push({
       id: "qwen-image-2.1-4step",
-      label: "4-Step Base Q4（默认·官方极速）",
+      label: hasBase4StepSq ? "4-Step Base Q4_SQ（默认·SmoothQuant 极速）" : "4-Step Base Q4（默认·官方极速）",
       family: "qwen-image-2.1",
-      modelDir: base4StepDir,
+      modelDir: resolvedBase4StepDir,
       isTurboModel: false,
       defaultSteps: 4,
       defaultLoraPath: fun4StepLora,
@@ -106,13 +109,16 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const turboQ4SqDir = path.join(ROOT_DIR, "models", "qwenimage21-q4-sq-turbo");
   const turboQ4Dir = path.join(ROOT_DIR, "models", "qwenimage21-q4-turbo");
-  if (fs.existsSync(path.join(turboQ4Dir, "transformer", "blocks.ncnn.bin"))) {
+  const hasTurboQ4Sq = fs.existsSync(path.join(turboQ4SqDir, "transformer", "blocks.ncnn.bin"));
+  const resolvedTurboDir = hasTurboQ4Sq ? turboQ4SqDir : turboQ4Dir;
+  if (fs.existsSync(path.join(resolvedTurboDir, "transformer", "blocks.ncnn.bin"))) {
     candidates.push({
       id: "qwen-image-2.1-turbo",
-      label: "8-Step Turbo Q4（标准 8 步）",
+      label: hasTurboQ4Sq ? "8-Step Turbo Q4_SQ（SmoothQuant 8 步）" : "8-Step Turbo Q4（标准 8 步）",
       family: "qwen-image-2.1",
-      modelDir: turboQ4Dir,
+      modelDir: resolvedTurboDir,
       isTurboModel: true,
       defaultSteps: 8,
     });
