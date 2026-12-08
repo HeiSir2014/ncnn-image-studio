@@ -4,7 +4,7 @@
 
 A **zero-Python, full-stack local AI Image & Audio-Synced Video Studio + Heterogeneous Distributed Inference Cluster** for consumer Vulkan GPUs (**NVIDIA / AMD / Intel / Apple Silicon**).
 
-Built end-to-end on **C++17 (`ncnn-vulkan` + custom `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core kernels) + Rust (`napi-rs` + native model converter & SmoothQuant quantizer) + Bun (TypeScript)** — driving 4 flagship generative engines and dual-mode smart cutout under one unified Studio WebUI, Tauri v2 Desktop App, and OpenAI-compatible API. On a single **16 GB consumer GPU**, generate **2K cinematic stills** and **1344×768 48kHz audio-synced short films** completely offline.
+Built end-to-end on **C++17 (`ncnn-vulkan` + extended `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core kernels) + Rust (`napi-rs` + native model converter & SmoothQuant quantizer) + Bun (TypeScript)** — driving 4 generative engines and dual-mode smart cutout under one unified Studio WebUI, Tauri v2 Desktop App, and OpenAI-compatible API. On a single **16 GB consumer GPU**, generate **2K cinematic stills** and **1344×768 48kHz audio-synced short films** completely offline.
 
 > **Open-Source Engine Matrix (100% Pure C++17 / Vulkan, Zero Python)**:
 > - **Studio Monorepo**: [HeiSir2014/ncnn-image-studio](https://github.com/HeiSir2014/ncnn-image-studio)
@@ -23,7 +23,22 @@ Built end-to-end on **C++17 (`ncnn-vulkan` + custom `QuantGemm` / `INT8 16×16×
 
 > Every still image and audio-synced video below was generated **100% locally with zero Python** on a single **16 GB consumer GPU** (`0 MiB` disk paging). All prompts, seeds, and parameters are archived in [docs/showcase/manifest.json](docs/showcase/manifest.json) and [docs/showcase/xianxia_60s.json](docs/showcase/xianxia_60s.json).
 
-### 1. MiniMax H3-Video Audio-Synced Short Film & 4-Genre Showreel (YouTube & Bilibili)
+### 1. MiniMax H3-Video Quantization Tech Vlog, Short Film & 4-Genre Showreel (YouTube & Bilibili)
+
+> **🔥 Featured Showcase Vlog (100% Local Zero-Python · 206GB → 24GB + 5-Outfit Snap Transformation & Code-Motion)**
+
+<p align="center">
+  <a href="https://youtu.be/rISsFNBH56E">
+    <img src="docs/showcase/vlog_3min/cover_16x9.webp" alt="206GB to 24GB! Local Zero-Python ncnn H3 Vulkan Quantization + 5-Outfit Snap Vlog" width="88%" />
+  </a>
+</p>
+
+<p align="center">
+  <b>Watch Full 1080P Video</b>:
+  <a href="https://youtu.be/rISsFNBH56E">▶️ YouTube (rISsFNBH56E)</a> ·
+  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">📺 Bilibili (BV1VmkZzyEfQ)</a> ·
+  <a href="docs/showcase/vlog_3min/README.md">📂 Full Open-Source Scripts & Storyboard</a>
+</p>
 
 | *Snowy Night Sword Duel* — 20-Shot 60s Xianxia Short Film | 4-Genre 24s Cinematic Showreel (8 Shots) |
 | :---: | :---: |

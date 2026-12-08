@@ -1,0 +1,302 @@
+{
+  "title": "给 ncnn H3 动“量化手术”：206GB 压到 24GB、速度翻倍，单卡 16G 本地跑通音画同步与一镜变装",
+  "slug": "ncnn_h3_quant_vlog_3min",
+  "fps": 24,
+  "output_width": 1920,
+  "output_height": 1080,
+  "h3_width": 832,
+  "h3_height": 480,
+  "voice": {
+    "base_speaker": "vivian",
+    "language": "Chinese",
+    "moods": {
+      "calm": "大家好，欢迎来到今天的桌面实验室。在单张十六G显存的消费级显卡上，把两百多G的视频大模型压到二十四G，而且速度还能直接翻倍，今天带你看看实测效果。",
+      "excited": "太不可思议了！通过全新的整数矩阵核和动态校准，推理速度直接提速超过两倍，画质却几乎完全无损！",
+      "playful": "啪！是不是没想到？背景一像素都没动，衣服和画风瞬间就换了，而且我的声音全程一模一样哦！"
+    }
+  },
+  "keyframes": [
+    {
+      "id": "anchor_scene_wide",
+      "mode": "t2i",
+      "desc": "B-Cam 远景场景锚点 · 35mm 科幻家居工作室全景空景（用于开场建立与收尾）",
+      "prompt": "写实电影级 35mm 镜头，16:9 横屏构图，完全无人的科幻极简家居卧室兼个人极客工作室空景。画面前景是干净整洁的胡桃木与磨砂黑金属极客书桌，桌面右侧放着一张哑光黑皮质桌垫与合上的轻薄笔记本电脑，书桌正后方是一把极简深灰人体工学椅（空椅无人）。背景左侧是深灰声学格栅墙与悬浮科技陈列架，隐约可见显卡散热鳍片与极简几何台灯，配隐藏式冷青色氛围灯带；背景右侧是暖琥珀色灯带照亮的极简壁挂架与一盆绿植。电影级冷暖光影层次分明，浅景深自然虚化，画面中绝对没有任何人物。"
+    },
+    {
+      "id": "anchor_scene_closeup",
+      "mode": "edit",
+      "refs": ["anchor_scene_wide"],
+      "desc": "A-Cam 近景场景锚点 · 从 <image1> 推进至 50mm 中近景口播空景（同房间大特写）",
+      "prompt": "保持 <image1> 的同一个科幻家居工作室房间、所有家具陈设与冷青暖琥珀氛围灯带完全一致，将摄影机从 35mm 远景大幅向前推进为 50mm 中近景口播空景机位：胡桃木桌面仅占画面最底部约 12%，深灰人体工学椅椅背居于画面正中偏下且占比更大，后方声学格栅墙、冷青色悬浮陈列架与右侧暖琥珀灯带绿植呈现更强的浅景深虚化，画面中绝对没有任何人物。"
+    },
+    {
+      "id": "anchor_character_ref",
+      "mode": "t2i",
+      "desc": "人物锚点 · 26 岁中国御姐高清正面半身定妆照（锁定脸型/五官/骨相）",
+      "prompt": "写实棚拍 85mm 高清人物定妆半身照，纯中性浅灰背景，柔和均匀棚拍光，无遮挡清晰展现面部骨相与五官。一位 26 岁优雅干练的中国御姐女生，精致鹅蛋脸、清晰下颌线、柔和明亮的杏眼、自然挺翘的鼻梁与温柔微笑的唇形，柔顺微卷深棕长发自然垂落肩头，精致淡妆，身穿简洁白色基础款圆领上衣，正面平视镜头微笑，皮肤自然肌理清晰，高辨识度真实东亚女性面孔。"
+    },
+    {
+      "id": "kf_host_suit",
+      "mode": "edit",
+      "refs": ["anchor_scene_closeup", "anchor_character_ref"],
+      "desc": "A-Cam 近景关键帧 1 · 50mm 现代极客御姐正装（大脸锁口型）",
+      "prompt": "将 <image2> 中的中国御姐女生自然放入 <image1> 的 50mm 中近景口播机位科幻工作室中，完全保留 <image1> 的近景构图、底部书桌边缘、声学格栅墙与冷青暖琥珀氛围灯带不变。采用胸部以上中近景半身构图，人物居中偏右、头肩占据画面高度约三分之二（人脸大而清晰），长相、脸型、五官、骨相与发型和 <image2> 保持 100% 严格一致，身穿剪裁利落的深炭灰现代极客西装外套配白色极简内搭，面带自信迷人微笑直视镜头，右手优雅微抬在胸前准备打响指；完全继承 <image1> 的柔和主光与冷青色发丝轮廓光。"
+    },
+    {
+      "id": "kf_host_lolita",
+      "mode": "edit",
+      "refs": ["kf_host_suit", "anchor_character_ref"],
+      "desc": "A-Cam 近景关键帧 2 · 50mm 甜酷哥特洛丽塔洋装（<image1>像素锁站位背景 + <image2>强锁脸型）",
+      "prompt": "严格锁定 <image1> 的整个科幻工作室背景、书桌、氛围灯带，以及人物的头部中心位置、肩线高度、身体朝向与抬手坐标完全一像素不变。人物的长相、脸型、五官与骨相同时与 <image1> 和 <image2> 保持 100% 严格一致，仅将 <image1> 中女生的西装换穿为黑紫蕾丝荷叶边精致哥特风洛丽塔洋装、丝绒蝴蝶结颈饰与小巧黑紫蕾丝发饰，微卷深棕长发扎成优雅双马尾，保持与 <image1> 完全相同的微笑神态与右手打响指位置，其余画面像素与冷暖光线与 <image1> 完全一致。"
+    },
+    {
+      "id": "kf_host_xianxia",
+      "mode": "edit",
+      "refs": ["kf_host_suit", "anchor_character_ref"],
+      "desc": "A-Cam 近景关键帧 3 · 50mm 白衣古风女侠汉服（<image1>像素锁站位背景 + <image2>强锁脸型）",
+      "prompt": "严格锁定 <image1> 的整个科幻工作室背景、书桌、氛围灯带，以及人物的头部中心位置、肩线高度、身体朝向与抬手坐标完全一像素不变。人物的长相、脸型、五官与骨相同时与 <image1> 和 <image2> 保持 100% 严格一致，仅将 <image1> 中女生的西装换穿为飘逸素白银线暗纹刺绣汉服广袖长衫，长发半束配简约白玉发簪，保持与 <image1> 完全相同的沉稳微笑神态与右手打响指位置，其余画面像素与冷暖光线与 <image1> 完全一致。"
+    },
+    {
+      "id": "kf_host_anime",
+      "mode": "edit",
+      "refs": ["kf_host_suit", "anchor_character_ref"],
+      "desc": "A-Cam 近景关键帧 4 · 50mm 真人写实赛博机能 Cosplay 装（<image1>像素锁站位背景 + <image2>强锁真实人脸）",
+      "prompt": "写实电影级 50mm 真人摄影，严格锁定 <image1> 的整个科幻工作室背景、书桌、氛围灯带，以及人物的头部中心位置、肩线高度、身体朝向与抬手坐标完全一像素不变。人物必须是 100% 真实写实摄影与自然皮肤肌理（绝不变成二次元纸片画风），长相、脸型、五官与骨相同时与 <image1> 和 <image2> 保持 100% 严格一致，仅将 <image1> 中女生的西装换穿为高质感真人 Cosplay 风格的黑白赛博机能风外套（带精致发光冷青色科技线条与机能卡扣、小巧冷青发光发饰），保持与 <image1> 完全相同的微笑神态与右手打响指位置，其余画面像素与冷暖光线与 <image1> 完全一致。"
+    },
+    {
+      "id": "kf_host_cat",
+      "mode": "edit",
+      "refs": ["kf_host_suit"],
+      "desc": "A-Cam 近景关键帧 5 · 50mm 拟人化西装银渐层猫（<image1>像素锁站位背景）",
+      "prompt": "严格锁定 <image1> 的整个科幻工作室背景、书桌、氛围灯带与机位完全一像素不变，仅将 <image1> 中的女生在完全相同的头部中心坐标、肩线位置与右手抬手位置替换为一只极其可爱又优雅的拟人化银渐层英短猫咪主播：戴着精致细金框眼镜，身穿与 <image1> 同款深炭灰极客风小西装外套配白衬衫，右猫爪抬起在 <image1> 女生右手完全相同的位置准备打响指，大眼睛灵动认真地直视镜头，毛发根根分明，其余房间陈设与冷暖光影与 <image1> 保持完全一致。"
+    },
+    {
+      "id": "kf_cover_16x9",
+      "mode": "edit",
+      "refs": ["anchor_scene_empty", "anchor_character_ref"],
+      "desc": "16:9 封面底图（解除空景桌椅锁定，半身特写右侧构图 + 锁脸 + 指尖全息涟漪）",
+      "prompt": "解除 <image1> 原有空景桌椅的固定构图，仅将 <image1> 作为科幻家居工作室的背景材质与冷青暖琥珀氛围灯光参考，重新设计电影级 50mm 近景半身封面构图：将 <image2> 中的中国御姐女生放在画面右侧三分之一处（半身特写、不出现书桌与空椅），女生的长相、脸型、五官与骨相和 <image2> 保持 100% 严格一致，身穿深炭灰现代极客西装外套配白色内搭，微笑直视镜头，右手优雅抬起在胸前右侧打响指，指尖绽放出一圈精致的冷青色全息光波涟漪；画面左侧三分之二为柔和浅景深虚化的深色科幻声学格栅墙与冷青暖琥珀光斑（预留标题排版空间），人物完全融入冷暖光影，画面中不添加任何文字。"
+    }
+  ],
+  "h3_clips": [
+    {
+      "id": "clip_suit_intro",
+      "first_frame": "kf_host_suit",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 111,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，深灰西装的中国御姐女生微笑直视镜头，右手自然放下配合轻松呼吸律动，用饱满有磁性的声音清晰从容地说道：“哈喽大家好，欢迎来到我的桌面实验室！今天带你看看实测。”背景冷青与暖琥珀氛围灯带稳定柔和，室内安静无杂音。"
+    },
+    {
+      "id": "clip_suit_snap",
+      "first_frame": "kf_host_suit",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 112,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，深灰西装的中国御姐女生微笑直视镜头，先自然微动肩部从容说道：“数据讲完，直接上实战！盯紧我，别眨眼，准备好了吗？啪！”说完尾句时自信地抬起右手在胸前清脆打响指，响起清脆响指声，背景灯带完全稳定。"
+    },
+    {
+      "id": "clip_lolita_snap",
+      "first_frame": "kf_host_lolita",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 211,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，身穿黑紫蕾丝洛丽塔洋装的中国御姐女生俏皮微笑，右手自然轻放，灵动说道：“当当！背景一像素都没动，瞬间换装！再来一次，啪！”说完尾句时重新抬起右手清脆打响指，背景灯光与书桌保持完全稳定。"
+    },
+    {
+      "id": "clip_xianxia_snap",
+      "first_frame": "kf_host_xianxia",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 311,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，身穿素白刺绣汉服的古风女侠优雅放下广袖，眼神沉稳自信地说道：“瞬间穿越回古风江湖！不仅能一镜换装，还能直出仙侠短剧，来看实拍！”室内冷暖光影完全稳定。"
+    },
+    {
+      "id": "clip_anime_snap",
+      "first_frame": "kf_host_anime",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 411,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，身穿发光冷青赛博机能风外套的真实中国御姐女生灵动微笑，右手自然轻落随即自信说道：“回到实验室！酷飒赛博机能装安排上！等等，再来个彩蛋，啪！”尾句抬起右手清脆打响指，背景完全稳定。"
+    },
+    {
+      "id": "clip_cat_snap",
+      "first_frame": "kf_host_cat",
+      "voice_ref": "cat_master_48k.wav",
+      "frames": 144,
+      "seed": 511,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，戴细金框眼镜、穿深灰西装的拟人化银渐层猫咪主播耳朵微动，用灵动傲娇的动画萌宠声音清晰说道：“喵~ 连物种和声音都能一键切换！好了，变回人类吧，啪！”尾句骄傲地抬起右猫爪清脆打响指，背景氛围灯带完全稳定。"
+    },
+    {
+      "id": "clip_suit_outro",
+      "first_frame": "kf_host_suit",
+      "voice_ref": "host_master_48k.wav",
+      "frames": 144,
+      "seed": 611,
+      "prompt": "固定机位50mm电影中近景，科幻家居工作室里，深灰西装的中国御姐女生温暖真诚地微笑直视镜头说道：“感谢腾讯ncnn和倪辉大佬的开源！欢迎三连加Star，下期见，啪！”尾句优雅挥手并清脆打响指，室内暖光柔和稳定。"
+    }
+  ],
+  "shots": [
+    {
+      "id": "S01",
+      "act": "01 · 致敬 NCNN",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_suit_intro",
+      "trim_start": 0.0,
+      "trim_end": 6.32,
+      "snap_after": false,
+      "text": "哈喽大家好，欢迎来到我的桌面实验室！今天带你看看实测。"
+    },
+    {
+      "id": "S02",
+      "act": "01 · 致敬 NCNN",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "ui_repo_ncnn_nihui",
+      "pip_clip": "clip_suit_intro",
+      "text": "想在一张 16G 显卡上本地跑前沿图像与视频模型？先致敬腾讯 ncnn 框架，以及倪辉大佬开源的纯 C 加加推理底座。"
+    },
+    {
+      "id": "S03",
+      "act": "01 · 致敬 NCNN",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "ui_repo_studio",
+      "pip_clip": "clip_suit_intro",
+      "text": "这就是我们的开源工作台，把四大主流生图与视频模型全部完成深度量化，并整合成了轻量网页与桌面端。"
+    },
+    {
+      "id": "S04",
+      "act": "02 · 极限量化实测",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "card_quant_size",
+      "pip_clip": "clip_suit_intro",
+      "text": "先看极限瘦身！原版两百零六 G 的视频大模型，量化后增量压到二十四点二九 G，直接瘦身百分之八十七，单张 16G 显卡就能零分页常驻！"
+    },
+    {
+      "id": "S05",
+      "act": "02 · 极限量化实测",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "card_quant_speed",
+      "pip_clip": "clip_suit_intro",
+      "text": "速度也全面起飞！通过整数矩阵核与平滑量化，八步生图砍到九点八八秒、提速超过两倍；视频生成也提速近一点五倍，显存再省二点三四 G！"
+    },
+    {
+      "id": "S06",
+      "act": "02 · 极限量化实测",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "ui_studio_create",
+      "screen_asset_2": "ui_studio_3dbox",
+      "pip_clip": "clip_suit_intro",
+      "text": "这是本地实机界面，支持多图一致性编辑与三维舞台深度控图；而且右下角这个透明画中画，正是用内置原生算子直接抠出来的！"
+    },
+    {
+      "id": "S07",
+      "act": "03 · 响指一镜变装",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_suit_snap",
+      "trim_start": 0.35,
+      "trim_end": 5.95,
+      "snap_after": true,
+      "text": "数据讲完，直接上实战！盯紧我，别眨眼，准备好了吗？啪！"
+    },
+    {
+      "id": "S08",
+      "act": "03 · 响指一镜变装",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_lolita_snap",
+      "trim_start": 0.10,
+      "trim_end": 6.08,
+      "snap_after": true,
+      "text": "当当！背景一像素都没动，瞬间换装！再来一次，啪！"
+    },
+    {
+      "id": "S09",
+      "act": "03 · 响指一镜变装",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_xianxia_snap",
+      "trim_start": 0.0,
+      "trim_end": 6.38,
+      "snap_after": false,
+      "text": "瞬间穿越回古风江湖！不仅能一镜换装，还能直出仙侠短剧，来看实拍！"
+    },
+    {
+      "id": "S10",
+      "act": "04 · 实拍短片展映",
+      "audio_source": "tts_clone",
+      "visual_type": "showcase_pip",
+      "showcase_video": "outputs/showcase/xianxia_60s_director_cut.mp4",
+      "showcase_start": 4.0,
+      "pip_clip": "clip_xianxia_snap",
+      "text": "这部六十秒仙侠短剧《雪夜问剑》，全片二十镜都在一张 16G 显卡离线直出，配乐、风雪与对白原生同步生成。"
+    },
+    {
+      "id": "S11",
+      "act": "03 · 响指一镜变装",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_anime_snap",
+      "trim_start": 0.22,
+      "trim_end": 6.08,
+      "snap_after": true,
+      "text": "回到实验室！酷飒赛博机能装安排上！等等，再来个彩蛋，啪！"
+    },
+    {
+      "id": "S12",
+      "act": "03 · 响指一镜变装",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_cat_snap",
+      "trim_start": 0.22,
+      "trim_end": 6.38,
+      "snap_after": true,
+      "text": "喵~ 连物种和声音都能一键切换！好了，变回人类吧，啪！"
+    },
+    {
+      "id": "S13",
+      "act": "04 · 实拍短片展映",
+      "audio_source": "tts_clone",
+      "visual_type": "showcase_pip",
+      "showcase_video": "outputs/showcase/ncnn_studio_showreel_24s.mp4",
+      "showcase_start": 0.5,
+      "pip_clip": "clip_suit_intro",
+      "text": "再看二十四秒四题材合集：从雨夜悬疑、古装仙侠到硬核科幻，全部本地跑通，提示词与种子均已公开。"
+    },
+    {
+      "id": "S14",
+      "act": "05 · 全链路开源",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "card_pipeline_arch",
+      "pip_clip": "clip_suit_intro",
+      "text": "更酷的是，你正在看的整条片子，就是这套零 Python 流水线的实战作品：双锚点出图、原生音画同步、无绿幕抠图与代码自动剪辑一气呵成！"
+    },
+    {
+      "id": "S15",
+      "act": "05 · 全链路开源",
+      "audio_source": "tts_clone",
+      "visual_type": "screen_pip",
+      "screen_asset": "card_open_source_tree",
+      "pip_clip": "clip_suit_intro",
+      "text": "全部文案、分镜与自动剪辑脚本都已开源在仓库的演示目录，欢迎直接克隆复现！"
+    },
+    {
+      "id": "S16",
+      "act": "05 · 全链路开源",
+      "audio_source": "h3_native",
+      "visual_type": "host_clip",
+      "clip_id": "clip_suit_outro",
+      "trim_start": 0.14,
+      "trim_end": 5.65,
+      "snap_after": false,
+      "text": "感谢腾讯 ncnn 和倪辉大佬的开源！欢迎三连加 Star，下期见！"
+    }
+  ]
+}

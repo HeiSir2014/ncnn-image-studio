@@ -4,7 +4,7 @@
 
 面向消费级 Vulkan GPU（**NVIDIA / AMD / Intel / Apple Silicon**）的**零 Python 全栈 AI 图像与音画同步视频工作台及异构分布式推理集群**。
 
-全链路基于 **C++17 (`ncnn-vulkan` + 自研 `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core 算子) + Rust (`napi-rs` + 原生模型转换/SmoothQuant 量化器) + Bun (TypeScript)** 打造，在一套统一的 Studio WebUI 与 OpenAI 兼容接口下，原生驱动四大生成引擎与双模智能抠图，让单张 **16 GB 消费级显卡**即可流畅生成 **2K 电影级静帧** 与 **1344×768 48kHz 音画同步微短剧**。
+全链路基于 **C++17 (`ncnn-vulkan` + 扩展开发的 `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core 算子) + Rust (`napi-rs` + 原生模型转换/SmoothQuant 量化器) + Bun (TypeScript)** 打造，在一套统一的 Studio WebUI 与 OpenAI 兼容接口下，原生驱动四大生成引擎与双模智能抠图，让单张 **16 GB 消费级显卡**即可流畅生成 **2K 电影级静帧** 与 **1344×768 48kHz 音画同步微短剧**。
 
 > **核心引擎开源矩阵（全部支持纯 C++17 / Vulkan 零 Python 本地推理）**：
 > - **Studio 工作室主仓库**：[HeiSir2014/ncnn-image-studio](https://github.com/HeiSir2014/ncnn-image-studio)
@@ -23,7 +23,22 @@
 
 > 以下全部静帧与音画同步视频均由本仓库 **100% 本地零 Python** 在单张 **16 GB 消费级显卡** 上直出（`0 MiB` 磁盘分页），所有 Prompt、Seed 与参数均已持久化至 [docs/showcase/manifest.json](docs/showcase/manifest.json) 与 [docs/showcase/xianxia_60s.json](docs/showcase/xianxia_60s.json)。
 
-### 1. MiniMax H3-Video 音画同步微短剧 & 四题材 Showreel（YouTube & Bilibili 双平台正片）
+### 1. MiniMax H3-Video 技术实测 Vlog、音画同步微短剧 & 四题材 Showreel（Bilibili & YouTube 双平台正片）
+
+> **🔥 最新主推实测片（全链路零 Python · 含 5 套响指一镜变装 & Code-Motion 光标演示）**
+
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">
+    <img src="docs/showcase/vlog_3min/cover_16x9.webp" alt="206G压到24G！16G显卡零Python跑通ncnn H3音画视频+五连响指一镜变装" width="88%" />
+  </a>
+</p>
+
+<p align="center">
+  <b>观看完整 1080P 正片</b>：
+  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">📺 Bilibili 高清（BV1VmkZzyEfQ）</a> ·
+  <a href="https://youtu.be/rISsFNBH56E">▶️ YouTube 高码率（rISsFNBH56E）</a> ·
+  <a href="docs/showcase/vlog_3min/README.md">📂 完整开源脚本与分镜（docs/showcase/vlog_3min）</a>
+</p>
 
 | 《雪夜问剑》20 镜 60 秒原创仙侠短剧 | 四题材 24 秒电影级混剪 Showreel |
 | :---: | :---: |
