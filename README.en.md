@@ -178,4 +178,15 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 - [10-Item SOTA Evaluation Report](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan Research](docs/sdcpp-vs-ncnn-research.md)
 
+## 🗺️ Roadmap
+
+- [x] **16GB Single-GPU 25–30s Long Video (100% VRAM Resident)**: CoopMat `pack1` Radial block-sparse attention + RIFLEx long-video RoPE + BF16 CoopMat Video VAE (2.4× faster) + `.raw.mkv` fast uncompressed output + `--strict-vram` zero-PCIe guard
+- [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:
+  - [ ] `<2ms` VAE-free live preview via fitted H3 `24×3 Latent2RGB` projection streamed per DiT step to Studio UI
+  - [ ] **Level 1 Early Abort & Latent Branching**: cancel bad seeds at Step 1 or fork multiple endings from a Step 2 `x_t` snapshot
+  - [ ] **Level 2 Live Prompt Hot-Swap**: steer lighting, props, and acting mid-denoise while preserving macro camera motion
+  - [ ] **Level 3 Spatio-Temporal Mask Locking & Inpainting**: freeze good time/space regions and re-noise only flawed segments
+
+---
+
 **Credits**: [Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1), Z-Image-Turbo, MiniMax H3, BiRefNet, [nihui](https://github.com/nihui) (`*-ncnn-vulkan`), and [Tencent/ncnn](https://github.com/Tencent/ncnn).

@@ -314,6 +314,12 @@ bun run build:native
 - [x] 四大引擎 `INT8 16×16×32 → INT32` CoopMat + SmoothQuant（`Q8_SQ` / `Q4_SQ`）落地与实测
 - [x] 纯 Rust 流式离线 `repack-q4-sq`（零下载将 `Q4_1` 重打包为 `Q4_SQ`，显存直降 2.34 GB）
 - [x] 独立 Tauri v2 本地免登录桌面客户端（`desktop/`）+ Three.js 3D 舞台（`.glb` + DeepSeek AI 搭景）+ 本地设置 UI
+- [x] **H3-Video 单卡 16GB 长视频突破（25–30s 100% 显存驻留）**：CoopMat `pack1` Radial 块稀疏注意力 + RIFLEx 长时序 RoPE + BF16 CoopMat Video VAE（2.4× 提速）+ `.raw.mkv` 无压缩高速输出 + `--strict-vram` 零 PCIe 硬门禁
+- [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
+  - [ ] `<2ms` 免重型 VAE 实时预览：拟合 H3 `24×3 Latent2RGB` 线性投影矩阵，每步 DiT 结束即时推送整片分镜缩略图流到 Studio 前端
+  - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局
+  - [ ] **Level 2 中途热切换 Prompt**：在宏观运镜锁定后热替换 `text` 条件继续精修光影、道具与表演情绪
+  - [ ] **Level 3 时空画笔局部锁定与重绘**：锁死满意的时间段/画面区域，仅对穿帮区重注噪声局部重绘
 - [ ] **H3-Image & H3-Video 全自动 SmoothQuant 校准管线**：补齐 DiT-only 校准文件并发布预校准 `Q4_SQ` 权重，让 H3-Image 2K 与 H3-Video 兼得 **1.5×–1.66× 速度** 与 **PSNR 30+ dB 无损画质**
 - [ ] **版本变更记录**：详见 [CHANGELOG.md](CHANGELOG.md)（每次 GitHub Release 自动同步提取对应版本说明）
 
