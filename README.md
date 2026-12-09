@@ -48,14 +48,28 @@
 
 #### 单次 20 秒平显存长视频实测（`v0.5.0` · `h3-turbo8-q4sq` · `896×512` · 16GB 显存 `--strict-vram` 零换页）
 
-> 全部基于 `beatapi/happywan-prompts` 复杂长镜头提示词，单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）：
+> 全部基于 `beatapi/happywan-prompts` 复杂长镜头提示词，单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE），以下均可在页面直接点击播放（高码率原片见 [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)）：
 
-| 场景 | 风格与亮点 | 20s 完整音画视频（Release 直链） |
-| :--- | :--- | :---: |
-| **180m 机甲 vs 巨兽** (`mech-at-the-intersection`) | 阴天旧金山单路口 20s 零漂移 · 撞塌 50 层玻璃楼 + 圆盾格挡火星四溅 | [▶️ 观看 / 下载 MP4 (15.5 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-mech-20s-896x512.mp4) |
-| **1971 旧金山白天追车** (`seventies-car-chase`) | 35mm 胶片实拍 · 四轮飞坡腾空 + 轮毂盖飞出 + 货车避让 + 城郊尘土停车 | [▶️ 观看 / 下载 MP4 (14.0 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-car-chase-20s-896x512.mp4) |
-| **游隼日出俯冲集市** (`falcon-market-dive`) | FPV 一镜到底 · 楼顶起跳零重复 → 玻璃楼垂直俯冲 → 集市街道低空滑行 → 落回手套 | [▶️ 观看 / 下载 MP4 (13.2 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-falcon-20s-896x512.mp4) |
-| **清晨花店一镜到底** (`flower-shop-walk`) | 纯中文提示词 · 真人人脸、驼色大衣、左肩托特包与粉色芍药 20s 强一致 | [▶️ 观看 / 下载 MP4 (14.6 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-flower-shop-20s-896x512.mp4) |
+**① 180m 战损红机甲 vs 四足巨兽（`mech-at-the-intersection` · 旧金山单路口 20s 零漂移）**
+
+https://github.com/user-attachments/assets/2a11c83a-a8bd-4279-afd2-3ac7d4fc0db7
+
+<details>
+<summary><b>▶️ 展开观看更多 3 条 20 秒实拍演示（1971 追车 / 游隼日出俯冲集市 / 纯中文花店一镜到底）</b></summary>
+
+**② 1971 旧金山白天追车（`seventies-car-chase` · 35mm 胶片 · 四轮飞坡 + 轮毂盖飞出 + 货车避让）**
+
+https://github.com/user-attachments/assets/79c9024b-4274-494e-9b61-9efcf255d8c6
+
+**③ 游隼日出俯冲集市（`falcon-market-dive` · FPV 一镜到底 · 楼顶起跳 → 垂直俯冲 → 集市低空滑行 → 落回手套）**
+
+https://github.com/user-attachments/assets/ee672f66-7ba5-49a6-bc5a-48685eeeee72
+
+**④ 纯中文清晨花店一镜到底（`flower-shop-walk` · 真人人脸、驼色大衣、左肩托特包与粉色芍药 20s 强一致）**
+
+https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
+
+</details>
 
 ### 2. MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler）
 
