@@ -46,6 +46,17 @@
 | **观看正片**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [▶️ YouTube 高码率](https://youtu.be/KaniSNNxAP8) | **观看正片**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [▶️ YouTube 高码率](https://youtu.be/Yehbt8oLFCQ) |
 | 20 镜自动尾帧接力 `FL2VA` · 原生同步中文情感对白 · 五声调式配乐 · Qwen-Image-2.1 双图锁脸 16:9 封面 · [剧本与复现脚本](docs/showcase/xianxia_60s.json) | 黑色雨夜悬疑 / 东方古装仙侠 / 雨夜情绪剧情 / 硬核科幻 4 题材 8 镜 · 48kHz 立体声原生声画同步 · [复现清单](docs/showcase/manifest.json) |
 
+#### 单次 20 秒平显存长视频实测（`v0.5.0` · `h3-turbo8-q4sq` · `896×512` · 16GB 显存 `--strict-vram` 零换页）
+
+> 全部基于 `beatapi/happywan-prompts` 复杂长镜头提示词，单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）：
+
+| 场景 | 风格与亮点 | 20s 完整音画视频（Release 直链） |
+| :--- | :--- | :---: |
+| **180m 机甲 vs 巨兽** (`mech-at-the-intersection`) | 阴天旧金山单路口 20s 零漂移 · 撞塌 50 层玻璃楼 + 圆盾格挡火星四溅 | [▶️ 观看 / 下载 MP4 (15.5 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-mech-20s-896x512.mp4) |
+| **1971 旧金山白天追车** (`seventies-car-chase`) | 35mm 胶片实拍 · 四轮飞坡腾空 + 轮毂盖飞出 + 货车避让 + 城郊尘土停车 | [▶️ 观看 / 下载 MP4 (14.0 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-car-chase-20s-896x512.mp4) |
+| **游隼日出俯冲集市** (`falcon-market-dive`) | FPV 一镜到底 · 楼顶起跳零重复 → 玻璃楼垂直俯冲 → 集市街道低空滑行 → 落回手套 | [▶️ 观看 / 下载 MP4 (13.2 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-falcon-20s-896x512.mp4) |
+| **清晨花店一镜到底** (`flower-shop-walk`) | 纯中文提示词 · 真人人脸、驼色大衣、左肩托特包与粉色芍药 20s 强一致 | [▶️ 观看 / 下载 MP4 (14.6 MB)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.5.0/showcase-h3-flower-shop-20s-896x512.mp4) |
+
 ### 2. MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler）
 
 | 黑色雨夜悬疑 (`seed=101`) | 东方古装仙侠 (`seed=202`) |
