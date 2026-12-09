@@ -234,6 +234,7 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
 | :--- | :--- | :--- |
 | `QWEN_W8A8_INT8=1` | Qwen-Image (`Q8_0`) | 对旧版 `Q8_0` 权重即时开启 `16×16×32` INT8 CoopMat（`q8-sq`/`q4-sq` 模型自动开启，无需设置） |
 | `H3_W4A8_INT8=1` | H3-Video / H3-Image (`Q4_1`) | 对旧版 `Q4_1` 模型加载期即时转 `Q4_INT` 跑 INT8 CoopMat（推荐离线 `repack-q4-sq` 省去加载转换时间） |
+| `H3_NO_HEADGROUP_QKV=1` | H3-Video (`Q4_SQ` / `Q8_SQ`) | 关闭默认开启的 `H3HeadGroupAttention` 头分组融合注意力（仅用于 A/B 对比调试；默认开启可省 **0.4–1.56 GB** 显存并提速 ~3%） |
 | `ZIMAGE_W8A8_INT8=1` | Z-Image-Turbo (`Q8_0`) | 开启 `16×16×32` INT8 CoopMat 加速 |
 | `H3IMAGE_ROUGH_MODE` | H3-Image | `0`（全精度）~ `3`（激进复用），默认 `2`（画质几乎无损且提速显著） |
 | `H3VIDEO_VRAM_BUDGET_MB` | H3-Video | 手动限制视频子进程显存预算（MB），防止多任务抢占导致 OOM |
@@ -330,6 +331,7 @@ bun run build:native
 - [x] 纯 Rust 流式离线 `repack-q4-sq`（零下载将 `Q4_1` 重打包为 `Q4_SQ`，显存直降 2.34 GB）
 - [x] 独立 Tauri v2 本地免登录桌面客户端（`desktop/`）+ Three.js 3D 舞台（`.glb` + DeepSeek AI 搭景）+ 本地设置 UI
 - [x] **H3-Video 单卡 16GB 长视频突破（单次 20s 零换页 + `H3-Image` 无损 BF16 VAE）**：Flat-VRAM MultiDiffusion 滑窗（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）+ CoopMat `pack1` Radial 稀疏注意力 + `--strict-vram` 零 PCIe 硬门禁 + `H3-Image` VAE Decoder BF16 CoopMat（`1024×1024` 解码 `< 0.92s`）
+- [x] **H3-Video `H3HeadGroupAttention`（头分组 QKV 零拷贝切片 + 融合 RMSNorm/RoPE/Permute/Scatter Shader）**：在 50 层 DiT 主注意力中按 `G=8`（短序列）/ `G=4`（长序列 `>24K` token）自适应分组执行 `W4A8/W8A8` CoopMat QKV 投影与 FlashAttention，实测 `896×512 · 73f` 省 **`416 MiB`** 且 DiT 稳态提速 **`+2.9%`**，`896×512 · 243f`（10.1 秒纯单窗、不滑窗）狂省 **`1,559 MiB`（-26.2% workspace）**，直接将 16GB 显卡 10 秒单窗从被迫 PCIe 换页变为 **100% 显存常驻（`0 MiB` 换页）**
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局

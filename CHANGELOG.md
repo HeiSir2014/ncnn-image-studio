@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.5.1] - 2026-12-10
+
+### Added
+- **H3-Video `H3HeadGroupAttention` (Head-Grouped Zero-Copy QKV Slicing + Fused Vulkan Compute Shaders)** (`h3-ncnn-vulkan`):
+  - Zero-copy `n_offset` row-sliced `W4A8` / `W8A8` INT8 Cooperative Matrix QKV projection in `QuantGemm`, adaptively grouping the 56 attention heads into `G=8` (short sequences) or `G=4` (`>24K` tokens) with single-`act_i8` reuse on long sequences.
+  - Three fused Vulkan compute shaders (`RMSNorm + RoPE + HeadPermute`, `V-Permute`, and `ScatterOut`) eliminating 11 intermediate memory-bound layers per DiT block and preserving full FP32 precision between Q/K RMSNorm and RoPE.
+  - Direct `pack1` CoopMat FlashAttention dispatch (`run_direct_attention_group`) and exact `shape_memory` workspace budget accounting (`--strict-vram` / `plan_memory`).
+  - **Benchmarks (RTX 4070 Ti SUPER 16 GB · `h3-turbo8-q4sq`)**:
+    - `896×512 · 73f` (3s): DiT workspace drops **`1,915 → 1,499 MiB` (-416 MiB / -21.7%)** while steady-state DiT speeds up **`+2.9%`** (`8.56–8.58 → 8.31–8.32 s/step`).
+    - `896×512 · 243f` (**10.1s single-window**, no sliding window): DiT workspace drops **`5,958 → 4,399 MiB` (-1,559 MiB / -26.2%)**, turning 10s single-window generation on 16 GB GPUs from PCIe-paged (`3,304 MiB` RAM) into **100% VRAM resident (`0 MiB` paging)**.
+    - `1344×768 · 121f` (5s 768p): DiT workspace drops **`6,798 → 5,249 MiB` (-1,549 MiB)**, cutting paged weights by **82%**.
+  - Optional debug toggle `H3_NO_HEADGROUP_QKV=1` for A/B comparison; automatic graceful fallback for LoRA and rough-mode graphs.
+- **FL2VA First-Frame Conditioning in MultiDiffusion Sliding Window**: `--md-window` (`pin` / `warmup`) now supports single first-frame keyframe conditioning (`-t fl2va -i keyframe.png`).
+
+---
+
 ## [0.4.1] - 2026-12-08
 
 ### Added
