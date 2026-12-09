@@ -46,6 +46,11 @@ const history = new HistoryStore(dbPath, cfg.staticDir);
 const hostMetrics = new SystemMetricsSampler(cfg.staticDir);
 
 async function createLocalRegistry(): Promise<EngineRegistry> {
+  if (!process.env.NCNN_PREVIEW_DIR) {
+    const livePreviewDir = path.resolve(cfg.staticDir, ".live_preview");
+    fs.mkdirSync(livePreviewDir, { recursive: true });
+    process.env.NCNN_PREVIEW_DIR = livePreviewDir;
+  }
   // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
   const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }, { createH3ImageDriverFactory }] = await Promise.all([
     import("./native"),
@@ -412,6 +417,30 @@ if (cfg.role === "worker") {
               onlineWorkers: clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) : 1,
             })),
           });
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/live-preview") {
+          const runningJob = history.list(8, 0).find((j) => j.status === "running");
+          if (!runningJob) {
+            return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+          }
+          const previewDir = process.env.NCNN_PREVIEW_DIR || path.resolve(cfg.staticDir, ".live_preview");
+          const previewPath = path.join(previewDir, "latest.png");
+          try {
+            const st = fs.statSync(previewPath);
+            if (st.mtimeMs >= runningJob.createdAt && st.size > 0) {
+              return new Response(Bun.file(previewPath), {
+                headers: {
+                  "Content-Type": "image/png",
+                  "Cache-Control": "no-store, no-cache, must-revalidate",
+                  "X-Content-Type-Options": "nosniff",
+                },
+              });
+            }
+          } catch {
+            // No live preview yet
+          }
+          return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
         }
 
         if (req.method === "GET" && url.pathname === "/api/cluster/workers") {

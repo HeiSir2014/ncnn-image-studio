@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>MiniMax H3：DWD 蒸馏权重 vs Q4SQ 量化 · 交互式可视化科普</title>
+  <style>
+    :root {
+      --bg-light: #f8fafc;
+      --bg-dark: #090d16;
+      --surface-light: #ffffff;
+      --surface-dark: #111827;
+      --surface2-light: #f1f5f9;
+      --surface2-dark: #1e293b;
+      --border-light: #cbd5e1;
+      --border-dark: #2a374f;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #94a3b8;
+      --accent-light: #2563eb;
+      --accent-dark: #38bdf8;
+      --green-light: #15803d;
+      --green-dark: #4ade80;
+      --amber-light: #b45309;
+      --amber-dark: #fbbf24;
+      --red-light: #b91c1c;
+      --red-dark: #f87171;
+      --purple-light: #7c3aed;
+      --purple-dark: #c084fc;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface2: var(--surface2-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --green: var(--green-light);
+      --amber: var(--amber-light);
+      --red: var(--red-light);
+      --purple: var(--purple-light);
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface2: var(--surface2-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+        --green: var(--green-dark);
+        --amber: var(--amber-dark);
+        --red: var(--red-dark);
+        --purple: var(--purple-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface2: light-dark(var(--surface2-light), var(--surface2-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --green: light-dark(var(--green-light), var(--green-dark));
+        --amber: light-dark(var(--amber-light), var(--amber-dark));
+        --red: light-dark(var(--red-light), var(--red-dark));
+        --purple: light-dark(var(--purple-light), var(--purple-dark));
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px 16px 64px;
+    }
+
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    header h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }
+    header p { margin: 0; color: var(--muted); font-size: 14px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+    }
+    .pill.accent { border-color: var(--accent); color: var(--accent); }
+    .pill.purple { border-color: var(--purple); color: var(--purple); }
+    .pill.green { border-color: var(--green); color: var(--green); }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .section-title {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .section-title h2 { margin: 0; font-size: 18px; }
+    .section-title span { font-size: 13px; color: var(--muted); }
+
+    /* Module 1: 2D Matrix */
+    .matrix-layout {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .matrix-layout { grid-template-columns: 1fr; } }
+
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: 110px repeat(3, 1fr);
+      gap: 10px;
+      align-items: stretch;
+    }
+    .axis-hdr {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 8px 6px;
+      border-radius: 10px;
+      background: var(--surface2);
+    }
+    .cell {
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 12px;
+      background: var(--surface2);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+      color: inherit;
+      font: inherit;
+    }
+    .cell:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .cell.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+    }
+    .cell.star { border-color: var(--green); }
+    .cell.star.active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 30%, transparent); }
+    .cell-name { font-weight: 700; font-size: 14px; }
+    .cell-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      width: fit-content;
+    }
+    .tag-ok { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+    .tag-warn { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+    .tag-bad { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+    .cell-meta { font-size: 12px; color: var(--muted); }
+
+    .detail-box {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      background: var(--surface2);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .detail-box h3 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+    .vram-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .vram-label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+    .vram-track {
+      position: relative;
+      height: 18px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--border) 60%, transparent);
+      overflow: hidden;
+    }
+    .vram-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease, background-color 0.25s ease;
+    }
+    .vram-limit {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 66.67%;
+      width: 2px;
+      background: var(--text);
+      opacity: 0.7;
+    }
+    .vram-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .stat .k { font-size: 11px; color: var(--muted); }
+    .stat .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .verdict {
+      font-size: 13px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      border-left: 4px solid var(--accent);
+    }
+
+    /* Module 2: Trajectory Canvas */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    button.btn {
+      padding: 7px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #06131f;
+    }
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      cursor: pointer;
+    }
+    canvas#trajCanvas {
+      width: 100%;
+      height: 310px;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    /* Module 3: Weight Anatomy */
+    .anatomy-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 860px) { .anatomy-grid { grid-template-columns: 1fr; } }
+    .anat-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      background: var(--surface2);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .anat-card h3 { margin: 0; font-size: 15px; }
+    .block-stack { display: flex; flex-direction: column; gap: 6px; }
+    .w-block {
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .w-block.bf16 { border-left: 4px solid var(--red); }
+    .w-block.q4 { border-left: 4px solid var(--green); }
+    .w-block.dwd { border-left: 4px solid var(--purple); }
+    .anat-note { font-size: 12px; color: var(--muted); margin: 0; }
+
+    /* Module 4: 0-VAE vs Full VAE */
+    .vae-flow {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 760px) { .vae-flow { grid-template-columns: 1fr; } }
+    .flow-box {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      background: var(--surface2);
+    }
+    .flow-box h3 { margin: 0 0 10px; font-size: 15px; }
+    .steps-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .step-chip {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .arrow { color: var(--muted); font-weight: 700; }
+    .flow-desc { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>MiniMax H3：DWD 蒸馏权重 vs Q4SQ 量化</h1>
+        <p>一句话本质：<strong>DWD = 教模型 4 步走完的「脑子」（重新蒸馏训练）</strong>，<strong>Q4SQ = 把模型塞进 16GB 显存的「压缩壳」（4-bit 量化）</strong>，两者正交可叠加。</p>
+      </div>
+      <div class="pill-row">
+        <span class="pill green">画质红线主力：h3-turbo8-q4sq</span>
+        <span class="pill purple">4 步极速草图：pi-h3-1.5-4step-dwd</span>
+        <span class="pill accent">零显存实时预览：0-VAE</span>
+      </div>
+    </header>
+
+    <!-- Module 1: Interactive 2D Matrix -->
+    <section class="card">
+      <div class="section-title">
+        <h2>1. 二维坐标系：点击任意组合查看 16GB 显存与速度表现</h2>
+        <span>横轴 = 步数蒸馏（训练新权重） · 纵轴 = 权重精度（量化压缩）</span>
+      </div>
+
+      <div class="matrix-layout">
+        <div class="matrix-grid" role="grid" aria-label="量化与步数蒸馏二维矩阵">
+          <div class="axis-hdr">精度 \ 步数</div>
+          <div class="axis-hdr">50 步<br />原版 Base</div>
+          <div class="axis-hdr">8 步<br />Turbo8 蒸馏</div>
+          <div class="axis-hdr">4 步<br />DWD 蒸馏</div>
+
+          <div class="axis-hdr">BF16 原版<br />(16 bit/参数)</div>
+          <button class="cell" data-id="bf16-50">
+            <span class="cell-name">h3 (原版)</span>
+            <span class="cell-tag tag-bad">爆 16G 显存</span>
+            <span class="cell-meta">~20 GB · 50 步</span>
+          </button>
+          <button class="cell" data-id="bf16-8">
+            <span class="cell-name">h3-turbo8</span>
+            <span class="cell-tag tag-bad">爆 16G 显存</span>
+            <span class="cell-meta">~20 GB · 8 步</span>
+          </button>
+          <button class="cell" data-id="bf16-4">
+            <span class="cell-name">h3 + DWD LoRA</span>
+            <span class="cell-tag tag-bad">仍爆 16G 显存</span>
+            <span class="cell-meta">~20 GB · 4 步</span>
+          </button>
+
+          <div class="axis-hdr">Q4SQ 量化<br />(4.26 bit/参数)</div>
+          <button class="cell" data-id="q4-50">
+            <span class="cell-name">h3-q4sq</span>
+            <span class="cell-tag tag-warn">驻留但太慢</span>
+            <span class="cell-meta">12.2 GB · 50 步</span>
+          </button>
+          <button class="cell star active" data-id="q4-8">
+            <span class="cell-name">★ h3-turbo8-q4sq</span>
+            <span class="cell-tag tag-ok">当前主力最佳实践</span>
+            <span class="cell-meta">12.2 GB · 8 步</span>
+          </button>
+          <button class="cell" data-id="q4-4">
+            <span class="cell-name">h3-q4sq + DWD LoRA</span>
+            <span class="cell-tag tag-warn">须挂 Base 量化底座</span>
+            <span class="cell-meta">12.2 GB · 4 步 · 免 VAE</span>
+          </button>
+        </div>
+
+        <div class="detail-box" id="detailBox">
+          <h3 id="dTitle">★ h3-turbo8-q4sq（当前主力）</h3>
+          <div class="vram-wrap">
+            <div class="vram-label">
+              <span>DiT 显存占用（896×512 · 73f）</span>
+              <span id="dVramText">12.2 / 16.0 GB</span>
+            </div>
+            <div class="vram-track">
+              <div class="vram-fill" id="dVramFill" style="width: 51%; background: var(--green);"></div>
+              <div class="vram-limit" title="RTX 4070 Ti SUPER 16GB 红线"></div>
+            </div>
+            <div class="vram-scale"><span>0 GB</span><span>8 GB</span><span>16 GB 红线</span><span>24 GB</span></div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><div class="k">DiT 步数</div><div class="v" id="dSteps">8 步</div></div>
+            <div class="stat"><div class="k">3s 镜耗时</div><div class="v" id="dTime">~155 s</div></div>
+            <div class="stat"><div class="k">画质红线</div><div class="v" id="dQuality">★★★★★</div></div>
+          </div>
+          <div class="verdict" id="dVerdict">
+            官方 8 步蒸馏权重 + W4A8 INT8 CoopMat 4-bit 量化。16GB 显存 100% 驻留（--strict-vram 零换页），单次 20 秒 896×512 实拍追车与游隼俯冲均已实测通过画质红线。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 2: Animated Trajectory Canvas -->
+    <section class="card">
+      <div class="section-title">
+        <h2>2. 动态对比：为什么 DWD 需要“重新训练”，而不是“压缩原权重”？</h2>
+        <span>把去噪想象成从纯噪点（σ=1.0）走到高清视频（σ=0.0）的山路</span>
+      </div>
+
+      <div class="controls">
+        <button class="btn active" data-mode="all">全部对比</button>
+        <button class="btn" data-mode="base">仅 50 步原版（弯路小碎步）</button>
+        <button class="btn" data-mode="turbo8">仅 8 步 Turbo8（拉直折线）</button>
+        <button class="btn" data-mode="dwd4">仅 4 步 DWD（大跨步直达）</button>
+        <label class="toggle-label">
+          <input type="checkbox" id="q4Toggle" checked />
+          叠加 Q4SQ 量化壳（单步提速 2.5× · 显存减半 · 路线不变）
+        </label>
+        <button class="btn" id="replayBtn">↻ 重播动画</button>
+      </div>
+
+      <canvas id="trajCanvas" width="1060" height="310"></canvas>
+
+      <div class="legend">
+        <span><i class="dot" style="background:#f87171;"></i><strong>50 步原版 Base</strong>：沿弯曲轨迹走 50 小步</span>
+        <span><i class="dot" style="background:#4ade80;"></i><strong>8 步 Turbo8 蒸馏</strong>：老师教学生把弯路拉直，8 步稳收画质</span>
+        <span><i class="dot" style="background:#c084fc;"></i><strong>4 步 DWD 蒸馏</strong>：激进 4 大步直达（需专用 LoRA + SolH3DWDHead）</span>
+      </div>
+    </section>
+
+    <!-- Module 3: Weight Anatomy -->
+    <section class="card">
+      <div class="section-title">
+        <h2>3. 权重结构解剖：你硬盘里的文件各自装的是什么？</h2>
+        <span>Q4SQ 改数据格式，DWD 改模型参数语义</span>
+      </div>
+
+      <div class="anatomy-grid">
+        <div class="anat-card">
+          <h3>① 原版 h3（BF16）</h3>
+          <div class="block-stack">
+            <div class="w-block bf16"><span>Transformer 权重</span><span>~20.6 GB (BF16)</span></div>
+            <div class="w-block bf16"><span>每参数精度</span><span>16 bit 浮点</span></div>
+            <div class="w-block bf16"><span>训练目标</span><span>50 步小碎步速度场</span></div>
+          </div>
+          <p class="anat-note">16GB 显卡装不下，必须反复通过 PCIe 从内存换页，实际极慢。</p>
+        </div>
+
+        <div class="anat-card" style="border-color: var(--green);">
+          <h3>② ★ h3-turbo8-q4sq（主力）</h3>
+          <div class="block-stack">
+            <div class="w-block q4"><span>Transformer 权重</span><span>10.3 GB (Q4SQ)</span></div>
+            <div class="w-block q4"><span>硬件加速路径</span><span>W4A8 INT8 CoopMat</span></div>
+            <div class="w-block q4"><span>训练目标</span><span>8 步蒸馏直线轨迹</span></div>
+          </div>
+          <p class="anat-note">同时吃满「8 步蒸馏」+「4-bit 量化驻留 16GB 显存」，画质与速度的黄金平衡点。</p>
+        </div>
+
+        <div class="anat-card" style="border-color: var(--purple);">
+          <h3>③ pi-h3-1.5-4step-dwd</h3>
+          <div class="block-stack">
+            <div class="w-block dwd"><span>LoRA 增量 (基于 Base 50)</span><span>❌ 禁挂 turbo8</span></div>
+            <div class="w-block dwd"><span>SolH3DWDHead (8 层)</span><span>hidden_50 直出像素</span></div>
+            <div class="w-block q4"><span>正确底座</span><span>h3 (Base) 或 h3-q4sq</span></div>
+          </div>
+          <p class="anat-note">基于原版 Base 50 步训练：4 步 LoRA + 绕过 Video VAE 的像素精修头。绝不能叠在 h3-turbo8-q4sq 上（会双重蒸馏错配）。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 4: 0-VAE vs Full VAE -->
+    <section class="card">
+      <div class="section-title">
+        <h2>4. 顺带看懂：0-VAE 实时预览 vs 原版 Video VAE（画质红线）</h2>
+        <span>预览追求零延迟，成片严守零有损</span>
+      </div>
+
+      <div class="vae-flow">
+        <div class="flow-box">
+          <h3>⚡ 0-VAE 实时预览（仅监看 · &lt; 3 ms）</h3>
+          <div class="steps-row">
+            <span class="step-chip">只读 x_t 与 v</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">一步外推 x̂₀</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">24×3 线性矩阵</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">原子写 latest.png</span>
+          </div>
+          <p class="flow-desc">不加载神经网络、0 额外显存、对成品 <strong>0 bit 影响</strong>。第 1 步（~10s）就能判断构图与色彩，不对版直接停掉重抽。</p>
+        </div>
+
+        <div class="flow-box" style="border-color: var(--green);">
+          <h3>🎬 原版 7-latent 重叠平滑 Video VAE（成片红线）</h3>
+          <div class="steps-row">
+            <span class="step-chip">最终干净 Latent</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">原生 7-latent 3D RoPE</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">5 帧重叠线性混合</span>
+            <span class="arrow">→</span>
+            <span class="step-chip">无损高清成片</span>
+          </div>
+          <p class="flow-desc">严守分布内时间 RoPE 与分块边界平滑，绝不为了省几秒做有损跳帧或去重叠，确保 20 秒长镜头无缝丝滑。</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const MODELS = {
+      "bf16-50": {
+        title: "h3（BF16 原版 · 50 步）",
+        vram: 21.8, steps: "50 步", time: "~25+ 分钟", quality: "★★★★★",
+        color: "var(--red)",
+        verdict: "官方原始满血底座。20GB+ 权重远超 16GB 显存，每步都要经 PCIe 反复换页，仅适合 48GB/80GB 数据中心显卡。"
+      },
+      "bf16-8": {
+        title: "h3-turbo8（BF16 · 8 步）",
+        vram: 21.8, steps: "8 步", time: "~6–8 分钟", quality: "★★★★★",
+        color: "var(--red)",
+        verdict: "步数已通过蒸馏降到 8 步，但未做量化，16GB 显卡仍会触发大量 PCIe 换页，瓶颈卡在内存带宽而不是算力。"
+      },
+      "bf16-4": {
+        title: "h3 + pi-h3-1.5-4step-dwd（BF16 · 4 步）",
+        vram: 22.1, steps: "4 步", time: "~4–5 分钟", quality: "★★★★☆",
+        color: "var(--red)",
+        verdict: "虽然 DWD 把步数压到 4 步，但挂在 BF16 底座上依然爆 16GB 显存换页——这就是为什么“只蒸馏不量化”在 16G 卡上仍跑不快。"
+      },
+      "q4-50": {
+        title: "h3-q4sq（Q4SQ 量化 · 50 步）",
+        vram: 12.2, steps: "50 步", time: "~10 分钟", quality: "★★★★★",
+        color: "var(--amber)",
+        verdict: "量化把模型塞进了 16GB 显存，但量化不会减少步数——依然要跑满 50 步，日常使用耗时过长。"
+      },
+      "q4-8": {
+        title: "★ h3-turbo8-q4sq（Q4SQ + 8 步蒸馏 · 当前主力）",
+        vram: 12.2, steps: "8 步", time: "~155 s (3s镜)", quality: "★★★★★",
+        color: "var(--green)",
+        verdict: "官方 8 步蒸馏权重 + W4A8 INT8 CoopMat 4-bit 量化。16GB 显存 100% 驻留（--strict-vram 零换页），单次 20 秒 896×512 实拍追车与游隼俯冲均已实测通过画质红线。"
+      },
+      "q4-4": {
+        title: "h3-q4sq（Base 50 量化版）+ pi-h3-1.5-4step-dwd",
+        vram: 12.2, steps: "4 步", time: "~65–80 s (3s镜)", quality: "★★★★☆",
+        color: "var(--purple)",
+        verdict: "注意底座红线：DWD LoRA 是基于 Base 50 步 h3 训练的，必须挂在 Base h3 或由 Base h3 量化出的 h3-q4sq 上（绝不能挂在 h3-turbo8-q4sq 上，否则双重蒸馏错配）！其 SolH3DWDHead 直接从 DiT hidden_50 解码像素、绕过 Video VAE。"
+      }
+    };
+
+    const cells = document.querySelectorAll(".cell");
+    function selectModel(id) {
+      const m = MODELS[id];
+      cells.forEach((c) => c.classList.toggle("active", c.dataset.id === id));
+      document.getElementById("dTitle").textContent = m.title;
+      document.getElementById("dVramText").textContent = `${m.vram.toFixed(1)} / 16.0 GB` + (m.vram > 16 ? "（爆显存换页）" : "（100% 驻留）");
+      const fill = document.getElementById("dVramFill");
+      fill.style.width = `${Math.min(100, (m.vram / 24) * 100)}%`;
+      fill.style.background = m.color;
+      document.getElementById("dSteps").textContent = m.steps;
+      document.getElementById("dTime").textContent = m.time;
+      document.getElementById("dQuality").textContent = m.quality;
+      const v = document.getElementById("dVerdict");
+      v.textContent = m.verdict;
+      v.style.borderLeftColor = m.color;
+    }
+    cells.forEach((c) => c.addEventListener("click", () => selectModel(c.dataset.id)));
+    selectModel("q4-8");
+
+    // Module 2: Animated Trajectory Canvas
+    const canvas = document.getElementById("trajCanvas");
+    const ctx = canvas.getContext("2d");
+    let mode = "all";
+    let animT = 0;
+    let rafId = null;
+
+    document.querySelectorAll(".controls .btn[data-mode]").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".controls .btn[data-mode]").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        mode = b.dataset.mode;
+        animT = 0;
+      });
+    });
+    document.getElementById("replayBtn").addEventListener("click", () => { animT = 0; });
+    const q4Toggle = document.getElementById("q4Toggle");
+
+    function curvePoint(t, amp) {
+      const x = 90 + t * 880;
+      const y = 165 - Math.sin(t * Math.PI) * amp + Math.sin(t * Math.PI * 2) * (amp * 0.25);
+      return [x, y];
+    }
+
+    function draw() {
+      const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const fg = isDark ? "#e2e8f0" : "#0f172a";
+      const muted = isDark ? "#94a3b8" : "#64748b";
+      const grid = isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.08)";
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle vertical sigma grid
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const x = 90 + i * 220;
+        ctx.beginPath();
+        ctx.moveTo(x, 36);
+        ctx.lineTo(x, 275);
+        ctx.stroke();
+        ctx.fillStyle = muted;
+        ctx.font = "12px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(`σ = ${(1 - i * 0.25).toFixed(2)}`, x, 294);
+      }
+
+      // Start & End badges
+      ctx.fillStyle = fg;
+      ctx.font = "bold 13px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("纯噪点", 90, 26);
+      ctx.fillText("高清视频", 970, 26);
+
+      const speedMul = q4Toggle.checked ? 2.2 : 1.0;
+      animT = Math.min(1, animT + 0.0045 * speedMul);
+
+      const tracks = [
+        { key: "base", steps: 50, amp: 105, color: "#f87171", label: "50 步原版 Base", labelY: 66 },
+        { key: "turbo8", steps: 8, amp: 32, color: "#4ade80", label: "8 步 Turbo8 蒸馏", labelY: 145 },
+        { key: "dwd4", steps: 4, amp: -45, color: "#c084fc", label: "4 步 DWD 蒸馏", labelY: 236 }
+      ];
+
+      tracks.forEach((tr) => {
+        if (mode !== "all" && mode !== tr.key) return;
+        const activeSteps = Math.max(1, Math.floor(animT * tr.steps));
+        ctx.strokeStyle = tr.color;
+        ctx.lineWidth = tr.key === "base" ? 2 : 3;
+        ctx.beginPath();
+        for (let i = 0; i <= activeSteps; i++) {
+          const [x, y] = curvePoint(i / tr.steps, tr.amp);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Draw step dots
+        for (let i = 0; i <= activeSteps; i++) {
+          const [x, y] = curvePoint(i / tr.steps, tr.amp);
+          ctx.fillStyle = tr.color;
+          ctx.beginPath();
+          ctx.arc(x, y, tr.key === "base" ? 2.5 : (tr.key === "turbo8" ? 5 : 7), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Track label
+        ctx.fillStyle = tr.color;
+        ctx.font = "bold 12px system-ui";
+        ctx.textAlign = "left";
+        ctx.fillText(`${tr.label}（已走 ${activeSteps}/${tr.steps} 步）`, 110, tr.labelY);
+      });
+
+      // Q4 badge on canvas
+      ctx.fillStyle = q4Toggle.checked ? "#4ade80" : muted;
+      ctx.font = "bold 12px system-ui";
+      ctx.textAlign = "right";
+      ctx.fillText(
+        q4Toggle.checked ? "Q4SQ 量化壳：ON（单步 2.5× 加速 · 显存减半 · 步数与路线不变）" : "Q4SQ 量化壳：OFF（BF16 原始体积）",
+        1038,
+        26
+      );
+
+      rafId = requestAnimationFrame(draw);
+    }
+
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", () => {});
+    draw();
+  </script>
+</body>
+</html>

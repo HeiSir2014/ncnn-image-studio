@@ -4705,7 +4705,7 @@
           const partialFile = item.files && item.files[0];
           const stageHtml = partialFile
             ? `<img src="/files/${encodeURIComponent(partialFile)}" loading="lazy" decoding="async" /><span class="tag tl" style="background:rgba(245,158,11,0.85);color:#0b0d12;">⏳ 生成中 (${item.files.length} 张已出)</span>`
-            : `<div class="card-running-stage"><div class="spinner"></div><div style="font-size:13px;font-weight:600;">正在生成中...</div><div style="font-size:11px;color:#94a3b8;">点击查看任务参数与提示词</div></div><span class="tag tl" style="background:rgba(245,158,11,0.85);color:#0b0d12;">⏳ running</span>`;
+            : `<div class="card-running-stage" style="position:relative;overflow:hidden;"><img class="live-dit-preview" src="/api/live-preview?t=${Date.now()}" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#0b0d12;opacity:0.92;z-index:1;" onload="if(this.naturalWidth>0)this.style.display='block'" onerror="this.style.display='none'" /><div class="spinner" style="position:relative;z-index:2;"></div><div style="font-size:13px;font-weight:600;position:relative;z-index:2;text-shadow:0 1px 4px rgba(0,0,0,0.8);">正在生成中...</div><div style="font-size:11px;color:#cbd5e1;position:relative;z-index:2;text-shadow:0 1px 4px rgba(0,0,0,0.8);">0-VAE DiT 实时预览</div></div><span class="tag tl" style="background:rgba(245,158,11,0.85);color:#0b0d12;z-index:3;">⏳ running</span>`;
           card.innerHTML = `
             <div class="card-img-wrap">
               ${stageHtml}
@@ -4723,6 +4723,14 @@
           card.onclick = () => openViewerForRecord(item);
           recent.appendChild(card);
         });
+        if (!window._liveDitPreviewTimer) {
+          window._liveDitPreviewTimer = setInterval(() => {
+            const imgs = document.querySelectorAll("img.live-dit-preview");
+            if (!imgs.length) return;
+            const ts = Date.now();
+            imgs.forEach((im) => { im.src = `/api/live-preview?t=${ts}`; });
+          }, 1200);
+        }
         flat.slice(0, Math.max(1, RECENT_LIMIT - Math.min(runningItems.length, 4))).forEach((entry, idx) => {
           const card = renderCard(entry, idx);
           const wrap = card.querySelector(".card-img-wrap");
