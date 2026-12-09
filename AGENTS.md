@@ -39,7 +39,9 @@
 ## 本仓库硬性约束（ncnn-image-studio）
 
 - **严格零 Python 栈**：推理与服务全链路基于 `C++17 (ncnn-vulkan C ABI) + Rust (napi-rs) + Bun (TypeScript)`，不引入 Python 运行时或 Python Binding。
-- **Submodule 推送顺序**：修改 `qwenimage-ncnn-vulkan/` 子模块时，必须先在子模块 `develop` 分支 commit 并 push 到远端，再在主仓库提交更新后的子模块指针，避免 CI `submodules: recursive` 拉取失败。
+- **画质红线与视频质量红线**：任何推理提速、量化或显存优化均不得以牺牲画质、色彩准确度、时序连贯性、分布内 RoPE 精度或重叠平滑衔接为代价；所有图像/视频改动必须经肉眼抽帧质检确认后才能交付。
+- **双语文档与 Roadmap 强同步**：凡更新 `README.md`（新特性、实测数据、Showcase、版本变更等），**必须同步更新** `README.en.md` 以及两份文档中的 **Roadmap** 章节（勾选已完成项、补入新规划项），禁止中英文或路线图脱节。
+- **全子模块推送顺序与节奏**：修改 `h3-ncnn-vulkan/`、`h3image-ncnn-vulkan/`、`qwenimage-ncnn-vulkan/`、`zimage-ncnn-vulkan/` 任一子模块时，必须先在子模块 `develop` 分支 commit 并 push 到远端，再在主仓库提交更新后的子模块指针，避免 CI `submodules: recursive` 拉取失败；开发调试阶段未经用户明确确认不擅自 `git push`。
 - **隐私与安全红线**：绝不将 `.env`、`server/.env.*`、`logs/`、`*.old`、私有 IP、个人主机名、真实内网/公网域名或 API Key / Token 写入代码、文档、提交信息或 Release 说明。
 - **最小验证门禁**：
   - 修改 `server/src/` 或 `server/ui/` 后，必须通过 `cd server && bun x tsc --noEmit`；

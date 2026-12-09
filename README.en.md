@@ -1,64 +1,79 @@
+<div align="center">
+
 # ncnn-image-studio
 
 [简体中文](README.md) | **English**
 
-A **zero-Python, full-stack local AI Image & Audio-Synced Video Studio + Heterogeneous Distributed Inference Cluster** for consumer Vulkan GPUs (**NVIDIA / AMD / Intel / Apple Silicon**).
+**Zero-Python Full-Stack Local AI Image & Audio-Synced Video Studio for Consumer Vulkan GPUs**
 
-Built end-to-end on **C++17 (`ncnn-vulkan` + extended `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core kernels) + Rust (`napi-rs` + native model converter & SmoothQuant quantizer) + Bun (TypeScript)** — driving 4 generative engines and dual-mode smart cutout under one unified Studio WebUI, Tauri v2 Desktop App, and OpenAI-compatible API. On a single **16 GB consumer GPU**, generate **2K cinematic stills** and **1344×768 48kHz audio-synced short films** completely offline.
+`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant)` · `Bun (TypeScript)` · `Tauri v2`
 
-> **Open-Source Engine Matrix (100% Pure C++17 / Vulkan, Zero Python)**:
-> - **Studio Monorepo**: [HeiSir2014/ncnn-image-studio](https://github.com/HeiSir2014/ncnn-image-studio)
-> - **MiniMax H3 Video Engine**: [HeiSir2014/h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan)
-> - **MiniMax H3-Image Engine**: [HeiSir2014/h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan)
-> - **Qwen-Image-2.1 Engine**: [HeiSir2014/qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan)
-> - **Z-Image-Turbo Engine**: [HeiSir2014/zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan)
+[Studio Monorepo](https://github.com/HeiSir2014/ncnn-image-studio) ·
+[h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan) ·
+[h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
+[qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
+[zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
+[v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)
 
-<p align="center">
-  <img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — Zero-Python Consumer-GPU Image & Video Studio" width="100%" />
-</p>
+<img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — Zero-Python Consumer-GPU Image & Video Studio" width="92%" />
+
+</div>
+
+> On a single **16 GB consumer GPU** with **0 MiB RAM/PCIe paging**, generate **2K cinematic stills**, **single-call 20s 48kHz audio-synced videos**, and **`< 3ms` live denoising previews** completely offline.
 
 ---
 
-## 🎬 Showcase (100% Local on a Single RTX 4070 Ti SUPER 16 GB)
+## 🎬 Showcase (RTX 4070 Ti SUPER 16 GB · 100% Local Zero-Python)
 
-> Every still image and audio-synced video below was generated **100% locally with zero Python** on a single **16 GB consumer GPU** (`0 MiB` disk paging). All prompts, seeds, and parameters are archived in [docs/showcase/manifest.json](docs/showcase/manifest.json) and [docs/showcase/xianxia_60s.json](docs/showcase/xianxia_60s.json).
+### 1. `v0.5.0` Single-Call 20s Flat-VRAM Long Video (`h3-turbo8-q4sq` · `896×512` · `--strict-vram` Zero Paging)
 
-### 1. MiniMax H3-Video Quantization Tech Vlog, Short Film & 4-Genre Showreel (YouTube & Bilibili)
+> Single-command **20s (481f @ 24fps) audio-synced video** (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE). Click to play inline; high-bitrate originals in [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0):
 
-> **🔥 Featured Showcase Vlog (100% Local Zero-Python · 206GB → 24GB + 5-Outfit Snap Transformation & Code-Motion)**
+**1. 180m Battle-Damaged Red Mech vs. Quadruped Kaiju (`mech-at-the-intersection` · 20s zero drift)**
 
-<p align="center">
-  <a href="https://youtu.be/rISsFNBH56E">
-    <img src="docs/showcase/vlog_3min/cover_16x9.webp" alt="206GB to 24GB! Local Zero-Python ncnn H3 Vulkan Quantization + 5-Outfit Snap Vlog" width="88%" />
-  </a>
-</p>
+https://github.com/user-attachments/assets/2a11c83a-a8bd-4279-afd2-3ac7d4fc0db7
 
-<p align="center">
-  <b>Watch Full 1080P Video</b>:
-  <a href="https://youtu.be/rISsFNBH56E">▶️ YouTube (rISsFNBH56E)</a> ·
-  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">📺 Bilibili (BV1VmkZzyEfQ)</a> ·
-  <a href="docs/showcase/vlog_3min/README.md">📂 Full Open-Source Scripts & Storyboard</a>
-</p>
+<details>
+<summary><b>▶️ Expand 3 more 20s inline demos (1971 Car Chase / Falcon Market Dive / Chinese Flower Shop)</b></summary>
 
-| *Snowy Night Sword Duel* — 20-Shot 60s Xianxia Short Film | 4-Genre 24s Cinematic Showreel (8 Shots) |
-| :---: | :---: |
-| [![Watch on YouTube — Snowy Night Sword Duel 60s](docs/showcase/xianxia_60s_cover_16x9.webp)](https://youtu.be/KaniSNNxAP8) | [![Watch on YouTube — 4-Genre 24s Showreel](docs/showcase/showreel_grid.webp)](https://youtu.be/Yehbt8oLFCQ) |
-| **Watch Full Video**: [▶️ YouTube](https://youtu.be/KaniSNNxAP8) · [📺 Bilibili](https://www.bilibili.com/video/BV1H8kdzEEFx/) | **Watch Full Video**: [▶️ YouTube](https://youtu.be/Yehbt8oLFCQ) · [📺 Bilibili](https://www.bilibili.com/video/BV1JYkdzjEU7/) |
-| 20-shot chained `FL2VA` · native synced Chinese dialogue & pentatonic score · Qwen-Image-2.1 2-ref locked cover · [Script](docs/showcase/xianxia_60s.json) | Noir Detective / Xianxia / Rainy Drama / Hard Sci-Fi · 48kHz stereo audio-video sync · [Manifest](docs/showcase/manifest.json) |
+**2. 1971 San Francisco Daytime Car Chase (`seventies-car-chase` · 35mm film)**
 
-### 2. MiniMax H3-Image (2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler)
+https://github.com/user-attachments/assets/79c9024b-4274-494e-9b61-9efcf255d8c6
+
+**3. Peregrine Falcon Sunrise Dive into Street Market (`falcon-market-dive` · FPV one-take)**
+
+https://github.com/user-attachments/assets/ee672f66-7ba5-49a6-bc5a-48685eeeee72
+
+**4. Chinese Morning Flower Shop One-Take (`flower-shop-walk` · consistent face, coat & peonies)**
+
+https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
+
+</details>
+
+### 2. Full-Length 1080P Productions (YouTube & Bilibili)
+
+- **MiniMax H3-Video Quantization Tech Vlog (3m · 5-Outfit Snap Transformation)**: [▶️ YouTube](https://youtu.be/rISsFNBH56E) · [📺 Bilibili](https://www.bilibili.com/video/BV1VmkZzyEfQ/) · [📂 Open-Source Scripts & Storyboard](docs/showcase/vlog_3min/README.md)
+- ***Snowy Night Sword Duel* (20-Shot 60s Xianxia Short Film)**: [▶️ YouTube](https://youtu.be/KaniSNNxAP8) · [📺 Bilibili](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [📂 Script](docs/showcase/xianxia_60s.json)
+- **4-Genre Cinematic Showreel (24s · 8 Shots)**: [▶️ YouTube](https://youtu.be/Yehbt8oLFCQ) · [📺 Bilibili](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [📂 Manifest](docs/showcase/manifest.json)
+
+<details>
+<summary><b>🖼️ Expand Image Engine Gallery (H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo)</b></summary>
+
+#### MiniMax H3-Image (2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler)
 
 | Noir Detective (`seed=101`) | Xianxia Swordswoman (`seed=202`) |
 | :---: | :---: |
-| ![Noir Detective](docs/showcase/h3img_01_noir.webp) | ![Xianxia Swordswoman](docs/showcase/h3img_02_xianxia.webp) |
+| <img src="docs/showcase/h3img_01_noir.webp" alt="Noir Detective" width="100%" /> | <img src="docs/showcase/h3img_02_xianxia.webp" alt="Xianxia Swordswoman" width="100%" /> |
 | **Rainy Emotional Drama (`seed=303`)** | **Hard Sci-Fi Explorer (`seed=404`)** |
-| ![Emotional Drama](docs/showcase/h3img_03_drama.webp) | ![Hard Sci-Fi](docs/showcase/h3img_04_scifi.webp) |
+| <img src="docs/showcase/h3img_03_drama.webp" alt="Emotional Drama" width="100%" /> | <img src="docs/showcase/h3img_04_scifi.webp" alt="Hard Sci-Fi" width="100%" /> |
 
-### 3. Qwen-Image-2.1 (Bilingual Typography) & Z-Image-Turbo (Fast Concept Art)
+#### Qwen-Image-2.1 (Bilingual Typography) & Z-Image-Turbo (Fast Concept Art)
 
-| Qwen-Image-2.1 Calligraphy Poster (`896×1280`) | Z-Image-Turbo Cyber Rain (`1024×1024`) | Z-Image-Turbo Immortal Peaks (`1024×1024`) |
+| Qwen-Image-2.1 Poster (`896×1280`) | Z-Image-Turbo Cyber Rain (`1024×1024`) | Z-Image-Turbo Immortal Peaks (`1024×1024`) |
 | :---: | :---: | :---: |
-| ![Xianxia Poster](docs/showcase/qwen_01_xianxia_poster.webp) | ![Cyber Alley](docs/showcase/zimg_01_cyber_alley.webp) | ![Immortal Peaks](docs/showcase/zimg_02_immortal_peaks.webp) |
+| <img src="docs/showcase/qwen_01_xianxia_poster.webp" alt="Xianxia Poster" height="260" /> | <img src="docs/showcase/zimg_01_cyber_alley.webp" alt="Cyber Alley" height="260" /> | <img src="docs/showcase/zimg_02_immortal_peaks.webp" alt="Immortal Peaks" height="260" /> |
+
+</details>
 
 ---
 
@@ -171,22 +186,22 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
 ---
 
+## 🗺️ Roadmap
+
+- [x] **16GB Single-GPU 20s Flat-VRAM Long Video & Lossless `H3-Image` BF16 VAE**: Flat-VRAM MultiDiffusion sliding window (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE) + CoopMat `pack1` Radial sparse attention + `--strict-vram` zero-PCIe guard + `H3-Image` BF16 CoopMat VAE Decoder (`< 0.92s` @ `1024×1024`)
+- [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:
+  - [x] `< 3ms` VAE-free live preview (0-VAE linear `Latent2RGB` projection): shipped across all 4 native engines (`h3` / `h3image` / `qwenimage` / `zimage`, atomic writes) + Studio WebUI 1.2s live polling
+  - [ ] **Level 1 Early Abort & Latent Branching**: cancel bad seeds at Step 1 or fork multiple endings from a Step 2 `x_t` snapshot
+  - [ ] **Level 2 Live Prompt Hot-Swap**: steer lighting, props, and acting mid-denoise while preserving macro camera motion
+  - [ ] **Level 3 Spatio-Temporal Mask Locking & Inpainting**: freeze good time/space regions and re-noise only flawed segments
+
+---
+
 ## 📚 Technical Docs & Credits
 
 - [System Architecture](docs/architecture.md) · [Docs Index](docs/README.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA Profiling Report](docs/bf16-profiling-report.md)
 - [10-Item SOTA Evaluation Report](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan Research](docs/sdcpp-vs-ncnn-research.md)
-
-## 🗺️ Roadmap
-
-- [x] **16GB Single-GPU 25–30s Long Video (100% VRAM Resident)**: CoopMat `pack1` Radial block-sparse attention + RIFLEx long-video RoPE + BF16 CoopMat Video VAE (2.4× faster) + `.raw.mkv` fast uncompressed output + `--strict-vram` zero-PCIe guard
-- [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:
-  - [ ] `<2ms` VAE-free live preview via fitted H3 `24×3 Latent2RGB` projection streamed per DiT step to Studio UI
-  - [ ] **Level 1 Early Abort & Latent Branching**: cancel bad seeds at Step 1 or fork multiple endings from a Step 2 `x_t` snapshot
-  - [ ] **Level 2 Live Prompt Hot-Swap**: steer lighting, props, and acting mid-denoise while preserving macro camera motion
-  - [ ] **Level 3 Spatio-Temporal Mask Locking & Inpainting**: freeze good time/space regions and re-noise only flawed segments
-
----
 
 **Credits**: [Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1), Z-Image-Turbo, MiniMax H3, BiRefNet, [nihui](https://github.com/nihui) (`*-ncnn-vulkan`), and [Tencent/ncnn](https://github.com/Tencent/ncnn).

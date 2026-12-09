@@ -1,89 +1,79 @@
+<div align="center">
+
 # ncnn-image-studio
 
 **简体中文** | [English](README.en.md)
 
-面向消费级 Vulkan GPU（**NVIDIA / AMD / Intel / Apple Silicon**）的**零 Python 全栈 AI 图像与音画同步视频工作台及异构分布式推理集群**。
+**面向消费级 Vulkan GPU（NVIDIA / AMD / Intel / Apple Silicon）的零 Python 全栈 AI 图像与音画同步视频工作台**
 
-全链路基于 **C++17 (`ncnn-vulkan` + 扩展开发的 `QuantGemm` / `INT8 16×16×32` CoopMat Tensor Core 算子) + Rust (`napi-rs` + 原生模型转换/SmoothQuant 量化器) + Bun (TypeScript)** 打造，在一套统一的 Studio WebUI 与 OpenAI 兼容接口下，原生驱动四大生成引擎与双模智能抠图，让单张 **16 GB 消费级显卡**即可流畅生成 **2K 电影级静帧** 与 **1344×768 48kHz 音画同步微短剧**。
+`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant)` · `Bun (TypeScript)` · `Tauri v2`
 
-> **核心引擎开源矩阵（全部支持纯 C++17 / Vulkan 零 Python 本地推理）**：
-> - **Studio 工作室主仓库**：[HeiSir2014/ncnn-image-studio](https://github.com/HeiSir2014/ncnn-image-studio)
-> - **MiniMax H3 视频引擎**：[HeiSir2014/h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan)
-> - **MiniMax H3-Image 生图引擎**：[HeiSir2014/h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan)
-> - **Qwen-Image-2.1 引擎**：[HeiSir2014/qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan)
-> - **Z-Image-Turbo 引擎**：[HeiSir2014/zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan)
+[Studio 主仓](https://github.com/HeiSir2014/ncnn-image-studio) ·
+[h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan) ·
+[h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
+[qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
+[zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
+[v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)
 
-<p align="center">
-  <img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — 零 Python · 消费级显卡全能影音引擎" width="100%" />
-</p>
+<img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — 零 Python · 消费级显卡全能影音引擎" width="92%" />
+
+</div>
+
+> 单张 **16 GB 消费级显卡**、**0 MiB 内存分页（不走 PCIe 交换）**，本地离线直出 **2K 电影级静帧**、**单次 20 秒 48kHz 音画同步视频** 与 **`< 3ms` 实时去噪预览**。
 
 ---
 
-## 🎬 效果展示（Showcase · 单张 RTX 4070 Ti SUPER 16 GB 全原创实测）
+## 🎬 效果展示（RTX 4070 Ti SUPER 16 GB · 100% 本地零 Python 实测）
 
-> 以下全部静帧与音画同步视频均由本仓库 **100% 本地零 Python** 在单张 **16 GB 消费级显卡** 上直出（`0 MiB` 磁盘分页），所有 Prompt、Seed 与参数均已持久化至 [docs/showcase/manifest.json](docs/showcase/manifest.json) 与 [docs/showcase/xianxia_60s.json](docs/showcase/xianxia_60s.json)。
+### 1. `v0.5.0` 单次 20 秒纯显存长视频（`h3-turbo8-q4sq` · `896×512` · `--strict-vram` 零换页）
 
-### 1. MiniMax H3-Video 技术实测 Vlog、音画同步微短剧 & 四题材 Showreel（Bilibili & YouTube 双平台正片）
+> 单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE），页面内可直接播放，高码率原片见 [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)：
 
-> **🔥 最新主推实测片（全链路零 Python · 含 5 套响指一镜变装 & Code-Motion 光标演示）**
-
-<p align="center">
-  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">
-    <img src="docs/showcase/vlog_3min/cover_16x9.webp" alt="206G压到24G！16G显卡零Python跑通ncnn H3音画视频+五连响指一镜变装" width="88%" />
-  </a>
-</p>
-
-<p align="center">
-  <b>观看完整 1080P 正片</b>：
-  <a href="https://www.bilibili.com/video/BV1VmkZzyEfQ/">📺 Bilibili 高清（BV1VmkZzyEfQ）</a> ·
-  <a href="https://youtu.be/rISsFNBH56E">▶️ YouTube 高码率（rISsFNBH56E）</a> ·
-  <a href="docs/showcase/vlog_3min/README.md">📂 完整开源脚本与分镜（docs/showcase/vlog_3min）</a>
-</p>
-
-| 《雪夜问剑》20 镜 60 秒原创仙侠短剧 | 四题材 24 秒电影级混剪 Showreel |
-| :---: | :---: |
-| [![《雪夜问剑》60秒仙侠短剧](docs/showcase/xianxia_60s_cover_16x9.webp)](https://www.bilibili.com/video/BV1H8kdzEEFx/) | [![ncnn MiniMax H3 四题材24秒混剪](docs/showcase/showreel_grid.webp)](https://www.bilibili.com/video/BV1JYkdzjEU7/) |
-| **观看正片**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [▶️ YouTube 高码率](https://youtu.be/KaniSNNxAP8) | **观看正片**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [▶️ YouTube 高码率](https://youtu.be/Yehbt8oLFCQ) |
-| 20 镜自动尾帧接力 `FL2VA` · 原生同步中文情感对白 · 五声调式配乐 · Qwen-Image-2.1 双图锁脸 16:9 封面 · [剧本与复现脚本](docs/showcase/xianxia_60s.json) | 黑色雨夜悬疑 / 东方古装仙侠 / 雨夜情绪剧情 / 硬核科幻 4 题材 8 镜 · 48kHz 立体声原生声画同步 · [复现清单](docs/showcase/manifest.json) |
-
-#### 单次 20 秒平显存长视频实测（`v0.5.0` · `h3-turbo8-q4sq` · `896×512` · 16GB 显存 `--strict-vram` 零换页）
-
-> 全部基于 `beatapi/happywan-prompts` 复杂长镜头提示词，单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE），以下均可在页面直接点击播放（高码率原片见 [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)）：
-
-**① 180m 战损红机甲 vs 四足巨兽（`mech-at-the-intersection` · 旧金山单路口 20s 零漂移）**
+**① 180m 战损红机甲 vs 四足巨兽（`mech-at-the-intersection` · 20s 单路口零漂移）**
 
 https://github.com/user-attachments/assets/2a11c83a-a8bd-4279-afd2-3ac7d4fc0db7
 
 <details>
-<summary><b>▶️ 展开观看更多 3 条 20 秒实拍演示（1971 追车 / 游隼日出俯冲集市 / 纯中文花店一镜到底）</b></summary>
+<summary><b>▶️ 展开观看更多 3 条 20 秒内嵌演示（1971 追车 / 游隼俯冲集市 / 清晨花店一镜到底）</b></summary>
 
-**② 1971 旧金山白天追车（`seventies-car-chase` · 35mm 胶片 · 四轮飞坡 + 轮毂盖飞出 + 货车避让）**
+**② 1971 旧金山白天追车（`seventies-car-chase` · 35mm 胶片）**
 
 https://github.com/user-attachments/assets/79c9024b-4274-494e-9b61-9efcf255d8c6
 
-**③ 游隼日出俯冲集市（`falcon-market-dive` · FPV 一镜到底 · 楼顶起跳 → 垂直俯冲 → 集市低空滑行 → 落回手套）**
+**③ 游隼日出俯冲集市（`falcon-market-dive` · FPV 一镜到底）**
 
 https://github.com/user-attachments/assets/ee672f66-7ba5-49a6-bc5a-48685eeeee72
 
-**④ 纯中文清晨花店一镜到底（`flower-shop-walk` · 真人人脸、驼色大衣、左肩托特包与粉色芍药 20s 强一致）**
+**④ 纯中文清晨花店一镜到底（`flower-shop-walk` · 20s 人物与道具强一致）**
 
 https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
 
 </details>
 
-### 2. MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler）
+### 2. 完整成片演示（Bilibili & YouTube 双平台 1080P）
+
+- **MiniMax H3-Video 技术实测 Vlog（3 分钟 · 量化实测 & 五连变装）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1VmkZzyEfQ/) · [▶️ YouTube 高码率](https://youtu.be/rISsFNBH56E) · [📂 开源脚本与分镜](docs/showcase/vlog_3min/README.md)
+- **《雪夜问剑》（20 镜 60 秒原创仙侠短剧）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [▶️ YouTube 高码率](https://youtu.be/KaniSNNxAP8) · [📂 剧本与复现脚本](docs/showcase/xianxia_60s.json)
+- **四题材电影级混剪 Showreel（24 秒 · 8 镜）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [▶️ YouTube 高码率](https://youtu.be/Yehbt8oLFCQ) · [📂 复现清单](docs/showcase/manifest.json)
+
+<details>
+<summary><b>🖼️ 展开查看三大图像引擎实拍样张（H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo）</b></summary>
+
+#### MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler）
 
 | 黑色雨夜悬疑 (`seed=101`) | 东方古装仙侠 (`seed=202`) |
 | :---: | :---: |
-| ![Noir Detective](docs/showcase/h3img_01_noir.webp) | ![Xianxia Swordswoman](docs/showcase/h3img_02_xianxia.webp) |
+| <img src="docs/showcase/h3img_01_noir.webp" alt="Noir Detective" width="100%" /> | <img src="docs/showcase/h3img_02_xianxia.webp" alt="Xianxia Swordswoman" width="100%" /> |
 | **雨夜情绪剧情 (`seed=303`)** | **硬核科幻探索 (`seed=404`)** |
-| ![Emotional Drama](docs/showcase/h3img_03_drama.webp) | ![Hard Sci-Fi](docs/showcase/h3img_04_scifi.webp) |
+| <img src="docs/showcase/h3img_03_drama.webp" alt="Emotional Drama" width="100%" /> | <img src="docs/showcase/h3img_04_scifi.webp" alt="Hard Sci-Fi" width="100%" /> |
 
-### 3. Qwen-Image-2.1（中英双语精准排版） & Z-Image-Turbo（轻量极速概念图）
+#### Qwen-Image-2.1（双语排版） & Z-Image-Turbo（轻量概念图）
 
-| Qwen-Image-2.1 中文书法海报 (`896×1280`) | Z-Image-Turbo 赛博雨夜 (`1024×1024`) | Z-Image-Turbo 东方仙山 (`1024×1024`) |
+| Qwen-Image-2.1 书法海报 (`896×1280`) | Z-Image-Turbo 赛博雨夜 (`1024×1024`) | Z-Image-Turbo 东方仙山 (`1024×1024`) |
 | :---: | :---: | :---: |
-| ![Xianxia Poster](docs/showcase/qwen_01_xianxia_poster.webp) | ![Cyber Alley](docs/showcase/zimg_01_cyber_alley.webp) | ![Immortal Peaks](docs/showcase/zimg_02_immortal_peaks.webp) |
+| <img src="docs/showcase/qwen_01_xianxia_poster.webp" alt="Xianxia Poster" height="260" /> | <img src="docs/showcase/zimg_01_cyber_alley.webp" alt="Cyber Alley" height="260" /> | <img src="docs/showcase/zimg_02_immortal_peaks.webp" alt="Immortal Peaks" height="260" /> |
+
+</details>
 
 ---
 
@@ -339,9 +329,9 @@ bun run build:native
 - [x] 四大引擎 `INT8 16×16×32 → INT32` CoopMat + SmoothQuant（`Q8_SQ` / `Q4_SQ`）落地与实测
 - [x] 纯 Rust 流式离线 `repack-q4-sq`（零下载将 `Q4_1` 重打包为 `Q4_SQ`，显存直降 2.34 GB）
 - [x] 独立 Tauri v2 本地免登录桌面客户端（`desktop/`）+ Three.js 3D 舞台（`.glb` + DeepSeek AI 搭景）+ 本地设置 UI
-- [x] **H3-Video 单卡 16GB 长视频突破（25–30s 100% 显存驻留）**：CoopMat `pack1` Radial 块稀疏注意力 + RIFLEx 长时序 RoPE + BF16 CoopMat Video VAE（2.4× 提速）+ `.raw.mkv` 无压缩高速输出 + `--strict-vram` 零 PCIe 硬门禁
+- [x] **H3-Video 单卡 16GB 长视频突破（单次 20s 零换页 + `H3-Image` 无损 BF16 VAE）**：Flat-VRAM MultiDiffusion 滑窗（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）+ CoopMat `pack1` Radial 稀疏注意力 + `--strict-vram` 零 PCIe 硬门禁 + `H3-Image` VAE Decoder BF16 CoopMat（`1024×1024` 解码 `< 0.92s`）
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
-  - [ ] `<2ms` 免重型 VAE 实时预览：拟合 H3 `24×3 Latent2RGB` 线性投影矩阵，每步 DiT 结束即时推送整片分镜缩略图流到 Studio 前端
+  - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局
   - [ ] **Level 2 中途热切换 Prompt**：在宏观运镜锁定后热替换 `text` 条件继续精修光影、道具与表演情绪
   - [ ] **Level 3 时空画笔局部锁定与重绘**：锁死满意的时间段/画面区域，仅对穿帮区重注噪声局部重绘
