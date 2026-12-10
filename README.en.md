@@ -188,6 +188,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
 ## 🗺️ Roadmap
 
+- [x] **Zero-Dependency Tauri v2 Desktop Client, Gallery UI, Asset Library & Persistent Drafts**: Double-click native app with compiled Sidecar, system tray, resumable local model downloader, signed GitHub Releases auto-updater, full-page Assets/Models/Settings/About views, museum-grade Gallery Lightbox, multi-prompt async queue, and `localStorage + IndexedDB` auto-saved workspace drafts (Create + Video)
 - [x] **16GB Single-GPU 20s Flat-VRAM Long Video & Lossless `H3-Image` BF16 VAE**: Flat-VRAM MultiDiffusion sliding window (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE) + CoopMat `pack1` Radial sparse attention + `--strict-vram` zero-PCIe guard + `H3-Image` BF16 CoopMat VAE Decoder (`< 0.92s` @ `1024×1024`)
 - [x] **H3-Video `H3HeadGroupAttention` (Head-Grouped Zero-Copy QKV Slicing + Fused RMSNorm/RoPE/Permute/Scatter Shaders)**: Adaptively groups the 50 DiT attention blocks into `G=8` (short sequences) or `G=4` (`>24K` tokens) head groups for `W4A8/W8A8` CoopMat QKV projection and `pack1` FlashAttention, cutting `896×512 · 73f` workspace by **`416 MiB`** with **`+2.9%`** steady-state DiT speedup, and slashing `896×512 · 243f` (10.1s single-window, no sliding window) workspace by **`1,559 MiB` (-26.2%)** — turning 10s single-window generation on 16GB GPUs from PCIe-paged into **100% VRAM resident (`0 MiB` paging)**
 - [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:

@@ -329,7 +329,7 @@ bun run build:native
 
 - [x] 四大引擎 `INT8 16×16×32 → INT32` CoopMat + SmoothQuant（`Q8_SQ` / `Q4_SQ`）落地与实测
 - [x] 纯 Rust 流式离线 `repack-q4-sq`（零下载将 `Q4_1` 重打包为 `Q4_SQ`，显存直降 2.34 GB）
-- [x] 独立 Tauri v2 本地免登录桌面客户端（`desktop/`）+ Three.js 3D 舞台（`.glb` + DeepSeek AI 搭景）+ 本地设置 UI
+- [x] 独立 Tauri v2 零依赖双击即用桌面客户端（`desktop/`：内置编译 Sidecar、系统托盘、断点续传模型管理、GitHub Releases 签名自动更新）+ 全屏画廊 UI、素材库（Polyfork 3D / 参考图）与 `localStorage + IndexedDB` 持久化草稿箱
 - [x] **H3-Video 单卡 16GB 长视频突破（单次 20s 零换页 + `H3-Image` 无损 BF16 VAE）**：Flat-VRAM MultiDiffusion 滑窗（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）+ CoopMat `pack1` Radial 稀疏注意力 + `--strict-vram` 零 PCIe 硬门禁 + `H3-Image` VAE Decoder BF16 CoopMat（`1024×1024` 解码 `< 0.92s`）
 - [x] **H3-Video `H3HeadGroupAttention`（头分组 QKV 零拷贝切片 + 融合 RMSNorm/RoPE/Permute/Scatter Shader）**：在 50 层 DiT 主注意力中按 `G=8`（短序列）/ `G=4`（长序列 `>24K` token）自适应分组执行 `W4A8/W8A8` CoopMat QKV 投影与 FlashAttention，实测 `896×512 · 73f` 省 **`416 MiB`** 且 DiT 稳态提速 **`+2.9%`**，`896×512 · 243f`（10.1 秒纯单窗、不滑窗）狂省 **`1,559 MiB`（-26.2% workspace）**，直接将 16GB 显卡 10 秒单窗从被迫 PCIe 换页变为 **100% 显存常驻（`0 MiB` 换页）**
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：

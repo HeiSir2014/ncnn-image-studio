@@ -10,6 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.5.2] - 2026-12-10
+
+### Added
+- **Zero-Dependency Native Tauri v2 Desktop Client (`desktop/`)**:
+  - Bundles standalone `studio-server` Sidecar (`bun build --compile`) + embedded HTML/CSS/JS + native Vulkan engines for true double-click launch without installing Bun.
+  - Dynamic loopback port + per-launch one-time desktop token authentication, read-only resource vs writable user-data directory split, system tray hide/restore, macOS Reopen, native notifications, and GitHub Releases signed auto-updater (with persisted startup auto-check toggle).
+- **Resumable Local Model Manager (`server/src/model_manager.ts`)**:
+  - Full-page model manager with custom storage directory picker, mirror selector (`hf-mirror.com` / `huggingface.co`), HTTP Range resumable downloads, live SSE progress, disk space checks, and zero-restart engine hot-reload.
+- **Full-Page Desktop & WebUI Redesign (`server/ui/index.html`)**:
+  - Collapsible icon-rail sidebar (`80px` symmetric rail on macOS / `68px` on WebUI), full-page Assets / Models / Settings / Logs / About views (zero ugly modal popups), museum-grade Gallery Lightbox with floating glass dock & sticky inspector header, unified SVG close buttons, and browser/mobile back-gesture modal exit.
+  - Multi-prompt async generation queue with real-time shimmering placeholder cards (reconciled with server `running` SSE & `0-VAE` live DiT preview), 8-second duplicate-submission guard, and fixed header/footer action slots.
+- **Asset Library (`server/src/assets_catalog.ts`)**:
+  - Standalone manifest support (Polyfork CC BY 4.0 3D models + curated reference images & prompt recipes) with zero-Referer direct browser loading (`referrerPolicy="no-referrer"`) and automatic proxy fallback.
+- **Auto-Saved Persistent Workspace Drafts (Desktop + WebUI + Mobile)**:
+  - Dual-layer persistence (`localStorage` for Create & Video storyboard/timeline parameters + `IndexedDB` for full-resolution reference images and ControlNet files) with explicit one-click Clear Draft buttons.
+
+---
+
 ## [0.5.1] - 2026-12-10
 
 ### Added
