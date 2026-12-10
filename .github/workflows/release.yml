@@ -66,6 +66,12 @@ jobs:
           cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build -A x64
           cmake --build h3image-ncnn-vulkan/build --target h3image_c --config Release -j 4
 
+      - name: Build FLUX.3 Klein Engine (flux3_c.dll)
+        shell: pwsh
+        run: |
+          cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build -A x64
+          cmake --build flux3-ncnn-vulkan/build --target flux3_c --config Release -j 4
+
       - name: Setup MSYS2 UCRT64 for H3-Video (libvpx/opus)
         uses: msys2/setup-msys2@v2
         with:
@@ -102,6 +108,7 @@ jobs:
           Copy-Item "qwenimage-ncnn-vulkan/build/Release/qwenimage-ncnn-vulkan.exe" "$stage/"
           Copy-Item "zimage-ncnn-vulkan/build/Release/zimage_c.dll" "$stage/"
           Copy-Item "h3image-ncnn-vulkan/build/Release/h3image_c.dll" "$stage/"
+          Copy-Item "flux3-ncnn-vulkan/build/Release/flux3_c.dll" "$stage/"
           Copy-Item "h3-ncnn-vulkan/build/h3-ncnn-vulkan.exe" "$stage/"
           Copy-Item "C:\Windows\System32\vcomp140.dll" "$stage/"
           Copy-Item "server/native/target/release/qwenimage_native.dll" "$stage/qwenimage_native.node"
@@ -145,6 +152,11 @@ jobs:
           cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build h3image-ncnn-vulkan/build --target h3image_c -j "$(nproc)"
 
+      - name: Build FLUX.3 Klein Engine (libflux3_c.so)
+        run: |
+          cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build flux3-ncnn-vulkan/build --target flux3_c -j "$(nproc)"
+
       - name: Build MiniMax H3-Video Engine (h3-ncnn-vulkan)
         run: |
           cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -162,9 +174,10 @@ jobs:
           cp qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan "$STAGE/"
           cp zimage-ncnn-vulkan/build/libzimage_c.so "$STAGE/"
           cp h3image-ncnn-vulkan/build/libh3image_c.so "$STAGE/"
+          cp flux3-ncnn-vulkan/build/libflux3_c.so "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp server/native/target/release/libqwenimage_native.so "$STAGE/qwenimage_native.node"
-          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/h3-ncnn-vulkan"
+          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/h3-ncnn-vulkan"
           tar -czf dist/ncnn-image-studio-native-linux-x64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -243,6 +256,9 @@ jobs:
           cmake -S h3image-ncnn-vulkan/src -B h3image-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
           cmake --build h3image-ncnn-vulkan/build --target h3image_c -j "$NCPU"
 
+          cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build flux3-ncnn-vulkan/build --target flux3_c -j "$NCPU"
+
           cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
           cmake --build h3-ncnn-vulkan/build -j "$NCPU"
 
@@ -258,9 +274,10 @@ jobs:
           cp qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan "$STAGE/"
           cp zimage-ncnn-vulkan/build/libzimage_c.dylib "$STAGE/"
           cp h3image-ncnn-vulkan/build/libh3image_c.dylib "$STAGE/"
+          cp flux3-ncnn-vulkan/build/libflux3_c.dylib "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp server/native/target/release/libqwenimage_native.dylib "$STAGE/qwenimage_native.node"
-          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/h3-ncnn-vulkan"
+          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/h3-ncnn-vulkan"
           tar -czf dist/ncnn-image-studio-native-darwin-arm64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -417,6 +434,7 @@ jobs:
             echo "- \`qwenimage_c\` (Qwen-Image-2.1 + BiRefNet_dynamic cutout)"
             echo "- \`zimage_c\` (Z-Image-Turbo)"
             echo "- \`h3image_c\` (MiniMax H3-Image with BF16/INT8 CoopMat)"
+            echo "- \`flux3_c\` (FLUX.3 Klein 5.6B with W4A8 SWAR, INT8 SageAttention, TaylorSeer & 2K/4K pyramid)"
             echo "- \`h3-ncnn-vulkan\` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)"
             echo "- \`qwenimage_native.node\` (Rust napi-rs addon)"
             echo "- **Tauri v2 Desktop App** (\`ncnn-image-studio\` native installer)"
