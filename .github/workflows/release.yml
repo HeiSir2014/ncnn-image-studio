@@ -269,6 +269,7 @@ jobs:
           path: dist/ncnn-image-studio-native-darwin-arm64.tar.gz
 
   build-desktop:
+    needs: [build-windows, build-linux, build-macos-arm64]
     strategy:
       fail-fast: false
       matrix:
@@ -305,18 +306,48 @@ jobs:
         with:
           workspaces: desktop/src-tauri
 
-      - name: Build Tauri v2 Desktop Installer (${{ matrix.platform }})
+      - name: Download Prebuilt Native Engines (${{ matrix.platform }})
+        uses: actions/download-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: native-artifact
+
+      - name: Extract Native Engines (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path native-stage | Out-Null
+          Expand-Archive -Force -Path "native-artifact/ncnn-image-studio-native-win32-x64.zip" -DestinationPath "native-stage"
+          Get-ChildItem native-stage
+
+      - name: Extract Native Engines (Unix)
+        if: matrix.os != 'windows-latest'
+        run: |
+          mkdir -p native-stage
+          tar -xzf native-artifact/ncnn-image-studio-native-${{ matrix.platform }}.tar.gz -C native-stage
+          ls -lh native-stage
+
+      - name: Prepare Sidecar & Build Tauri v2 Desktop Installer (${{ matrix.platform }})
+        shell: bash
         working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           bun install
-          bun run build
+          bun run scripts/prepare-sidecar.ts --native-dir ../native-stage
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            bun run tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            bun run tauri build
+          fi
 
       - name: Collect Desktop Installers (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path desktop-dist | Out-Null
-          Get-ChildItem "desktop/src-tauri/target/release/bundle" -Recurse -Include *.exe,*.msi | ForEach-Object {
+          Get-ChildItem "desktop/src-tauri/target/release/bundle" -Recurse -Include *.exe,*.msi,*.sig,*.zip | ForEach-Object {
             Copy-Item $_.FullName "desktop-dist/$($_.Name)"
           }
           Get-ChildItem desktop-dist
@@ -325,7 +356,7 @@ jobs:
         if: matrix.os != 'windows-latest'
         run: |
           mkdir -p desktop-dist
-          find desktop/src-tauri/target/release/bundle -type f \( -name "*.dmg" -o -name "*.deb" -o -name "*.AppImage" \) -exec cp {} desktop-dist/ \;
+          find desktop/src-tauri/target/release/bundle -type f \( -name "*.dmg" -o -name "*.deb" -o -name "*.AppImage" -o -name "*.app.tar.gz" -o -name "*.sig" \) -exec cp {} desktop-dist/ \;
           ls -lh desktop-dist
 
       - uses: actions/upload-artifact@v4
@@ -345,6 +376,14 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Generate Tauri Updater latest.json (when signed)
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          bun run desktop/scripts/generate-latest-json.ts --tag "$RELEASE_TAG" --dir artifacts --repo "${{ github.repository }}"
 
       - name: Generate SHA256SUMS
         working-directory: artifacts

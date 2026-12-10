@@ -1,17 +1,27 @@
 [package]
 name = "ncnn-image-studio-desktop"
-version = "0.4.0"
+version = "0.5.1"
 edition = "2021"
-description = "Tauri v2 native desktop shell for ncnn-image-studio"
+description = "Tauri v2 native desktop client for ncnn-image-studio"
 
 [lib]
 name = "ncnn_image_studio_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-window-state = "2"
+getrandom = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"

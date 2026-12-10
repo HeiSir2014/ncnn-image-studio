@@ -1,23 +1,26 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ncnn-image-studio",
-  "version": "0.4.1",
+  "version": "0.5.1",
   "identifier": "io.github.heisir2014.ncnn-image-studio",
   "build": {
-    "devUrl": "http://127.0.0.1:8787",
-    "frontendDist": "../dist"
+    "frontendDist": "../../server/ui"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "ncnn-image-studio",
+        "label": "main",
+        "title": "Yt.AGI Studio",
         "width": 1440,
         "height": 920,
         "minWidth": 1024,
         "minHeight": 680,
         "resizable": true,
-        "center": true
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 14, "y": 16 },
+        "hiddenTitle": true
       }
     ],
     "security": {
@@ -27,9 +30,24 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": false,
+    "externalBin": [
+      "binaries/studio-server"
+    ],
+    "resources": [
+      "resources/**/*"
+    ],
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyMzNERDc5RUQ1N0UyMDQKUldRRTRsZnRlZDB6WWh2RzU4Nmpvb3hld1E0VDdTOU9yQmE4QzN5TVBOanZ4L0k4Z2FlRGdZNkMK",
+      "endpoints": [
+        "https://github.com/HeiSir2014/ncnn-image-studio/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

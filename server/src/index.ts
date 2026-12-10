@@ -1,15 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AuthManager } from "./auth";
+import { fetchCachedExternalAsset, loadAssetManifest } from "./assets_catalog";
 import { WorkerAgent } from "./cluster/worker_agent";
 import { SystemMetricsSampler } from "./cluster/sys_metrics";
 import { capabilitiesForFamily, WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
-import { hasCutoutModelFiles, loadConfig } from "./config";
+import { hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
 import { EngineRegistry } from "./engines/registry";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
+import { ModelManager } from "./model_manager";
 import { buildOpenApiSpec } from "./openapi";
 import {
   generate3DBoxSceneWithDeepSeek,
@@ -25,11 +27,21 @@ import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleV
 import type { NativeCutoutEngine } from "./types";
 import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
 
-const cfg = loadConfig();
+let cfg = loadConfig();
 setDefaultCorsOrigin(cfg.corsOrigin);
 
+if (cfg.desktopMode && process.platform === "win32") {
+  const resBin = path.join(cfg.resourceDir, "bin");
+  if (fs.existsSync(resBin)) {
+    process.env.PATH = `${resBin};${process.env.PATH ?? ""}`;
+  }
+}
+
 const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
-const logDir = process.env.QI_LOG_DIR ?? path.resolve(cfg.staticDir, "..", "logs");
+const hasExplicitDataDir = Boolean(process.env.QI_DATA_DIR?.trim());
+const logDir =
+  process.env.QI_LOG_DIR ??
+  (hasExplicitDataDir ? path.join(cfg.dataDir, "logs") : path.resolve(cfg.staticDir, "..", "logs"));
 const logPrefix = cfg.role === "worker" ? "worker" : cfg.role === "gateway" ? "gateway" : "studio";
 const logger = new RotatingLogger({
   dir: logDir,
@@ -41,9 +53,13 @@ const logger = new RotatingLogger({
 });
 
 const dbPath =
-  process.env.QI_DB_PATH ?? path.resolve(cfg.staticDir, "..", "studio_history.sqlite");
+  process.env.QI_DB_PATH ??
+  (hasExplicitDataDir
+    ? path.join(cfg.dataDir, "studio_history.sqlite")
+    : path.resolve(cfg.staticDir, "..", "studio_history.sqlite"));
 const history = new HistoryStore(dbPath, cfg.staticDir);
 const hostMetrics = new SystemMetricsSampler(cfg.staticDir);
+const modelManager = new ModelManager();
 
 async function createLocalRegistry(): Promise<EngineRegistry> {
   if (!process.env.NCNN_PREVIEW_DIR) {
@@ -70,11 +86,15 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
   };
 
   const imagePresets = cfg.presets.filter((p) => p.family !== "h3video");
-  return new EngineRegistry(imagePresets.length > 0 ? imagePresets : cfg.presets, {
-    "qwen-image-2.1": createQwenDriverFactory(sharedBaseConfig),
-    zimage: createZImageDriverFactory(sharedBaseConfig),
-    h3image: createH3ImageDriverFactory(sharedBaseConfig),
-  });
+  return new EngineRegistry(
+    imagePresets.length > 0 ? imagePresets : cfg.presets,
+    {
+      "qwen-image-2.1": createQwenDriverFactory(sharedBaseConfig),
+      zimage: createZImageDriverFactory(sharedBaseConfig),
+      h3image: createH3ImageDriverFactory(sharedBaseConfig),
+    },
+    cfg.modelsInstalled
+  );
 }
 
 async function createLocalCutoutEngine(): Promise<NativeCutoutEngine | null> {
@@ -155,12 +175,15 @@ if (cfg.role === "worker") {
   });
 } else {
   const auth = new AuthManager(cfg);
-  const uiDir = path.resolve(import.meta.dir, "..", "ui");
+  const devUiDir = path.resolve(import.meta.dir, "..", "ui");
+  const uiDir = fs.existsSync(path.join(devUiDir, "index.html"))
+    ? devUiDir
+    : path.join(cfg.resourceDir, "ui");
   const uiIndexPath = path.join(uiDir, "index.html");
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
-  const localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
-  const localVideoRunner =
+  let localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
+  let localVideoRunner =
     cfg.role === "standalone"
       ? new H3VideoRunner({
           binPath: cfg.h3VideoBinPath,
@@ -174,6 +197,71 @@ if (cfg.role === "worker") {
           onLog: (level, msg) => logger[level]("h3video", msg),
         })
       : null;
+
+  const reloadLocalEngines = async (): Promise<void> => {
+    cfg = loadConfig();
+    if (cfg.role !== "standalone") return;
+    localVideoRunner?.unload();
+    localCutout?.unload();
+    const imagePresets = cfg.presets.filter((p) => p.family !== "h3video");
+    localRegistry?.reloadPresets(imagePresets.length > 0 ? imagePresets : cfg.presets, cfg.modelsInstalled);
+    localCutout = await createLocalCutoutEngine();
+    localVideoRunner = new H3VideoRunner({
+      binPath: cfg.h3VideoBinPath,
+      modelDir: cfg.h3VideoModelDir,
+      latentUpscalerDir: cfg.h3LatentUpscalerDir,
+      gpuId: cfg.gpuId,
+      beforeRun: () => {
+        localRegistry?.unloadActive();
+        localCutout?.unload();
+      },
+      onLog: (level, msg) => logger[level]("h3video", msg),
+    });
+    logger.info("models", "Reloaded local engines after model/storage update", {
+      modelsDir: cfg.modelsDir,
+      modelsInstalled: cfg.modelsInstalled,
+      presets: cfg.presets.map((p) => p.id),
+      cutoutAvailable: Boolean(localCutout),
+      videoAvailable: Boolean(localVideoRunner?.available),
+    });
+  };
+
+  const resolveAllowedCorsOrigin = (req: Request): string => {
+    if (!cfg.desktopMode) return cfg.corsOrigin;
+    const origin = req.headers.get("origin")?.trim() ?? "";
+    const allowed = new Set([
+      "tauri://localhost",
+      "http://tauri.localhost",
+      "https://tauri.localhost",
+      `http://127.0.0.1:${cfg.port}`,
+      `http://localhost:${cfg.port}`,
+    ]);
+    return allowed.has(origin) ? origin : cfg.corsOrigin;
+  };
+
+  const applyDesktopCors = (req: Request, res: Response): Response => {
+    if (!cfg.desktopMode) return res;
+    const origin = resolveAllowedCorsOrigin(req);
+    const headers = new Headers(res.headers);
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Credentials", "true");
+    headers.append("Vary", "Origin");
+    return new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  };
+
+  const isDesktopTokenValid = (req: Request, url: URL): boolean => {
+    if (!cfg.desktopMode || !cfg.desktopToken) return true;
+    const authHeader = req.headers.get("authorization") ?? "";
+    const bearer = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    const queryToken = url.searchParams.get("dt")?.trim() ?? "";
+    return bearer === cfg.desktopToken || queryToken === cfg.desktopToken;
+  };
   const hub =
     cfg.role === "gateway"
       ? new WorkerHub({
@@ -224,14 +312,16 @@ if (cfg.role === "worker") {
         return new Response(null, {
           status: 204,
           headers: {
-            "Access-Control-Allow-Origin": cfg.corsOrigin,
+            "Access-Control-Allow-Origin": resolveAllowedCorsOrigin(req),
             "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type, Authorization, X-API-Key, X-Client-Source",
             "Access-Control-Allow-Credentials": "true",
+            Vary: "Origin",
           },
         });
       }
 
+      const handleRequest = async (): Promise<Response> => {
       try {
         // Reverse WebSocket endpoint for GPU Workers (Gateway role)
         if (url.pathname === "/ws/worker") {
@@ -265,7 +355,7 @@ if (cfg.role === "worker") {
             url.pathname === "/favicon.ico")
         ) {
           const assetName = url.pathname === "/assets/logo.png" ? "logo.png" : "favicon.png";
-          const assetFile = Bun.file(path.resolve(import.meta.dir, "..", "ui", assetName));
+          const assetFile = Bun.file(path.join(uiDir, assetName));
           if (await assetFile.exists()) {
             return new Response(assetFile, {
               headers: {
@@ -281,7 +371,7 @@ if (cfg.role === "worker") {
         if (req.method === "GET" && url.pathname.startsWith("/wasm/")) {
           const fname = path.basename(url.pathname);
           if (fname && !fname.includes("..") && /\.(js|wasm)$/i.test(fname)) {
-            const wasmFile = Bun.file(path.resolve(import.meta.dir, "..", "ui", "wasm", fname));
+            const wasmFile = Bun.file(path.join(uiDir, "wasm", fname));
             if (await wasmFile.exists()) {
               const ct = fname.endsWith(".wasm") ? "application/wasm" : "application/javascript; charset=utf-8";
               const cc = fname.endsWith(".wasm") ? "public, max-age=86400" : "no-cache";
@@ -300,7 +390,7 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/cutout", "/works", "/tasks", "/dashboard", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/cutout", "/works", "/tasks", "/assets", "/models", "/settings", "/dashboard", "/nodes", "/docs"]);
         if (req.method === "GET" && url.pathname === "/ui/3dbox.js") {
           const jsFile = Bun.file(path.join(uiDir, "3dbox.js"));
           if (await jsFile.exists()) {
@@ -362,7 +452,7 @@ if (cfg.role === "worker") {
                   headers: {
                     "Content-Type": fname.endsWith(".param") ? "text/plain; charset=utf-8" : "application/octet-stream",
                     "Cache-Control": "public, max-age=31536000, immutable",
-                    "Cross-Origin-Resource-Policy": "same-origin",
+                    "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
                     "X-Content-Type-Options": "nosniff",
                   },
                 });
@@ -391,6 +481,18 @@ if (cfg.role === "worker") {
           return jsonResponse({
             ok: true,
             role: cfg.role,
+            desktopMode: cfg.desktopMode,
+            modelsInstalled: cfg.role === "gateway" ? true : cfg.modelsInstalled,
+            modelsDir: cfg.desktopMode ? cfg.modelsDir : undefined,
+            outputDir: cfg.desktopMode ? cfg.outputRootDir : undefined,
+            dataDir: cfg.desktopMode ? cfg.dataDir : undefined,
+            hfEndpoint: cfg.desktopMode ? cfg.hfEndpoint : undefined,
+            uiFeatures: {
+              auth: auth.enabled && !cfg.desktopMode,
+              cluster: !cfg.desktopMode,
+              apiDocs: !cfg.desktopMode,
+              modelManager: cfg.desktopMode,
+            },
             authRequired: auth.enabled,
             engine: activeDriver.status(),
             capabilities: activeDriver.capabilities,
@@ -419,6 +521,19 @@ if (cfg.role === "worker") {
           });
         }
 
+        // Enforce one-time desktop token for local Sidecar endpoints when running inside Tauri
+        if (
+          cfg.desktopMode &&
+          cfg.desktopToken &&
+          (url.pathname.startsWith("/api/") ||
+            url.pathname.startsWith("/v1/") ||
+            url.pathname.startsWith("/files/") ||
+            url.pathname.startsWith("/wasm-models/")) &&
+          !isDesktopTokenValid(req, url)
+        ) {
+          return errorResponse("Unauthorized desktop token", 401, "authentication_error");
+        }
+
         if (req.method === "GET" && url.pathname === "/api/live-preview") {
           const runningJob = history.list(8, 0).find((j) => j.status === "running");
           if (!runningJob) {
@@ -441,6 +556,199 @@ if (cfg.role === "worker") {
             // No live preview yet
           }
           return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+        }
+
+        // Built-in / Standalone Asset Library catalog & safe cached proxy (Polyfork 3D + starter templates)
+        if (req.method === "GET" && url.pathname === "/api/assets/manifest") {
+          const manifest = await loadAssetManifest(cfg.dataDir);
+          return jsonResponse(manifest);
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/assets/proxy") {
+          const targetUrl = url.searchParams.get("url")?.trim() ?? "";
+          if (!targetUrl) {
+            return errorResponse("Missing url query parameter", 400, "invalid_request_error");
+          }
+          try {
+            const asset = await fetchCachedExternalAsset(targetUrl, cfg.dataDir);
+            return new Response(new Uint8Array(asset.data), {
+              headers: {
+                "Content-Type": asset.contentType,
+                "Cache-Control": "public, max-age=604800, immutable",
+                "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
+              },
+            });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (cfg.desktopMode && req.method === "GET" && url.pathname === "/api/desktop/logs") {
+          const maxLines = Math.min(500, Math.max(20, Number(url.searchParams.get("lines") ?? 200)));
+          const readTail = (filePath: string): string[] => {
+            if (!fs.existsSync(filePath)) return [];
+            try {
+              const raw = fs.readFileSync(filePath, "utf8");
+              return raw.split(/\r?\n/).filter(Boolean).slice(-maxLines);
+            } catch {
+              return [];
+            }
+          };
+          let latestStudioLog = "";
+          if (fs.existsSync(logDir)) {
+            const logFiles = fs
+              .readdirSync(logDir)
+              .filter((f) => f.startsWith("studio-") && f.endsWith(".log"))
+              .sort();
+            if (logFiles.length > 0) {
+              latestStudioLog = path.join(logDir, logFiles[logFiles.length - 1]);
+            }
+          }
+          const bootLogPath = path.join(logDir, "sidecar-boot.log");
+          return jsonResponse({
+            logDir,
+            studioLogFile: latestStudioLog ? path.basename(latestStudioLog) : null,
+            studioLines: latestStudioLog ? readTail(latestStudioLog) : [],
+            bootLines: readTail(bootLogPath),
+          });
+        }
+
+        // Desktop-only Model Manager & Storage endpoints (disabled in public WebUI/Gateway mode)
+        if (cfg.desktopMode && req.method === "GET" && url.pathname === "/api/models/catalog") {
+          return jsonResponse(modelManager.getCatalog(cfg.modelsDir, cfg.hfEndpoint));
+        }
+
+        if (cfg.desktopMode && req.method === "POST" && url.pathname === "/api/models/download") {
+          let body: { packId?: string; hfEndpoint?: string; hfToken?: string };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          const packId = (body.packId ?? "qwen-4step").trim();
+          const hfEndpoint = (body.hfEndpoint?.trim() || cfg.hfEndpoint).replace(/\/+$/, "");
+          if (body.hfEndpoint?.trim()) {
+            saveDesktopUserConfig({ hfEndpoint }, cfg.dataDir);
+            cfg.hfEndpoint = hfEndpoint;
+          }
+          try {
+            modelManager.startDownload({
+              packId,
+              modelsDir: cfg.modelsDir,
+              hfEndpoint,
+              hfToken: body.hfToken?.trim() || process.env.HF_TOKEN?.trim() || undefined,
+              onComplete: async () => {
+                await reloadLocalEngines();
+              },
+            });
+            return jsonResponse({ ok: true, state: modelManager.getState() });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 409, "conflict_error");
+          }
+        }
+
+        if (cfg.desktopMode && req.method === "POST" && url.pathname === "/api/models/download/cancel") {
+          const cancelled = modelManager.cancelDownload();
+          return jsonResponse({ ok: true, cancelled, state: modelManager.getState() });
+        }
+
+        if (cfg.desktopMode && req.method === "GET" && url.pathname === "/api/models/download/stream") {
+          const encoder = new TextEncoder();
+          let unsubscribe: (() => void) | null = null;
+          let heartbeat: ReturnType<typeof setInterval> | null = null;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const send = (payload: unknown) => {
+                try {
+                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+                } catch {
+                  // Stream already closed
+                }
+              };
+              unsubscribe = modelManager.subscribe((st) => send(st));
+              heartbeat = setInterval(() => {
+                try {
+                  controller.enqueue(encoder.encode(": ping\n\n"));
+                } catch {
+                  if (heartbeat) clearInterval(heartbeat);
+                }
+              }, 15_000);
+            },
+            cancel() {
+              if (unsubscribe) unsubscribe();
+              if (heartbeat) clearInterval(heartbeat);
+            },
+          });
+          return new Response(stream, {
+            headers: {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Cache-Control": "no-cache",
+              Connection: "keep-alive",
+            },
+          });
+        }
+
+        if (cfg.desktopMode && req.method === "DELETE" && url.pathname.startsWith("/api/models/")) {
+          const packId = decodeURIComponent(url.pathname.slice("/api/models/".length));
+          try {
+            localVideoRunner?.unload();
+            localRegistry?.unloadActive();
+            localCutout?.unload();
+            const res = modelManager.deletePack(packId, cfg.modelsDir);
+            await reloadLocalEngines();
+            return jsonResponse({
+              ok: true,
+              packId,
+              deletedPaths: res.deletedPaths,
+              modelsInstalled: cfg.modelsInstalled,
+            });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (cfg.desktopMode && req.method === "POST" && url.pathname === "/api/models/storage") {
+          let body: { modelsDir?: string; outputDir?: string; hfEndpoint?: string };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          if (modelManager.getState().active) {
+            return errorResponse("下载进行中，无法更改模型目录，请先暂停下载", 409, "conflict_error");
+          }
+          try {
+            const patch: { modelsDir?: string; outputDir?: string; hfEndpoint?: string } = {};
+            if (typeof body.modelsDir === "string" && body.modelsDir.trim()) {
+              const target = path.resolve(body.modelsDir.trim());
+              fs.mkdirSync(target, { recursive: true });
+              patch.modelsDir = target;
+            }
+            if (typeof body.outputDir === "string" && body.outputDir.trim()) {
+              const target = path.resolve(body.outputDir.trim());
+              fs.mkdirSync(target, { recursive: true });
+              patch.outputDir = target;
+            }
+            if (typeof body.hfEndpoint === "string" && body.hfEndpoint.trim()) {
+              const ep = body.hfEndpoint.trim().replace(/\/+$/, "");
+              if (!/^https?:\/\//i.test(ep)) {
+                throw new Error("镜像地址必须以 http:// 或 https:// 开头");
+              }
+              patch.hfEndpoint = ep;
+            }
+            saveDesktopUserConfig(patch, cfg.dataDir);
+            await reloadLocalEngines();
+            return jsonResponse({
+              ok: true,
+              modelsDir: cfg.modelsDir,
+              outputDir: cfg.outputRootDir,
+              hfEndpoint: cfg.hfEndpoint,
+              modelsInstalled: cfg.modelsInstalled,
+              presets: listPresets().map((p) => ({ id: p.id, label: p.label, family: p.family })),
+            });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
         }
 
         if (req.method === "GET" && url.pathname === "/api/cluster/workers") {
@@ -798,9 +1106,12 @@ if (cfg.role === "worker") {
         if (req.method === "GET" && url.pathname === "/api/settings") {
           return jsonResponse({
             llm: getMaskedDeepSeekSettings(),
-            desktopMode: process.env.QI_DESKTOP_MODE === "1",
+            desktopMode: cfg.desktopMode,
             authRequired: auth.enabled,
-            outputDir: cfg.staticDir,
+            outputDir: cfg.outputRootDir,
+            modelsDir: cfg.desktopMode ? cfg.modelsDir : undefined,
+            dataDir: cfg.desktopMode ? cfg.dataDir : undefined,
+            hfEndpoint: cfg.desktopMode ? cfg.hfEndpoint : undefined,
             role: cfg.role,
           });
         }
@@ -872,7 +1183,7 @@ if (cfg.role === "worker") {
           return new Response(file, {
             headers: {
               "Cache-Control": "private, max-age=604800, immutable",
-              "Cross-Origin-Resource-Policy": "same-origin",
+              "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
               "X-Content-Type-Options": "nosniff",
               Vary: "Cookie, Authorization",
             },
@@ -890,7 +1201,7 @@ if (cfg.role === "worker") {
           }
           const baseHeaders: Record<string, string> = {
             "Cache-Control": "private, max-age=604800, immutable",
-            "Cross-Origin-Resource-Policy": "same-origin",
+            "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
             "X-Content-Type-Options": "nosniff",
             Vary: "Cookie, Authorization",
           };
@@ -939,10 +1250,11 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/cutout") {
+          const currentCutout = localCutout;
           const runCutout: CutoutRunner | null = hub
             ? (opts) => hub.dispatchCutout(opts)
-            : localCutout
-              ? (opts) => localCutout.cutout(opts)
+            : currentCutout
+              ? (opts) => currentCutout.cutout(opts)
               : null;
           return await handleImageCutout(req, runCutout, effectiveCfg, logger, (entry) => {
             history.recordCutoutUsage(entry);
@@ -975,6 +1287,11 @@ if (cfg.role === "worker") {
         logger.error("http", `${req.method} ${url.pathname} failed`, { error: message });
         return errorResponse(message, 500, "internal_error");
       }
+      };
+
+      const response = await handleRequest();
+      if (!response) return response;
+      return applyDesktopCors(req, response);
     },
   });
 

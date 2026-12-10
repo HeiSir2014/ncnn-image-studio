@@ -134,14 +134,22 @@ function readEnvFileIntoMap(filePath: string, out: Record<string, string>): void
   }
 }
 
-export function loadDeepSeekSettings(): DeepSeekSettings | null {
-  const fileEnv: Record<string, string> = {};
-  const candidates = [
+function getEnvReadCandidates(): string[] {
+  const list: string[] = [];
+  if (process.env.QI_DATA_DIR?.trim()) {
+    list.push(path.resolve(process.env.QI_DATA_DIR.trim(), ".env"));
+  }
+  list.push(
     path.resolve(import.meta.dir, "..", ".env"),
     path.resolve(import.meta.dir, "..", "..", ".env"),
-    path.resolve(import.meta.dir, "..", "..", "..", ".env"),
-  ];
-  for (const p of candidates) readEnvFileIntoMap(p, fileEnv);
+    path.resolve(import.meta.dir, "..", "..", "..", ".env")
+  );
+  return list;
+}
+
+export function loadDeepSeekSettings(): DeepSeekSettings | null {
+  const fileEnv: Record<string, string> = {};
+  for (const p of getEnvReadCandidates()) readEnvFileIntoMap(p, fileEnv);
 
   const apiKey = (process.env.DEEPSEEK_API_KEY ?? fileEnv.DEEPSEEK_API_KEY ?? "").trim();
   if (!apiKey) return null;
@@ -165,12 +173,7 @@ export function getMaskedDeepSeekSettings(): {
   model: string;
 } {
   const fileEnv: Record<string, string> = {};
-  const candidates = [
-    path.resolve(import.meta.dir, "..", ".env"),
-    path.resolve(import.meta.dir, "..", "..", ".env"),
-    path.resolve(import.meta.dir, "..", "..", "..", ".env"),
-  ];
-  for (const p of candidates) readEnvFileIntoMap(p, fileEnv);
+  for (const p of getEnvReadCandidates()) readEnvFileIntoMap(p, fileEnv);
 
   const apiKey = (process.env.DEEPSEEK_API_KEY ?? fileEnv.DEEPSEEK_API_KEY ?? "").trim();
   const baseUrl = (process.env.DEEPSEEK_API_BASEURL ?? fileEnv.DEEPSEEK_API_BASEURL ?? "https://api.deepseek.com")
@@ -216,6 +219,7 @@ function upsertEnvKeys(envPath: string, updates: Record<string, string | null>):
   }
 
   const content = nextLines.join("\n").replace(/\n+$/, "") + "\n";
+  fs.mkdirSync(path.dirname(envPath), { recursive: true });
   fs.writeFileSync(envPath, content, "utf8");
 }
 
@@ -225,7 +229,9 @@ export function saveDeepSeekSettings(patch: {
   baseUrl?: string;
   model?: string;
 }): ReturnType<typeof getMaskedDeepSeekSettings> {
-  const envPath = path.resolve(import.meta.dir, "..", ".env");
+  const envPath = process.env.QI_DATA_DIR?.trim()
+    ? path.resolve(process.env.QI_DATA_DIR.trim(), ".env")
+    : path.resolve(import.meta.dir, "..", ".env");
   const updates: Record<string, string | null> = {};
 
   if (patch.clearApiKey) {

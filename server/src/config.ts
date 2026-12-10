@@ -7,8 +7,22 @@ export type ModelPreset = EngineDescriptor;
 export type ServerRole = "standalone" | "gateway" | "worker";
 export type WorkerPipelineRole = "full" | "encode" | "denoise";
 
+export interface DesktopUserConfig {
+  modelsDir?: string;
+  outputDir?: string;
+  hfEndpoint?: string;
+}
+
 export interface ServerConfig {
   role: ServerRole;
+  desktopMode: boolean;
+  desktopToken: string;
+  resourceDir: string;
+  dataDir: string;
+  modelsDir: string;
+  outputRootDir: string;
+  modelsInstalled: boolean;
+  hfEndpoint: string;
   port: number;
   host: string;
   backend: "cli" | "c_api";
@@ -52,7 +66,57 @@ export interface ServerConfig {
   workerLanPort: number;
 }
 
-const ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
+const REPO_ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
+
+export function resolveResourceDir(): string {
+  const envDir = process.env.QI_RESOURCE_DIR?.trim();
+  return envDir ? path.resolve(envDir) : REPO_ROOT_DIR;
+}
+
+export function resolveDataDir(): string {
+  const envDir = process.env.QI_DATA_DIR?.trim();
+  return envDir ? path.resolve(envDir) : REPO_ROOT_DIR;
+}
+
+export function getDesktopConfigPath(dataDir = resolveDataDir()): string {
+  return path.join(dataDir, "desktop-config.json");
+}
+
+export function loadDesktopUserConfig(dataDir = resolveDataDir()): DesktopUserConfig {
+  const cfgPath = getDesktopConfigPath(dataDir);
+  if (!fs.existsSync(cfgPath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as DesktopUserConfig;
+    return {
+      modelsDir: typeof parsed.modelsDir === "string" && parsed.modelsDir.trim() ? parsed.modelsDir.trim() : undefined,
+      outputDir: typeof parsed.outputDir === "string" && parsed.outputDir.trim() ? parsed.outputDir.trim() : undefined,
+      hfEndpoint:
+        typeof parsed.hfEndpoint === "string" && parsed.hfEndpoint.trim()
+          ? parsed.hfEndpoint.trim().replace(/\/+$/, "")
+          : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function saveDesktopUserConfig(
+  patch: Partial<DesktopUserConfig>,
+  dataDir = resolveDataDir()
+): DesktopUserConfig {
+  const current = loadDesktopUserConfig(dataDir);
+  const next: DesktopUserConfig = {
+    modelsDir: patch.modelsDir !== undefined ? patch.modelsDir.trim() || undefined : current.modelsDir,
+    outputDir: patch.outputDir !== undefined ? patch.outputDir.trim() || undefined : current.outputDir,
+    hfEndpoint:
+      patch.hfEndpoint !== undefined
+        ? patch.hfEndpoint.trim().replace(/\/+$/, "") || undefined
+        : current.hfEndpoint,
+  };
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(getDesktopConfigPath(dataDir), `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  return next;
+}
 
 const BIREFNET_REQUIRED_FILES = [
   "dyn_bb_full.ncnn.param",
@@ -80,13 +144,30 @@ export function resolveModelPreset(cfg: ServerConfig, requestedModel?: string): 
 }
 
 export function loadConfig(): ServerConfig {
+  const desktopMode = process.env.QI_DESKTOP_MODE === "1";
+  const desktopToken = (process.env.QI_DESKTOP_TOKEN ?? "").trim();
+  const resourceDir = resolveResourceDir();
+  const dataDir = resolveDataDir();
+  const userCfg = loadDesktopUserConfig(dataDir);
+  const modelsDir = path.resolve(
+    process.env.QI_MODELS_DIR?.trim() || userCfg.modelsDir || path.join(dataDir, "models")
+  );
+  const outputRootDir = path.resolve(
+    process.env.QI_OUTPUT_DIR?.trim() || userCfg.outputDir || path.join(dataDir, "outputs")
+  );
+  const hfEndpoint = (
+    process.env.HF_ENDPOINT?.trim() ||
+    userCfg.hfEndpoint ||
+    (desktopMode ? "https://hf-mirror.com" : "https://huggingface.co")
+  ).replace(/\/+$/, "");
+
   const rawRole = (process.env.QI_ROLE ?? "standalone").trim().toLowerCase();
   const role: ServerRole =
     rawRole === "gateway" || rawRole === "worker" ? rawRole : "standalone";
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? "127.0.0.1";
   const backend = (process.env.QI_BACKEND === "cli" ? "cli" : "c_api") as "cli" | "c_api";
-  const loraDir = process.env.QI_LORA_DIR ?? path.join(ROOT_DIR, "models", "loras");
+  const loraDir = process.env.QI_LORA_DIR ?? path.join(modelsDir, "loras");
   const fun4StepLora = path.join(loraDir, "Qwen-Image-2.1-Fun-Acc-4Step.safetensors");
   const has4StepLora = fs.existsSync(fun4StepLora);
 
@@ -94,19 +175,19 @@ export function loadConfig(): ServerConfig {
 
   const base4StepCandidates: Array<{ dir: string; label: string }> = [
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q8sq-base-4step"),
+      dir: path.join(modelsDir, "qwenimage21-q8sq-base-4step"),
       label: "4-Step Base Q8_SQ（默认·INT8 极速）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4sq-base-4step"),
+      dir: path.join(modelsDir, "qwenimage21-q4sq-base-4step"),
       label: "4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4-sq-base-4step"),
+      dir: path.join(modelsDir, "qwenimage21-q4-sq-base-4step"),
       label: "4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4-base-4step"),
+      dir: path.join(modelsDir, "qwenimage21-q4-base-4step"),
       label: "4-Step Base Q4（默认·官方极速）",
     },
   ];
@@ -128,19 +209,19 @@ export function loadConfig(): ServerConfig {
 
   const turboCandidates: Array<{ dir: string; label: string }> = [
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q8sq-turbo"),
+      dir: path.join(modelsDir, "qwenimage21-q8sq-turbo"),
       label: "8-Step Turbo Q8_SQ（INT8 极速）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4sq-turbo"),
+      dir: path.join(modelsDir, "qwenimage21-q4sq-turbo"),
       label: "8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4-sq-turbo"),
+      dir: path.join(modelsDir, "qwenimage21-q4-sq-turbo"),
       label: "8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "qwenimage21-q4-turbo"),
+      dir: path.join(modelsDir, "qwenimage21-q4-turbo"),
       label: "8-Step Turbo Q4（标准 8 步）",
     },
   ];
@@ -158,7 +239,7 @@ export function loadConfig(): ServerConfig {
     });
   }
 
-  const turbo4StepDir = path.join(ROOT_DIR, "models", "qwenimage21-q4-turbo-4step");
+  const turbo4StepDir = path.join(modelsDir, "qwenimage21-q4-turbo-4step");
   if (has4StepLora && fs.existsSync(path.join(turbo4StepDir, "transformer", "blocks.ncnn.bin"))) {
     candidates.push({
       id: "qwen-image-2.1-turbo-4step",
@@ -172,7 +253,7 @@ export function loadConfig(): ServerConfig {
     });
   }
 
-  const zImageTurboDir = path.join(ROOT_DIR, "models", "z-image-turbo");
+  const zImageTurboDir = path.join(modelsDir, "z-image-turbo");
   if (fs.existsSync(path.join(zImageTurboDir, "z_image_turbo_transformer_unified.ncnn.bin"))) {
     candidates.push({
       id: "z-image-turbo",
@@ -186,11 +267,11 @@ export function loadConfig(): ServerConfig {
 
   const h3ImageCandidates: Array<{ dir: string; label: string }> = [
     {
-      dir: path.join(ROOT_DIR, "models", "h3image-q4sq"),
+      dir: path.join(modelsDir, "h3image-q4sq"),
       label: "MiniMax H3-Image 6-Step（Q4_SQ · INT8 电影质感/10图编辑）",
     },
     {
-      dir: path.join(ROOT_DIR, "models", "h3image"),
+      dir: path.join(modelsDir, "h3image"),
       label: "MiniMax H3-Image 6-Step（Q4_1 · 电影质感/10图编辑）",
     },
   ];
@@ -213,28 +294,29 @@ export function loadConfig(): ServerConfig {
     fs.existsSync(path.join(dir, "transformer", "ref2va", "transformer-core.ncnn.bin"));
   const h3VideoDirCandidates = [
     process.env.H3VIDEO_MODEL_DIR ?? "",
-    path.join(ROOT_DIR, "models", "h3-turbo4-q4sq"),
-    path.join(ROOT_DIR, "models", "h3-turbo8-q4sq"),
-    path.join(ROOT_DIR, "models", "h3-turbo4"),
-    path.join(ROOT_DIR, "models", "h3-turbo8"),
-    path.join(ROOT_DIR, "models", "h3"),
+    path.join(modelsDir, "h3-turbo4-q4sq"),
+    path.join(modelsDir, "h3-turbo8-q4sq"),
+    path.join(modelsDir, "h3-turbo4"),
+    path.join(modelsDir, "h3-turbo8"),
+    path.join(modelsDir, "h3"),
   ].filter(Boolean);
   const h3VideoDir =
     h3VideoDirCandidates.find((d) => hasH3VideoInDir(d)) ??
-    (process.env.H3VIDEO_MODEL_DIR ?? path.join(ROOT_DIR, "models", "h3"));
+    (process.env.H3VIDEO_MODEL_DIR ?? path.join(modelsDir, "h3"));
   const isWin = process.platform === "win32";
   const h3VideoExeName = isWin ? "h3-ncnn-vulkan.exe" : "h3-ncnn-vulkan";
   const h3VideoBinCandidates = [
     process.env.H3VIDEO_BIN_PATH ?? "",
-    path.join(ROOT_DIR, "bin", h3VideoExeName),
-    path.join(ROOT_DIR, "h3-ncnn-vulkan", "build", h3VideoExeName),
-    path.join(ROOT_DIR, "h3-ncnn-vulkan", "build", "Release", h3VideoExeName),
+    path.join(resourceDir, "bin", h3VideoExeName),
+    path.join(REPO_ROOT_DIR, "bin", h3VideoExeName),
+    path.join(REPO_ROOT_DIR, "h3-ncnn-vulkan", "build", h3VideoExeName),
+    path.join(REPO_ROOT_DIR, "h3-ncnn-vulkan", "build", "Release", h3VideoExeName),
   ].filter(Boolean);
   const h3VideoBinPath =
-    h3VideoBinCandidates.find((p) => fs.existsSync(p)) ?? path.join(ROOT_DIR, "bin", h3VideoExeName);
+    h3VideoBinCandidates.find((p) => fs.existsSync(p)) ?? path.join(resourceDir, "bin", h3VideoExeName);
   const h3UpscalerCandidates = [
     process.env.H3_LATENT_UPSCALER_DIR ?? "",
-    path.join(ROOT_DIR, "models", "h3-latent-upscaler"),
+    path.join(modelsDir, "h3-latent-upscaler"),
   ].filter(Boolean);
   const h3LatentUpscalerDir = h3UpscalerCandidates.find(
     (d) =>
@@ -271,14 +353,15 @@ export function loadConfig(): ServerConfig {
     candidates.unshift(customPreset);
   }
 
+  const modelsInstalled = candidates.length > 0;
   if (candidates.length === 0) {
     candidates.push({
-      id: "qwen-image-2.1-turbo",
-      label: "8-Step Turbo Q4",
+      id: "qwen-image-2.1-4step",
+      label: "尚未下载模型（点击引导下载）",
       family: "qwen-image-2.1",
-      modelDir: path.join(ROOT_DIR, "models", "qwenimage21-q4-turbo"),
-      isTurboModel: true,
-      defaultSteps: 8,
+      modelDir: path.join(modelsDir, "qwenimage21-q4-base-4step"),
+      isTurboModel: false,
+      defaultSteps: 4,
     });
   }
 
@@ -300,10 +383,12 @@ export function loadConfig(): ServerConfig {
   const libName = isWin ? "qwenimage_c.dll" : isMac ? "libqwenimage_c.dylib" : "libqwenimage_c.so";
   const resolveBuildArtifact = (name: string) => {
     const candidates = [
-      path.join(ROOT_DIR, "bin", name),
-      path.join(ROOT_DIR, "server", "native", name),
-      path.join(ROOT_DIR, "qwenimage-ncnn-vulkan", "build", "Release", name),
-      path.join(ROOT_DIR, "qwenimage-ncnn-vulkan", "build", name),
+      path.join(resourceDir, "bin", name),
+      path.join(resourceDir, "native", name),
+      path.join(REPO_ROOT_DIR, "bin", name),
+      path.join(REPO_ROOT_DIR, "server", "native", name),
+      path.join(REPO_ROOT_DIR, "qwenimage-ncnn-vulkan", "build", "Release", name),
+      path.join(REPO_ROOT_DIR, "qwenimage-ncnn-vulkan", "build", name),
     ];
     for (const candidate of candidates) {
       if (fs.existsSync(candidate)) return candidate;
@@ -349,6 +434,14 @@ export function loadConfig(): ServerConfig {
 
   return {
     role,
+    desktopMode,
+    desktopToken,
+    resourceDir,
+    dataDir,
+    modelsDir,
+    outputRootDir,
+    modelsInstalled,
+    hfEndpoint,
     port,
     host,
     backend,
@@ -362,11 +455,11 @@ export function loadConfig(): ServerConfig {
     cutoutModelDir:
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??
-      path.join(ROOT_DIR, "models", "birefnet-dynamic"),
+      path.join(modelsDir, "birefnet-dynamic"),
     gpuId: process.env.QI_GPU_ID !== undefined ? Number(process.env.QI_GPU_ID) : undefined,
     loraDir,
     allowLocalRefFiles: process.env.QI_ALLOW_LOCAL_REF_FILES === "1",
-    localRefRoot: process.env.QI_LOCAL_REF_ROOT ?? path.join(ROOT_DIR, "outputs"),
+    localRefRoot: process.env.QI_LOCAL_REF_ROOT ?? outputRootDir,
     allowRemoteRefUrls: process.env.QI_ALLOW_REMOTE_REF_URLS === "1",
     corsOrigin: process.env.QI_CORS_ORIGIN ?? `http://${host}:${port}`,
     maxQueueDepth: Math.max(1, Number(process.env.QI_MAX_QUEUE_DEPTH ?? 4)),
@@ -374,7 +467,7 @@ export function loadConfig(): ServerConfig {
     defaultModelName: process.env.QI_MODEL_NAME ?? primary.id,
     presets: candidates,
     publicBaseUrl: process.env.QI_PUBLIC_BASE_URL ?? `http://${host}:${port}`,
-    staticDir: process.env.QI_STATIC_DIR ?? path.join(ROOT_DIR, "outputs", "api"),
+    staticDir: process.env.QI_STATIC_DIR ?? path.join(outputRootDir, "api"),
     maxStorageMb: Math.max(0, Number(process.env.QI_MAX_STORAGE_MB ?? defaultStorageMb)),
     authRequired,
     apiKeys,
