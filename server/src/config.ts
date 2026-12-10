@@ -289,6 +289,34 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const flux3Candidates: Array<{ dir: string; label: string }> = [
+    {
+      dir: path.join(modelsDir, "flux3-klein-q4sq"),
+      label: "FLUX.3 Klein 12-Step（Q4_SQ · SageAttention 极速写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3-klein"),
+      label: "FLUX.3 Klein 12-Step（写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3"),
+      label: "FLUX.3 Klein 12-Step（写真/2K/4K/多图编辑）",
+    },
+  ];
+  const flux3Image = flux3Candidates.find((c) =>
+    fs.existsSync(path.join(c.dir, "transformer", "single_blocks.ncnn.bin"))
+  );
+  if (flux3Image) {
+    candidates.push({
+      id: "flux3-klein",
+      label: flux3Image.label,
+      family: "flux3",
+      modelDir: flux3Image.dir,
+      isTurboModel: true,
+      defaultSteps: 12,
+    });
+  }
+
   const hasH3VideoInDir = (dir: string) =>
     fs.existsSync(path.join(dir, "transformer", "fl2va", "transformer-core.ncnn.bin")) ||
     fs.existsSync(path.join(dir, "transformer", "ref2va", "transformer-core.ncnn.bin"));

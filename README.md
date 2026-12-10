@@ -187,6 +187,7 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image 4-Step Base (`1024×1024`)** | `~7.2 s` (`1,800 ms/step`, Q4_1) | **`~4.3 s`** (`1,052 ms/step`, `q8-sq`) | **`1.68×`** | 8.8 GB 100% 常驻 | 手部/细节优于原版 Q4_1 |
 | **MiniMax H3-Video (`960×544 56f 8-step`)** | `85.78 s` (`11.82 s/step`, Q4_1) | **`59.93 s`** (`7.83–8.48 s/step`, `Q4_SQ`) | **`1.43× – 1.51×`** | DiT VRAM **`14,386 → 11,993 MiB`** (**-2.34 GB**) | 离线零加载开销（`28.87s`） |
 | **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`W4A8-INT8`) | **`1.57× – 1.66×`** | 11.72 → 9.99 GB | 需配合 SmoothQuant 校准 |
+| **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB`（全量 `6.2 GB`） | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
 | **Z-Image-Turbo (`1024×1024 9-step`)** | `W8A16` (Q8_0) | `W8A8-INT8` (`ZIMAGE_W8A8_INT8=1`) | 暖态 DiT **~2×** | 显存不变 | `0.9205` / `23.82 dB`（未校准） |
 
 ### 2. 磁盘体积压缩对比（vs 官方原版 BF16/FP32）
@@ -196,6 +197,7 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB** (`Dynamic-Q4`) / **3.84 GB** (`q4-sq` DiT) | **-60% ~ -70%** | 100% 显存常驻（`0 MiB` 分页） |
 | **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (`Q8_0`) | **-55%** | 100% 显存常驻，支持至 **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | 93.46 ~ 119.57 GB | **31.67 GB**（`Q4_SQ` DiT 仅 `9.99 GB`） | **-66% ~ -74%** | 100% 显存常驻（`0 MiB` 分页） |
+| **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB**（`Q4_SQ` DiT `3.8 GB` + Qwen3-VL-4B TE） | **-70%** | **8–12 GB 显卡 100% 常驻**，支持 1K/2K/4K 与多图编辑 |
 | **MiniMax H3-Video** | ~206 GB | **24.29 GB** 增量（`Q4_SQ` DiT `9.99 GB`，Video VAE `1.47 GB`） | **-87%** | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页** |
 
 ---
@@ -332,6 +334,7 @@ bun run build:native
 - [x] 独立 Tauri v2 零依赖双击即用桌面客户端（`desktop/`：内置编译 Sidecar、系统托盘、断点续传模型管理、GitHub Releases 签名自动更新）+ 全屏画廊 UI、素材库（Polyfork 3D / 参考图）与 `localStorage + IndexedDB` 持久化草稿箱
 - [x] **H3-Video 单卡 16GB 长视频突破（单次 20s 零换页 + `H3-Image` 无损 BF16 VAE）**：Flat-VRAM MultiDiffusion 滑窗（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）+ CoopMat `pack1` Radial 稀疏注意力 + `--strict-vram` 零 PCIe 硬门禁 + `H3-Image` VAE Decoder BF16 CoopMat（`1024×1024` 解码 `< 0.92s`）
 - [x] **H3-Video `H3HeadGroupAttention`（头分组 QKV 零拷贝切片 + 融合 RMSNorm/RoPE/Permute/Scatter Shader）**：在 50 层 DiT 主注意力中按 `G=8`（短序列）/ `G=4`（长序列 `>24K` token）自适应分组执行 `W4A8/W8A8` CoopMat QKV 投影与 FlashAttention，实测 `896×512 · 73f` 省 **`416 MiB`** 且 DiT 稳态提速 **`+2.9%`**，`896×512 · 243f`（10.1 秒纯单窗、不滑窗）狂省 **`1,559 MiB`（-26.2% workspace）**，直接将 16GB 显卡 10 秒单窗从被迫 PCIe 换页变为 **100% 显存常驻（`0 MiB` 换页）**
+- [x] **FLUX.3 Image Klein (5.6B) 全栈零 Python 落地（`flux3-ncnn-vulkan` + `tools/flux3-convert` + Studio `flux3` 驱动）**：纯 Rust 离线 `Q4_SQ` 转换与 Qwen3-VL-4B 文本编码器融合（`te_compute = 86ms`）+ 12 合 1 `Flux3QkvRopeSwiGLU` + `QuantGemm` W4A8 SWAR/L2 Swizzle + `Flux3SageAttention` 全 INT8 `16×16×32` (`Q@K^T` + Smooth-K + `P@V` + `kv_tile=64`) + 全 DiT 速度场 `TaylorSeer`（RTX 3060 12 GB 实测 **`1024×1024` 12 步热态 `9.60s`**，1:1 零塑料感）+ 像素空间 Tiled VAE 往返金字塔（2K/4K 零网格、零接缝）与最多 10 图参考编辑
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局
@@ -351,6 +354,6 @@ bun run build:native
 - [BiRefNet_dynamic ncnn Vulkan 智能抠图与集群交接文档](docs/birefnet-ncnn-gpu-handoff.md)
 
 **致谢**：
-- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）、Z-Image-Turbo、MiniMax H3-Image / H3-Video、BiRefNet
+- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）、FLUX.3 Image Klein、Z-Image-Turbo、MiniMax H3-Image / H3-Video、BiRefNet
 - 上游推理引擎：[nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan)、[nihui/zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan)、[nihui/h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan)、[nihui/h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
 - 4-Step 加速 LoRA：[alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs)

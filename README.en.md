@@ -127,6 +127,7 @@ bun start
 | **Qwen-Image-2.1** (1024×1024, 8-step) | `Dynamic Q4_SQ` (4.26 bpw) | `3.84 GB` | **`12.11 s`** | **1.45×** vs Q4_1 | PSNR `26.77 dB` (> Q4_1 `25.54 dB`) |
 | **MiniMax H3-Video** (960×544, 56f, 8-step) | `Q4_SQ` (default) | `9.99 GB` | **`59.93 s`** | **1.43×–1.51×** | **DiT VRAM -2.34 GB** (`14.0 → 11.7 GB`) |
 | **MiniMax H3-Image** (2K `1920×1088`, 6-step) | `Q4_SQ` | `9.99 GB` | **`10.54–11.16 s`** | **1.57×–1.66×** | Zero load overhead |
+| **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` + SageINT8 + TaylorSeer | `3.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
 | **Z-Image-Turbo** (1024×1024, 8-step) | `W8A8-INT8` + SQ | — | **~2× faster** | **~2.0×** | SSIM `0.9205` |
 
 ### Pure-Rust Offline `repack-q4-sq` (Zero Extra Downloads)
@@ -147,8 +148,8 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 | GPU Tier | Recommended Image Models | Recommended Video Settings (MiniMax H3) |
 | :--- | :--- | :--- |
 | **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `Z-Image-Turbo` | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
-| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `H3-Image Q4_SQ` | `768×448` · 40–56 frames · `Q4_SQ` |
-| **16 GB VRAM** | All 4 image engines (`Q8_SQ` / `Q4_SQ`, 2K H3-Image) | `960×544` 56f `Q4_SQ` (~60s DiT) or `1344×768` via double 3D Latent Upscaler |
+| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q4_SQ` (`9.60s` 1K / 2K / 4K) · `H3-Image Q4_SQ` | `768×448` · 40–56 frames · `Q4_SQ` |
+| **16 GB VRAM** | All 5 image engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image) | `960×544` 56f `Q4_SQ` (~60s DiT) or `1344×768` via double 3D Latent Upscaler |
 | **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16) | `1280×720`+ native 80–120f + 2× 3D Latent Upscaler |
 
 ---
@@ -191,6 +192,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 - [x] **Zero-Dependency Tauri v2 Desktop Client, Gallery UI, Asset Library & Persistent Drafts**: Double-click native app with compiled Sidecar, system tray, resumable local model downloader, signed GitHub Releases auto-updater, full-page Assets/Models/Settings/About views, museum-grade Gallery Lightbox, multi-prompt async queue, and `localStorage + IndexedDB` auto-saved workspace drafts (Create + Video)
 - [x] **16GB Single-GPU 20s Flat-VRAM Long Video & Lossless `H3-Image` BF16 VAE**: Flat-VRAM MultiDiffusion sliding window (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE) + CoopMat `pack1` Radial sparse attention + `--strict-vram` zero-PCIe guard + `H3-Image` BF16 CoopMat VAE Decoder (`< 0.92s` @ `1024×1024`)
 - [x] **H3-Video `H3HeadGroupAttention` (Head-Grouped Zero-Copy QKV Slicing + Fused RMSNorm/RoPE/Permute/Scatter Shaders)**: Adaptively groups the 50 DiT attention blocks into `G=8` (short sequences) or `G=4` (`>24K` tokens) head groups for `W4A8/W8A8` CoopMat QKV projection and `pack1` FlashAttention, cutting `896×512 · 73f` workspace by **`416 MiB`** with **`+2.9%`** steady-state DiT speedup, and slashing `896×512 · 243f` (10.1s single-window, no sliding window) workspace by **`1,559 MiB` (-26.2%)** — turning 10s single-window generation on 16GB GPUs from PCIe-paged into **100% VRAM resident (`0 MiB` paging)**
+- [x] **FLUX.3 Image Klein (5.6B) Zero-Python Full Stack (`flux3-ncnn-vulkan` + `tools/flux3-convert` + Studio `flux3` Driver)**: Pure-Rust offline `Q4_SQ` converter & fused Qwen3-VL-4B text encoder (`86ms` compute) + 12-in-1 `Flux3QkvRopeSwiGLU` + `QuantGemm` W4A8 SWAR/L2 swizzle + `Flux3SageAttention` full INT8 `16×16×32` (`Q@K^T` + Smooth-K + `P@V` + `kv_tile=64`) + full-DiT velocity `TaylorSeer` (**`9.60s` warm DiT @ `1024×1024` 12-step on RTX 3060 12 GB**, zero plastic skin) + pixel-space tiled-VAE progressive 2K/4K pyramid (zero grid/seam artifacts) & up to 10-ref editing
 - [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:
   - [x] `< 3ms` VAE-free live preview (0-VAE linear `Latent2RGB` projection): shipped across all 4 native engines (`h3` / `h3image` / `qwenimage` / `zimage`, atomic writes) + Studio WebUI 1.2s live polling
   - [ ] **Level 1 Early Abort & Latent Branching**: cancel bad seeds at Step 1 or fork multiple endings from a Step 2 `x_t` snapshot
@@ -206,4 +208,4 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 - [10-Item SOTA Evaluation Report](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan Research](docs/sdcpp-vs-ncnn-research.md)
 
-**Credits**: [Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1), Z-Image-Turbo, MiniMax H3, BiRefNet, [nihui](https://github.com/nihui) (`*-ncnn-vulkan`), and [Tencent/ncnn](https://github.com/Tencent/ncnn).
+**Credits**: [Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1), FLUX.3 Image Klein, Z-Image-Turbo, MiniMax H3, BiRefNet, [nihui](https://github.com/nihui) (`*-ncnn-vulkan`), and [Tencent/ncnn](https://github.com/Tencent/ncnn).

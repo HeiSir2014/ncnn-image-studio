@@ -72,12 +72,36 @@ pub fn convert_text_encoder(
         let norm1 = format!("{p}_norm1");
         g.add_rmsnorm(&format!("{p}_in_ln"), &sp[1], &norm1, HIDDEN, EPS, &in_ln)?;
 
-        let qkv_in = g.add_split(&format!("{p}_qkv_in"), &norm1, 3);
-
-        // Q projection + RMSNorm + Permute + RoPE (non-interleaved 0=0)
+        // Fused QKV projection [6144, 2560] -> Slice into Q [4096], K [1024], V [1024]
         let (_, qw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.q_proj.weight"))?;
+        let (_, kw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.k_proj.weight"))?;
+        let (_, vw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.v_proj.weight"))?;
+        let mut qkv_w = Vec::with_capacity(qw.len() + kw.len() + vw.len());
+        qkv_w.extend_from_slice(&qw);
+        qkv_w.extend_from_slice(&kw);
+        qkv_w.extend_from_slice(&vw);
+        let qkv_out = format!("{p}_qkv");
+        g.add_linear_no_bias(
+            &format!("{p}_qkv_l"),
+            &norm1,
+            &qkv_out,
+            (Q_HEADS + 2 * KV_HEADS) * HEAD_DIM,
+            HIDDEN,
+            &qkv_w,
+            quant,
+        )?;
         let q_proj = format!("{p}_q_proj");
-        g.add_linear_no_bias(&format!("{p}_q"), &qkv_in[0], &q_proj, Q_HEADS * HEAD_DIM, HIDDEN, &qw, quant)?;
+        let k_proj = format!("{p}_k_proj");
+        let v_proj = format!("{p}_v_proj");
+        g.add_layer(
+            "Slice",
+            &format!("{p}_qkv_sl"),
+            &[&qkv_out],
+            &[&q_proj, &k_proj, &v_proj],
+            &format!("-23300=3,{},{},-233 1=1", Q_HEADS * HEAD_DIM, KV_HEADS * HEAD_DIM),
+        );
+
+        // Q RMSNorm + Permute + RoPE (non-interleaved 0=0)
         let q_unflat = format!("{p}_q_unflat");
         g.add_layer("Reshape", &format!("{p}_q_rs"), &[&q_proj], &[&q_unflat], &format!("0={HEAD_DIM} 1={Q_HEADS} 2=-1"));
         let (_, q_nw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.q_norm.weight"))?;
@@ -88,10 +112,7 @@ pub fn convert_text_encoder(
         let q_rope = format!("{p}_q_rope");
         g.add_layer("RotaryEmbed", &format!("{p}_q_rp"), &[&q_perm, &cos_splits[i * 2], &sin_splits[i * 2]], &[&q_rope], "0=0");
 
-        // K projection + RMSNorm + Permute + RoPE
-        let (_, kw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.k_proj.weight"))?;
-        let k_proj = format!("{p}_k_proj");
-        g.add_linear_no_bias(&format!("{p}_k"), &qkv_in[1], &k_proj, KV_HEADS * HEAD_DIM, HIDDEN, &kw, quant)?;
+        // K RMSNorm + Permute + RoPE
         let k_unflat = format!("{p}_k_unflat");
         g.add_layer("Reshape", &format!("{p}_k_rs"), &[&k_proj], &[&k_unflat], &format!("0={HEAD_DIM} 1={KV_HEADS} 2=-1"));
         let (_, k_nw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.k_norm.weight"))?;
@@ -102,10 +123,7 @@ pub fn convert_text_encoder(
         let k_rope = format!("{p}_k_rope");
         g.add_layer("RotaryEmbed", &format!("{p}_k_rp"), &[&k_perm, &cos_splits[i * 2 + 1], &sin_splits[i * 2 + 1]], &[&k_rope], "0=0");
 
-        // V projection + Permute
-        let (_, vw) = st.read_f32(&format!("{prefix}.layers.{i}.self_attn.v_proj.weight"))?;
-        let v_proj = format!("{p}_v_proj");
-        g.add_linear_no_bias(&format!("{p}_v"), &qkv_in[2], &v_proj, KV_HEADS * HEAD_DIM, HIDDEN, &vw, quant)?;
+        // V Permute
         let v_unflat = format!("{p}_v_unflat");
         g.add_layer("Reshape", &format!("{p}_v_rs"), &[&v_proj], &[&v_unflat], &format!("0={HEAD_DIM} 1={KV_HEADS} 2=-1"));
         let v_perm = format!("{p}_v_perm");
@@ -126,25 +144,39 @@ pub fn convert_text_encoder(
         let h_mid = format!("{p}_h_mid");
         g.add_layer("BinaryOp", &format!("{p}_add1"), &[&sp[0], &o_proj], &[&h_mid], "0=0");
 
-        // post_attention_layernorm + SwiGLU MLP
+        // post_attention_layernorm + fused GateUp + Flux3SwiGLU MLP
         let sp2 = g.add_split(&format!("{p}_res2_split"), &h_mid, 2);
         let (_, post_ln) = st.read_f32(&format!("{prefix}.layers.{i}.post_attention_layernorm.weight"))?;
         let norm2 = format!("{p}_norm2");
         g.add_rmsnorm(&format!("{p}_post_ln"), &sp2[1], &norm2, HIDDEN, EPS, &post_ln)?;
 
-        let mlp_in = g.add_split(&format!("{p}_mlp_in"), &norm2, 2);
         let (_, gate_w) = st.read_f32(&format!("{prefix}.layers.{i}.mlp.gate_proj.weight"))?;
-        let gate_out = format!("{p}_gate");
-        g.add_linear_no_bias(&format!("{p}_gate_l"), &mlp_in[0], &gate_out, INTERMEDIATE, HIDDEN, &gate_w, quant)?;
-        let gate_act = format!("{p}_gate_act");
-        g.add_layer("Swish", &format!("{p}_silu"), &[&gate_out], &[&gate_act], "");
-
         let (_, up_w) = st.read_f32(&format!("{prefix}.layers.{i}.mlp.up_proj.weight"))?;
+        let mut gate_up_w = Vec::with_capacity(gate_w.len() + up_w.len());
+        gate_up_w.extend_from_slice(&gate_w);
+        gate_up_w.extend_from_slice(&up_w);
+        let gate_up_out = format!("{p}_gate_up");
+        g.add_linear_no_bias(
+            &format!("{p}_gate_up_l"),
+            &norm2,
+            &gate_up_out,
+            2 * INTERMEDIATE,
+            HIDDEN,
+            &gate_up_w,
+            quant,
+        )?;
+        let gate_out = format!("{p}_gate");
         let up_out = format!("{p}_up");
-        g.add_linear_no_bias(&format!("{p}_up_l"), &mlp_in[1], &up_out, INTERMEDIATE, HIDDEN, &up_w, quant)?;
+        g.add_layer(
+            "Slice",
+            &format!("{p}_gu_sl"),
+            &[&gate_up_out],
+            &[&gate_out, &up_out],
+            &format!("-23300=2,{INTERMEDIATE},-233 1=1"),
+        );
 
         let swiglu = format!("{p}_swiglu");
-        g.add_layer("BinaryOp", &format!("{p}_mul"), &[&gate_act, &up_out], &[&swiglu], "0=2");
+        g.add_layer("Flux3SwiGLU", &format!("{p}_swiglu_l"), &[&gate_out, &up_out], &[&swiglu], "");
 
         let (_, down_w) = st.read_f32(&format!("{prefix}.layers.{i}.mlp.down_proj.weight"))?;
         let down_out = format!("{p}_down");

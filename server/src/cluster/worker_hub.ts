@@ -190,6 +190,13 @@ export function capabilitiesForFamily(family: string): EngineCapabilities {
       refTagFormat: "<Picture {n}>",
     };
   }
+  if (f === "flux3") {
+    return {
+      family: "flux3",
+      maxRefImages: 10,
+      supportsNegativePrompt: false,
+    };
+  }
   if (f === "h3video") {
     return {
       family: "h3video",

@@ -337,8 +337,11 @@ export class ModelManager {
     const zImageInstalled = fs.existsSync(
       path.join(modelsDir, "z-image-turbo", "z_image_turbo_transformer_unified.ncnn.bin")
     );
-    const h3ImageInstalled = fs.existsSync(
-      path.join(modelsDir, "h3image", "transformer", "transformer-core.ncnn.bin")
+    const h3ImageInstalled = ["h3image-q4sq", "h3image"].some((sub) =>
+      fs.existsSync(path.join(modelsDir, sub, "transformer", "transformer-core.ncnn.bin"))
+    );
+    const flux3Installed = ["flux3-klein-q4sq", "flux3-klein", "flux3"].some((sub) =>
+      fs.existsSync(path.join(modelsDir, sub, "transformer", "single_blocks.ncnn.bin"))
     );
     const h3VideoInstalled = ["h3-turbo4", "h3-turbo8", "h3"].some(
       (sub) =>
@@ -389,6 +392,16 @@ export class ModelManager {
         approxSizeGb: 12.0,
         minVramGb: 12,
         status: h3ImageInstalled ? "installed" : "missing",
+      },
+      {
+        id: "flux3-klein",
+        name: "FLUX.3 Klein 12-Step",
+        description: "Black Forest Labs 5.6B 极速写真/2K/4K 与多图编辑引擎（放入 models/flux3-klein-q4sq 即可自动识别）。",
+        recommended: false,
+        downloadable: false,
+        approxSizeGb: 6.2,
+        minVramGb: 8,
+        status: flux3Installed ? "installed" : "missing",
       },
       {
         id: "minimax-h3-video",
@@ -496,6 +509,11 @@ export class ModelManager {
       removeIfExists("z-image-turbo");
     } else if (packId === "minimax-h3-image") {
       removeIfExists("h3image");
+      removeIfExists("h3image-q4sq");
+    } else if (packId === "flux3-klein") {
+      removeIfExists("flux3-klein-q4sq");
+      removeIfExists("flux3-klein");
+      removeIfExists("flux3");
     } else if (packId === "minimax-h3-video") {
       removeIfExists("h3");
       removeIfExists("h3-turbo4");
