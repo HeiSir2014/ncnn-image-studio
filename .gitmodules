@@ -14,3 +14,7 @@
 	path = h3-ncnn-vulkan
 	url = https://github.com/HeiSir2014/h3-ncnn-vulkan.git
 	branch = develop
+[submodule "flux3-ncnn-vulkan"]
+	path = flux3-ncnn-vulkan
+	url = https://github.com/HeiSir2014/flux3-ncnn-vulkan.git
+	branch = develop
