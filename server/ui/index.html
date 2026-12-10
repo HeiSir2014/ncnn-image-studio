@@ -4843,6 +4843,7 @@
               <div style="display:flex;align-items:center;gap:6px;">
                 <button type="button" class="btn ghost sm" id="opt-undo-btn" style="display:none;padding:3px 9px;font-size:11.5px;">↩️ 撤销优化</button>
                 <button type="button" class="btn ghost sm" id="opt-deepseek-btn" style="padding:3px 10px;font-size:11.5px;" title="使用 DeepSeek（看图+思考模式）按 Qwen-Image-2.1 最佳实践优化提示词">✨ DeepSeek 优化</button>
+                <button type="button" class="btn ghost sm" id="create-clear-draft-btn" style="padding:3px 9px;font-size:11.5px;" title="清空当前提示词、参考图与参数草稿">清空</button>
                 <span class="desktop-only" style="font-weight:400;color:var(--text-3);font-size:11.5px;">Ctrl+Enter 生成</span>
               </div>
             </div>
@@ -4994,6 +4995,7 @@
             <span class="sub-count">MiniMax H3-Video · 音画同步 (T2VA / FL2VA / Ref2VA)</span>
             <span class="badge" id="vid-status-badge" style="margin-left:4px;">检测中...</span>
             <div class="spacer"></div>
+            <button type="button" class="btn ghost sm" id="vid-clear-draft-btn" title="清空当前视频分镜与时间轴草稿">清空草稿</button>
             <button type="button" class="btn ghost sm" id="vid-add-shot-btn">+ 新增分镜</button>
             <button type="button" class="btn sm" id="vid-concat-btn">🎞️ 拼接时间轴成片</button>
           </div>
@@ -6533,7 +6535,10 @@
                 return `<option value="${esc(p.id)}">${esc(p.label + suffix)}</option>`;
               })
               .join("");
-            if (prevVal && imagePresets.some((p) => p.id === prevVal)) {
+            if (state.pendingDraftModel && imagePresets.some((p) => p.id === state.pendingDraftModel)) {
+              sel.value = state.pendingDraftModel;
+              state.pendingDraftModel = null;
+            } else if (prevVal && imagePresets.some((p) => p.id === prevVal)) {
               sel.value = prevVal;
             } else if (d.activePreset?.id && imagePresets.some((p) => p.id === d.activePreset.id)) {
               sel.value = d.activePreset.id;
@@ -8101,6 +8106,7 @@
         };
         strip.insertBefore(div, addLabel);
       });
+      window.__onCreateFilesChanged?.();
     }
 
     // Ref Image Review & HTML5 Canvas Annotator
@@ -8828,6 +8834,7 @@
         $("control-thumb-img").src = "";
         $("control-file-name").textContent = "";
       }
+      window.__onCreateFilesChanged?.();
       updateMobileAdvBadge();
     }
     $("control-file-input").onchange = async (e) => {
@@ -11074,6 +11081,7 @@ console.log(vid.url);`,
           renderVideoTimeline();
         };
       });
+      window.__onVideoDraftChanged?.();
     }
 
     async function optimizeVideoShot(shotId) {
@@ -11421,6 +11429,7 @@ console.log(vid.url);`,
           }
         };
       });
+      window.__onVideoDraftChanged?.();
     }
 
     $("vid-add-shot-btn").onclick = () => {
@@ -12501,6 +12510,376 @@ console.log(vid.url);`,
       }
     }
 
+    // =========================================================================
+    // Auto-Saved Persistent Workspace Drafts (localStorage + IndexedDB for files)
+    // Works identically across Desktop Client (Tauri) and WebUI / Mobile browsers
+    // =========================================================================
+    function initWorkspaceDrafts() {
+      const CREATE_TEXT_KEY = "qi-draft-create-v1";
+      const VIDEO_DRAFT_KEY = "qi-draft-video-v1";
+      const IDB_NAME = "ncnn_studio_drafts_v1";
+      const IDB_STORE = "blobs";
+      let restoring = false;
+      let createTextTimer = null;
+      let createFilesTimer = null;
+      let videoTimer = null;
+
+      const openDraftDb = () =>
+        new Promise((resolve, reject) => {
+          if (typeof indexedDB === "undefined") {
+            reject(new Error("IndexedDB unavailable"));
+            return;
+          }
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error("IDB open failed"));
+        });
+
+      const idbPut = async (key, val) => {
+        try {
+          const db = await openDraftDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, "readwrite");
+            tx.objectStore(IDB_STORE).put(val, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch {
+          // Ignore IDB quota/private-mode errors gracefully
+        }
+      };
+
+      const idbGet = async (key) => {
+        try {
+          const db = await openDraftDb();
+          const res = await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, "readonly");
+            const req = tx.objectStore(IDB_STORE).get(key);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => reject(req.error);
+          });
+          db.close();
+          return res;
+        } catch {
+          return null;
+        }
+      };
+
+      const idbDelete = async (key) => {
+        try {
+          const db = await openDraftDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, "readwrite");
+            tx.objectStore(IDB_STORE).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch {}
+      };
+
+      const saveCreateTextNow = () => {
+        if (restoring) return;
+        try {
+          const payload = {
+            prompt: $("prompt-input")?.value || "",
+            negPrompt: $("neg-prompt-input")?.value || "",
+            size: state.size || "1024x1024",
+            customW: $("custom-w")?.value || "1024",
+            customH: $("custom-h")?.value || "1024",
+            model: $("model-select")?.value || "",
+            batch: $("batch-select")?.value || "1",
+            cfg: $("cfg-input")?.value || "1.0",
+            seed: $("seed-input")?.value || "",
+            transparentBg: Boolean($("transparent-bg-toggle")?.checked),
+            controlScale: $("control-scale-input")?.value || "0.85",
+            advOpen: Boolean($("view-create")?.classList.contains("desktop-adv-open")),
+          };
+          localStorage.setItem(CREATE_TEXT_KEY, JSON.stringify(payload));
+        } catch {}
+      };
+
+      const scheduleCreateTextSave = () => {
+        if (restoring) return;
+        if (createTextTimer) clearTimeout(createTextTimer);
+        createTextTimer = setTimeout(saveCreateTextNow, 250);
+      };
+
+      const saveCreateFilesNow = async () => {
+        if (restoring) return;
+        const refsPayload = (state.refs || []).map((f) => ({
+          name: f.name || "ref.png",
+          type: f.type || "image/png",
+          lastModified: f.lastModified || Date.now(),
+          blob: f,
+        }));
+        const ctrlPayload = state.controlFile
+          ? {
+              name: state.controlFile.name || "control.png",
+              type: state.controlFile.type || "image/png",
+              lastModified: state.controlFile.lastModified || Date.now(),
+              blob: state.controlFile,
+            }
+          : null;
+        if (refsPayload.length === 0 && !ctrlPayload) {
+          await idbDelete("create-files");
+        } else {
+          await idbPut("create-files", { refs: refsPayload, controlFile: ctrlPayload });
+        }
+      };
+
+      const scheduleCreateFilesSave = () => {
+        if (restoring) return;
+        if (createFilesTimer) clearTimeout(createFilesTimer);
+        createFilesTimer = setTimeout(() => { saveCreateFilesNow(); }, 250);
+      };
+
+      const saveVideoDraftNow = () => {
+        if (restoring) return;
+        try {
+          const payload = {
+            nextId: videoState.nextId,
+            activeShotId: videoState.activeShotId,
+            shots: (videoState.shots || []).map((s) => ({
+              id: s.id,
+              mode: s.mode,
+              prompt: s.prompt || "",
+              resolution: s.resolution || "384x256",
+              frames: s.frames || 56,
+              steps: s.steps || 8,
+              seed: s.seed || "",
+              firstFrame: s.firstFrame || null,
+              lastFrame: s.lastFrame || null,
+              refImages: Array.isArray(s.refImages) ? s.refImages.slice() : [],
+              videoUrl: s.videoUrl || null,
+              filename: s.filename || null,
+            })),
+            timeline: Array.isArray(videoState.timeline) ? videoState.timeline.slice() : [],
+          };
+          localStorage.setItem(VIDEO_DRAFT_KEY, JSON.stringify(payload));
+        } catch {}
+      };
+
+      const scheduleVideoDraftSave = () => {
+        if (restoring) return;
+        if (videoTimer) clearTimeout(videoTimer);
+        videoTimer = setTimeout(saveVideoDraftNow, 300);
+      };
+
+      window.__onCreateFilesChanged = scheduleCreateFilesSave;
+      window.__onVideoDraftChanged = scheduleVideoDraftSave;
+
+      // 1. Restore Create text & params synchronously
+      restoring = true;
+      try {
+        const raw = localStorage.getItem(CREATE_TEXT_KEY);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (typeof d.prompt === "string" && $("prompt-input")) $("prompt-input").value = d.prompt;
+          if (typeof d.negPrompt === "string" && $("neg-prompt-input")) $("neg-prompt-input").value = d.negPrompt;
+          if (d.customW && $("custom-w")) $("custom-w").value = String(d.customW);
+          if (d.customH && $("custom-h")) $("custom-h").value = String(d.customH);
+          if (d.size) {
+            const pill = document.querySelector(`.ratio-pill[data-size="${d.size}"]`);
+            if (pill) pill.click();
+          }
+          if (d.batch && $("batch-select")) $("batch-select").value = String(d.batch);
+          if (d.cfg != null && $("cfg-input")) $("cfg-input").value = String(d.cfg);
+          if (typeof d.seed === "string" && $("seed-input")) $("seed-input").value = d.seed;
+          if ($("transparent-bg-toggle")) $("transparent-bg-toggle").checked = Boolean(d.transparentBg);
+          if (d.controlScale && $("control-scale-input")) {
+            $("control-scale-input").value = String(d.controlScale);
+            if ($("control-scale-val")) $("control-scale-val").textContent = Number(d.controlScale).toFixed(2);
+          }
+          if (d.model) {
+            const sel = $("model-select");
+            if (sel && [...sel.options].some((o) => o.value === d.model)) {
+              sel.value = d.model;
+            } else {
+              state.pendingDraftModel = d.model;
+            }
+          }
+          const hasAdvValues = Boolean(d.advOpen || d.negPrompt || d.seed || d.transparentBg || Number(d.cfg || 1) > 1);
+          if (hasAdvValues && $("view-create")) {
+            $("view-create").classList.add("desktop-adv-open");
+            $("desktop-adv-toggle")?.setAttribute("aria-expanded", "true");
+            const lb = $("desktop-adv-toggle-label");
+            if (lb) lb.textContent = "收起高级参数";
+          }
+          checkCfgWarn();
+        }
+      } catch {}
+
+      // 2. Restore Video storyboard & timeline synchronously
+      try {
+        const rawVid = localStorage.getItem(VIDEO_DRAFT_KEY);
+        if (rawVid) {
+          const vd = JSON.parse(rawVid);
+          if (Array.isArray(vd.shots) && vd.shots.length > 0) {
+            videoState.nextId = Math.max(Number(vd.nextId) || 1, ...vd.shots.map((s) => Number(s.id) || 1));
+            videoState.activeShotId = Number(vd.activeShotId) || vd.shots[0].id;
+            videoState.shots = vd.shots.map((s) => ({
+              id: Number(s.id) || 1,
+              mode: s.mode || "t2va",
+              prompt: s.prompt || "",
+              resolution: s.resolution || "384x256",
+              frames: Number(s.frames) || 56,
+              steps: Number(s.steps) || 8,
+              seed: s.seed || "",
+              firstFrame: s.firstFrame || null,
+              lastFrame: s.lastFrame || null,
+              refImages: Array.isArray(s.refImages) ? s.refImages : [],
+              running: false,
+              jobId: null,
+              optimizing: false,
+              optNotes: "",
+              prevPrompt: null,
+              progress: 0,
+              stage: "",
+              abortCtrl: null,
+              videoUrl: s.videoUrl || null,
+              filename: s.filename || null,
+            }));
+            videoState.timeline = Array.isArray(vd.timeline) ? vd.timeline : [];
+            renderVideoShots();
+            renderVideoTimeline();
+          }
+        }
+      } catch {}
+      restoring = false;
+
+      // 3. Restore Create reference images & ControlNet file asynchronously from IndexedDB
+      idbGet("create-files").then((saved) => {
+        if (!saved) return;
+        restoring = true;
+        try {
+          if (Array.isArray(saved.refs) && saved.refs.length > 0 && state.refs.length === 0) {
+            state.refs = saved.refs
+              .filter((r) => r && r.blob)
+              .map((r) => new File([r.blob], r.name || "ref.png", { type: r.type || "image/png", lastModified: r.lastModified || Date.now() }));
+            renderRefs();
+          }
+          if (saved.controlFile && saved.controlFile.blob && !state.controlFile) {
+            const c = saved.controlFile;
+            state.controlFile = new File([c.blob], c.name || "control.png", { type: c.type || "image/png", lastModified: c.lastModified || Date.now() });
+            renderControlSlot();
+            $("view-create")?.classList.add("desktop-adv-open");
+            $("desktop-adv-toggle")?.setAttribute("aria-expanded", "true");
+            const lb = $("desktop-adv-toggle-label");
+            if (lb) lb.textContent = "收起高级参数";
+          }
+        } finally {
+          restoring = false;
+        }
+      });
+
+      // 4. Listen to Create & Video edits for automatic draft saving
+      const createRoot = $("view-create");
+      if (createRoot) {
+        createRoot.addEventListener("input", scheduleCreateTextSave);
+        createRoot.addEventListener("change", scheduleCreateTextSave);
+        createRoot.addEventListener("click", (e) => {
+          if (e.target?.closest?.(".ratio-pill, .preset-pill, #desktop-adv-toggle, #fix-cfg-btn")) {
+            setTimeout(scheduleCreateTextSave, 0);
+          }
+        });
+      }
+      const vidRoot = $("vid-shot-list");
+      if (vidRoot) {
+        vidRoot.addEventListener("input", scheduleVideoDraftSave);
+        vidRoot.addEventListener("change", scheduleVideoDraftSave);
+      }
+      window.addEventListener("pagehide", () => {
+        saveCreateTextNow();
+        saveVideoDraftNow();
+      });
+
+      // 5. Explicit Clear Draft buttons
+      $("create-clear-draft-btn")?.addEventListener("click", async () => {
+        const hasContent =
+          ($("prompt-input")?.value || "").trim().length > 0 ||
+          ($("neg-prompt-input")?.value || "").trim().length > 0 ||
+          state.refs.length > 0 ||
+          Boolean(state.controlFile);
+        if (hasContent && !confirm("确定清空当前提示词、参考图与参数草稿吗？")) return;
+        restoring = true;
+        try {
+          if ($("prompt-input")) $("prompt-input").value = "";
+          if ($("neg-prompt-input")) $("neg-prompt-input").value = "";
+          if ($("cfg-input")) $("cfg-input").value = "1.0";
+          if ($("seed-input")) $("seed-input").value = "";
+          if ($("batch-select")) $("batch-select").value = "1";
+          if ($("transparent-bg-toggle")) $("transparent-bg-toggle").checked = false;
+          if ($("control-scale-input")) $("control-scale-input").value = "0.85";
+          if ($("control-scale-val")) $("control-scale-val").textContent = "0.85";
+          const defaultRatio = document.querySelector('.ratio-pill[data-size="1024x1024"]');
+          if (defaultRatio) defaultRatio.click();
+          state.refs = [];
+          state.controlFile = null;
+          state.pendingDraftModel = null;
+          renderRefs();
+          renderControlSlot();
+          checkCfgWarn();
+          try { localStorage.removeItem(CREATE_TEXT_KEY); } catch {}
+          await idbDelete("create-files");
+        } finally {
+          restoring = false;
+        }
+        toast("已清空当前创作草稿", "ok");
+      });
+
+      $("vid-clear-draft-btn")?.addEventListener("click", () => {
+        const hasVidContent =
+          videoState.shots.length > 1 ||
+          videoState.timeline.length > 0 ||
+          videoState.shots.some((s) => (s.prompt || "").trim() || s.firstFrame || s.lastFrame || (s.refImages && s.refImages.length > 0));
+        if (hasVidContent && !confirm("确定清空当前视频分镜与时间轴草稿吗？")) return;
+        restoring = true;
+        try {
+          videoState.nextId = 1;
+          videoState.activeShotId = 1;
+          videoState.shots = [
+            {
+              id: 1,
+              mode: "t2va",
+              prompt: "",
+              resolution: "384x256",
+              frames: 56,
+              steps: 8,
+              seed: "",
+              firstFrame: null,
+              lastFrame: null,
+              refImages: [],
+              running: false,
+              jobId: null,
+              optimizing: false,
+              optNotes: "",
+              prevPrompt: null,
+              progress: 0,
+              stage: "",
+              abortCtrl: null,
+              videoUrl: null,
+              filename: null,
+            },
+          ];
+          videoState.timeline = [];
+          try { localStorage.removeItem(VIDEO_DRAFT_KEY); } catch {}
+          renderVideoShots();
+          renderVideoTimeline();
+        } finally {
+          restoring = false;
+        }
+        toast("已清空视频工坊草稿", "ok");
+      });
+    }
+
     let desktopShellInited = false;
     function initDesktopShell() {
       if (desktopShellInited) return;
@@ -12509,6 +12888,7 @@ console.log(vid.url);`,
       initRecentPanelToggle();
       initAssetLibrary();
       initSharedWorkspacePolish();
+      initWorkspaceDrafts();
       const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
       if (typeof invoke !== "function") return;
       document.documentElement.classList.add("is-desktop");
