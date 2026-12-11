@@ -2,6 +2,7 @@
 //! Dynamically loads `qwenimage_c.dll` (or `.so`/`.dylib`) at runtime via `libloading`
 //! so the Rust addon compiles cleanly even before the C++ DLL is built.
 
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
@@ -9,7 +10,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use libloading::{Library, Symbol};
 
-static LOG_CB_REFCOUNT: OnceLock<Mutex<usize>> = OnceLock::new();
+// Track log-callback refcount per loaded DLL (`fn_set_log as usize`) so switching between
+// qwenimage_c / h3image_c / zimage_c / flux3_c never drops or skips another DLL's callback.
+static LOG_CB_REFCOUNT: OnceLock<Mutex<HashMap<usize, usize>>> = OnceLock::new();
 
 #[repr(C)]
 pub struct QiEngine {
@@ -213,12 +216,13 @@ impl CApiBackend {
                 .ok()
                 .map(|s| *s);
             if let Some(f) = fn_set_log {
-                let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
-                if let Ok(mut cnt) = mu.lock() {
-                    if *cnt == 0 {
+                let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(HashMap::new()));
+                if let Ok(mut map) = mu.lock() {
+                    let entry = map.entry(f as usize).or_insert(0);
+                    if *entry == 0 {
                         f(Some(cpp_log_trampoline), ptr::null_mut());
                     }
-                    *cnt += 1;
+                    *entry += 1;
                 }
             }
 
@@ -272,11 +276,14 @@ impl CApiBackend {
             let engine = fn_create(&cfg, err_buf.as_mut_ptr() as *mut c_char, err_buf.len());
             if engine.is_null() {
                 if let Some(f) = fn_set_log {
-                    let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
-                    if let Ok(mut cnt) = mu.lock() {
-                        *cnt = cnt.saturating_sub(1);
-                        if *cnt == 0 {
-                            f(None, ptr::null_mut());
+                    let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(HashMap::new()));
+                    if let Ok(mut map) = mu.lock() {
+                        if let Some(cnt) = map.get_mut(&(f as usize)) {
+                            *cnt = cnt.saturating_sub(1);
+                            if *cnt == 0 {
+                                f(None, ptr::null_mut());
+                                map.remove(&(f as usize));
+                            }
                         }
                     }
                 }
@@ -595,12 +602,15 @@ impl Drop for CApiBackend {
             self.engine = ptr::null_mut();
         }
         if let Some(f) = self.fn_set_log {
-            let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(0));
-            if let Ok(mut cnt) = mu.lock() {
-                *cnt = cnt.saturating_sub(1);
-                if *cnt == 0 {
-                    unsafe {
-                        f(None, ptr::null_mut());
+            let mu = LOG_CB_REFCOUNT.get_or_init(|| Mutex::new(HashMap::new()));
+            if let Ok(mut map) = mu.lock() {
+                if let Some(cnt) = map.get_mut(&(f as usize)) {
+                    *cnt = cnt.saturating_sub(1);
+                    if *cnt == 0 {
+                        unsafe {
+                            f(None, ptr::null_mut());
+                        }
+                        map.remove(&(f as usize));
                     }
                 }
             }
