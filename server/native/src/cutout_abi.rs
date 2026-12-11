@@ -4,8 +4,11 @@
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
+use std::sync::Arc;
 
 use libloading::{Library, Symbol};
+
+use crate::c_abi::load_library_pinned;
 
 #[repr(C)]
 pub struct QiCutoutEngine {
@@ -123,7 +126,7 @@ pub struct InternalCutoutResponse {
 }
 
 pub struct CutoutCApiBackend {
-    _lib: Library,
+    _lib: Arc<Library>,
     engine: *mut QiCutoutEngine,
     fn_destroy: FnCutoutDestroy,
     fn_unload: Option<FnCutoutUnload>,
@@ -144,8 +147,7 @@ impl CutoutCApiBackend {
         keep_resident: bool,
     ) -> Result<Self, String> {
         unsafe {
-            let lib = Library::new(dll_path)
-                .map_err(|e| format!("failed to load C ABI library '{}': {e}", dll_path.display()))?;
+            let lib = load_library_pinned(dll_path)?;
 
             if let Ok(fn_set_log) = lib.get::<FnSetLogCallback>(b"qi_set_log_callback\0") {
                 (*fn_set_log)(Some(cutout_log_trampoline), ptr::null_mut());

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -13,6 +13,27 @@ use libloading::{Library, Symbol};
 // Track log-callback refcount per loaded DLL (`fn_set_log as usize`) so switching between
 // qwenimage_c / h3image_c / zimage_c / flux3_c never drops or skips another DLL's callback.
 static LOG_CB_REFCOUNT: OnceLock<Mutex<HashMap<usize, usize>>> = OnceLock::new();
+
+// Pin every loaded Vulkan engine DLL for the lifetime of the process so GC-triggered drops
+// never call FreeLibrary()/dlclose() on a static libncnn Vulkan ICD while another engine is active.
+// VRAM and RAM are still 100% freed by qi_engine_unload() / qi_engine_destroy().
+static LOADED_LIBS: OnceLock<Mutex<HashMap<PathBuf, Arc<Library>>>> = OnceLock::new();
+
+pub(crate) fn load_library_pinned(dll_path: &Path) -> Result<Arc<Library>, String> {
+    let key = std::fs::canonicalize(dll_path).unwrap_or_else(|_| dll_path.to_path_buf());
+    let mu = LOADED_LIBS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = mu.lock().map_err(|_| "loaded library cache mutex poisoned".to_string())?;
+    if let Some(existing) = map.get(&key) {
+        return Ok(Arc::clone(existing));
+    }
+    let lib = unsafe {
+        Library::new(dll_path)
+            .map_err(|e| format!("failed to load C ABI library '{}': {e}", dll_path.display()))?
+    };
+    let arc = Arc::new(lib);
+    map.insert(key, Arc::clone(&arc));
+    Ok(arc)
+}
 
 #[repr(C)]
 pub struct QiEngine {
@@ -188,7 +209,7 @@ impl CancelHandle {
 }
 
 pub struct CApiBackend {
-    _lib: Library,
+    _lib: Arc<Library>,
     engine: *mut QiEngine,
     fn_set_log: Option<FnSetLogCallback>,
     fn_destroy: FnEngineDestroy,
@@ -208,8 +229,7 @@ unsafe impl Send for CApiBackend {}
 impl CApiBackend {
     pub fn load(dll_path: &Path, model_dir: &str, gpu_id: i32, keep_resident: bool) -> Result<Self, String> {
         unsafe {
-            let lib = Library::new(dll_path)
-                .map_err(|e| format!("failed to load C ABI library '{}': {e}", dll_path.display()))?;
+            let lib = load_library_pinned(dll_path)?;
 
             let fn_set_log: Option<FnSetLogCallback> = lib
                 .get::<FnSetLogCallback>(b"qi_set_log_callback\0")
