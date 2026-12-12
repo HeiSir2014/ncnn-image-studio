@@ -166,6 +166,9 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 
 ```bash
 # MiniMax H3-Image（含离线烘焙 6-Step H3FIXED 调制表）
+# ⚠️ 重新转换或替换 transformer-core.ncnn.* 后，必须用 `--only modulations`
+#    重新烘焙 fixed-modulations-bf16.bin，否则 bank 模型身份校验失败、
+#    H3 引擎初始化报错（fixed modulation bank does not match model or execution backend）
 cargo run --release --manifest-path tools/h3image-convert/Cargo.toml -- --help
 
 # Z-Image-Turbo（默认 Q8_0，运行时可设 ZIMAGE_W8A8_INT8=1 开启 INT8 16×16×32 CoopMat）
@@ -335,6 +338,8 @@ bun run build:native
 - [x] **H3-Video 单卡 16GB 长视频突破（单次 20s 零换页 + `H3-Image` 无损 BF16 VAE）**：Flat-VRAM MultiDiffusion 滑窗（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE）+ CoopMat `pack1` Radial 稀疏注意力 + `--strict-vram` 零 PCIe 硬门禁 + `H3-Image` VAE Decoder BF16 CoopMat（`1024×1024` 解码 `< 0.92s`）
 - [x] **H3-Video `H3HeadGroupAttention`（头分组 QKV 零拷贝切片 + 融合 RMSNorm/RoPE/Permute/Scatter Shader）**：在 50 层 DiT 主注意力中按 `G=8`（短序列）/ `G=4`（长序列 `>24K` token）自适应分组执行 `W4A8/W8A8` CoopMat QKV 投影与 FlashAttention，实测 `896×512 · 73f` 省 **`416 MiB`** 且 DiT 稳态提速 **`+2.9%`**，`896×512 · 243f`（10.1 秒纯单窗、不滑窗）狂省 **`1,559 MiB`（-26.2% workspace）**，直接将 16GB 显卡 10 秒单窗从被迫 PCIe 换页变为 **100% 显存常驻（`0 MiB` 换页）**
 - [x] **FLUX.3 Image Klein (5.6B) 全栈零 Python 落地（`flux3-ncnn-vulkan` + `tools/flux3-convert` + Studio `flux3` 驱动）**：纯 Rust 离线 `Q4_SQ` 转换与 Qwen3-VL-4B 文本编码器融合（`te_compute = 86ms`）+ 12 合 1 `Flux3QkvRopeSwiGLU` + `QuantGemm` W4A8 SWAR/L2 Swizzle + `Flux3SageAttention` 全 INT8 `16×16×32` (`Q@K^T` + Smooth-K + `P@V` + `kv_tile=64`) + 全 DiT 速度场 `TaylorSeer`（RTX 3060 12 GB 实测 **`1024×1024` 12 步热态 `9.60s`**，1:1 零塑料感）+ 像素空间 Tiled VAE 往返金字塔（2K/4K 零网格、零接缝）与最多 10 图参考编辑
+- [x] **Qwen-Image 2.1 KIVI INT8 KV 缓存 + 异步预取 + 16GB 多轮编辑显存护航**：KIVI INT8 前缀 KV 缓存与 Vulkan Transfer Queue 异步预取、隔离 Transformer Workspace 分配器消除 `VkBlobAllocator` 误释放、T2I ↔ Edit 动态显存预算初始化与按权重动态卸载、VAE 解码显存自动兜底重试，以及 Native Vulkan ICD 防 `FreeLibrary` 死锁
+- [x] **DeepSeek 视觉导演 Prompt Skill 引擎与多图工作流升级**：模块化 Midjourney 美学范式 Skill（七层视觉脚本、多图防特征串味与无痕重打光）+ 物理规律与前后逻辑自洽校验 Skill（含科幻/超现实显式豁免）+ 分模型参考图标记（Qwen `<image1>` / H3 `<Picture 1>` / FLUX.3 `<ref_image_0>` 完整 Full Scene Caption）+ `deepseek_web_search` 联网视觉常识开关 + 32K 精细长提示词（图像与视频分镜）+ 前端参考图拖拽重排
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局
