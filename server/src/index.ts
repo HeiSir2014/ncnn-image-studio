@@ -980,22 +980,29 @@ if (cfg.role === "worker") {
             negative_prompt?: string;
             aspect?: string;
             model?: string;
+            model_id?: string;
+            model_family?: string;
             language?: "zh" | "en";
             transparent?: boolean;
             has_control_image?: boolean;
+            web_search?: boolean;
             images?: string[];
           };
           const refCount = Array.isArray(body.images) ? body.images.length : 0;
           const t0 = performance.now();
+          const activePreset = getActivePreset();
           try {
             const result = await optimizePromptWithDeepSeek({
               prompt: String(body.prompt ?? ""),
               negativePrompt: body.negative_prompt,
               aspect: body.aspect,
-              modelLabel: body.model ?? getActivePreset().label,
+              modelId: body.model_id ?? activePreset.id,
+              modelFamily: body.model_family ?? activePreset.family,
+              modelLabel: body.model ?? activePreset.label,
               language: body.language === "en" ? "en" : "zh",
               transparent: Boolean(body.transparent),
               hasControlImage: Boolean(body.has_control_image),
+              enableWebSearch: body.web_search !== false,
               refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
             });
             if (result.usage) {

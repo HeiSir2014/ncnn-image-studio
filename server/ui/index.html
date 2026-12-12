@@ -2338,7 +2338,28 @@
       transition: border-color 150ms var(--ease), transform 150ms var(--ease);
     }
     .ref-thumb:hover { border-color: var(--accent); transform: translateY(-1px); }
-    .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ref-thumb[draggable="true"] { cursor: grab; }
+    .ref-thumb[draggable="true"]:active { cursor: grabbing; }
+    .ref-thumb.dragging { opacity: 0.42; transform: scale(0.95); border-color: var(--accent); }
+    .ref-thumb.drag-over-before { box-shadow: -3px 0 0 0 var(--accent); border-left-color: var(--accent); }
+    .ref-thumb.drag-over-after { box-shadow: 3px 0 0 0 var(--accent); border-right-color: var(--accent); }
+    .opt-websearch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 150ms var(--ease), color 150ms var(--ease);
+    }
+    .opt-websearch-pill:hover { border-color: var(--accent); color: var(--text); }
+    .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
     .ref-thumb .ref-remove-btn {
       position: absolute;
       top: 3px;
@@ -4842,7 +4863,11 @@
               <span>正向提示词 Prompt</span>
               <div style="display:flex;align-items:center;gap:6px;">
                 <button type="button" class="btn ghost sm" id="opt-undo-btn" style="display:none;padding:3px 9px;font-size:11.5px;">↩️ 撤销优化</button>
-                <button type="button" class="btn ghost sm" id="opt-deepseek-btn" style="padding:3px 10px;font-size:11.5px;" title="使用 DeepSeek（看图+思考模式）按 Qwen-Image-2.1 最佳实践优化提示词">✨ DeepSeek 优化</button>
+                <label class="opt-websearch-pill" title="允许 DeepSeek 在遇到特定角色、地标、车型或小众服饰等视觉常识时自动联网核实外观细节">
+                  <input type="checkbox" id="opt-websearch-toggle" checked style="accent-color:var(--accent);cursor:pointer;margin:0;" />
+                  <span>🌐 联网常识</span>
+                </label>
+                <button type="button" class="btn ghost sm" id="opt-deepseek-btn" style="padding:3px 10px;font-size:11.5px;" title="使用 DeepSeek（看图 + 美学设计范式 Skill + 可选联网常识）按当前所选模型最佳实践优化提示词">✨ DeepSeek 优化</button>
                 <button type="button" class="btn ghost sm" id="create-clear-draft-btn" style="padding:3px 9px;font-size:11.5px;" title="清空当前提示词、参考图与参数草稿">清空</button>
                 <span class="desktop-only" style="font-weight:400;color:var(--text-3);font-size:11.5px;">Ctrl+Enter 生成</span>
               </div>
@@ -6417,8 +6442,11 @@
       } else {
         if (refStrip) refStrip.style.opacity = "";
         if (refHint) {
-          refHint.textContent = cap?.refTagFormat
-            ? `最多 ${cap.maxRefImages} 张参考图 · 可在提示词中用 ${cap.refTagFormat} 引用`
+          const sampleTag = cap?.refTagFormat
+            ? cap.refTagFormat.replace("{n0}", "0").replace("{n}", "1")
+            : "";
+          refHint.textContent = sampleTag
+            ? `最多 ${cap.maxRefImages} 张参考图 · 可在提示词中用 ${sampleTag} 引用（拖拽可排序）`
             : "可拖入或粘贴图片进入多图编辑模式";
         }
       }
@@ -6427,6 +6455,9 @@
       }
       if (ctrlHint && !state.controlFile && preset && preset.family && preset.family !== "qwen-image-2.1") {
         ctrlHint.textContent = "当前模型暂不支持 ControlNet 控图（仅 Qwen-Image-2.1 支持）";
+      }
+      if (state.refs.length > 0 && typeof renderRefs === "function") {
+        renderRefs();
       }
       checkCfgWarn();
     }
@@ -7999,6 +8030,8 @@
         for (const f of state.refs.slice(0, 6)) {
           refUrls.push(await fileToResizedDataUrl(f, 1024, 0.85));
         }
+        const selectedPreset = getSelectedPreset();
+        const webSearchOn = Boolean($("opt-websearch-toggle")?.checked ?? true);
         const res = await fetch("/api/optimize-prompt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -8006,16 +8039,23 @@
             prompt,
             negative_prompt: $("neg-prompt-input").value.trim() || undefined,
             aspect: sizeToAspectRatio(state.size),
-            model: $("model-select").selectedOptions[0]?.textContent || "Qwen-Image-2.1",
+            model: $("model-select").selectedOptions[0]?.textContent || selectedPreset?.label || "Qwen-Image-2.1",
+            model_id: selectedPreset?.id || $("model-select").value || undefined,
+            model_family: selectedPreset?.family || undefined,
             transparent: Boolean($("transparent-bg-toggle")?.checked),
             has_control_image: Boolean(state.controlFile),
+            web_search: webSearchOn,
             images: refUrls.length > 0 ? refUrls : undefined,
           }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error?.message || "优化失败");
         $("prompt-input").value = data.prompt;
-        if (data.negative_prompt) $("neg-prompt-input").value = data.negative_prompt;
+        if (selectedPreset?.capabilities?.supportsNegativePrompt === false) {
+          $("neg-prompt-input").value = "";
+        } else if (data.negative_prompt) {
+          $("neg-prompt-input").value = data.negative_prompt;
+        }
         if (data.aspect && ASPECT_TO_SIZE[data.aspect]) {
           document.querySelector(`.ratio-pill[data-size="${ASPECT_TO_SIZE[data.aspect]}"]`)?.click();
         }
@@ -8063,8 +8103,26 @@
       toast("已删除记录");
     };
 
-    // Reference Images (Click to Review/Annotate, Click Tag to Insert <imageN>, Chronological Order)
+    // Reference Images (Click to Review/Annotate, Click Tag to Insert model-specific ref tag, Drag to Reorder)
     let refObjectUrls = [];
+    let refDragFromIdx = -1;
+    function formatRefTagForCurrentModel(n) {
+      const preset = getSelectedPreset();
+      const fmt = preset?.capabilities?.refTagFormat;
+      if (fmt) {
+        if (fmt.includes("{n0}")) return fmt.replace("{n0}", String(n - 1));
+        if (fmt.includes("{n}")) return fmt.replace("{n}", String(n));
+      }
+      const fam = (preset?.family || "").toLowerCase();
+      if (fam === "h3image") return `<Picture ${n}>`;
+      if (fam === "flux3") return `<ref_image_${n - 1}>`;
+      return `<image${n}>`;
+    }
+    function clearRefDragIndicators() {
+      $("ref-strip")
+        ?.querySelectorAll(".ref-thumb")
+        .forEach((el) => el.classList.remove("dragging", "drag-over-before", "drag-over-after"));
+    }
     function insertTagToPrompt(tag) {
       const el = $("prompt-input");
       const start = el.selectionStart ?? el.value.length;
@@ -8082,15 +8140,19 @@
       strip.querySelectorAll(".ref-thumb").forEach((n) => n.remove());
       $("ref-hint").classList.toggle("hidden", state.refs.length > 0);
       const addLabel = strip.querySelector("label");
+      const canReorder = state.refs.length > 1;
       state.refs.forEach((file, idx) => {
-        const tag = `<image${idx + 1}>`;
+        const tag = formatRefTagForCurrentModel(idx + 1);
         const div = document.createElement("div");
         div.className = "ref-thumb";
-        div.title = `${tag} · 点击放大预览或画布标注`;
+        div.draggable = canReorder;
+        div.title = canReorder
+          ? `${tag} · 点击放大预览/标注，拖拽可调整顺序`
+          : `${tag} · 点击放大预览或画布标注`;
         const url = URL.createObjectURL(file);
         refObjectUrls.push(url);
         div.innerHTML = `
-          <img src="${url}" alt="${esc(tag)}" />
+          <img src="${url}" alt="${esc(tag)}" draggable="false" />
           <span class="ref-tag-badge" title="点击插入 ${esc(tag)} 到 Prompt">${esc(tag)}</span>
           <button type="button" class="ref-remove-btn" title="移除">×</button>
         `;
@@ -8104,6 +8166,51 @@
           state.refs.splice(idx, 1);
           renderRefs();
         };
+        if (canReorder) {
+          div.addEventListener("dragstart", (e) => {
+            refDragFromIdx = idx;
+            div.classList.add("dragging");
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("application/x-qi-ref-reorder", String(idx));
+            }
+          });
+          div.addEventListener("dragover", (e) => {
+            if (refDragFromIdx < 0 || refDragFromIdx === idx) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            const rect = div.getBoundingClientRect();
+            const isBefore = e.clientX < rect.left + rect.width / 2;
+            div.classList.toggle("drag-over-before", isBefore);
+            div.classList.toggle("drag-over-after", !isBefore);
+          });
+          div.addEventListener("dragleave", () => {
+            div.classList.remove("drag-over-before", "drag-over-after");
+          });
+          div.addEventListener("drop", (e) => {
+            if (refDragFromIdx < 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const from = refDragFromIdx;
+            const rect = div.getBoundingClientRect();
+            const isBefore = e.clientX < rect.left + rect.width / 2;
+            refDragFromIdx = -1;
+            clearRefDragIndicators();
+            if (from === idx) return;
+            let insertAt = isBefore ? idx : idx + 1;
+            if (from < insertAt) insertAt -= 1;
+            if (insertAt === from) return;
+            const [moved] = state.refs.splice(from, 1);
+            state.refs.splice(insertAt, 0, moved);
+            renderRefs();
+            toast(`已调整参考图顺序（已移动至 ${formatRefTagForCurrentModel(insertAt + 1)}）`);
+          });
+          div.addEventListener("dragend", () => {
+            refDragFromIdx = -1;
+            clearRefDragIndicators();
+          });
+        }
         strip.insertBefore(div, addLabel);
       });
       window.__onCreateFilesChanged?.();
@@ -8496,20 +8603,28 @@
     window.addEventListener("dragover", (e) => { e.preventDefault(); });
     window.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; dropzone.classList.remove("dragover"); });
     dropzone.addEventListener("dragenter", (e) => {
+      if (refDragFromIdx >= 0) return;
       e.preventDefault();
       dragDepth += 1;
       if (dragDepth === 1) dropzone.classList.add("dragover");
     });
     dropzone.addEventListener("dragover", (e) => {
+      if (refDragFromIdx >= 0) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
     });
     dropzone.addEventListener("dragleave", (e) => {
+      if (refDragFromIdx >= 0) return;
       e.preventDefault();
       dragDepth = Math.max(0, dragDepth - 1);
       if (dragDepth === 0) dropzone.classList.remove("dragover");
     });
     dropzone.addEventListener("drop", (e) => {
+      if (refDragFromIdx >= 0) {
+        refDragFromIdx = -1;
+        clearRefDragIndicators();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       dragDepth = 0;
