@@ -10,6 +10,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- **FLUX.3 Image Klein 5.6B Zero-Python Engine (`flux3-ncnn-vulkan` + `tools/flux3-convert` + Studio `flux3` Driver)**:
+  - Integrated Black Forest Labs FLUX.3 Klein 5.6B across Windows, Linux, and macOS CI release builds (`flux3_c`).
+  - Pure-Rust offline `Q4_SQ` converter, fused Qwen3-VL-4B text encoder (`86ms` compute), 12-in-1 `Flux3QkvRopeSwiGLU`, `Flux3SageAttention` INT8 `16×16×32`, full-DiT `TaylorSeer` (`9.60s` warm DiT @ `1024×1024` 12-step on RTX 3060 12 GB), progressive 2K/4K pixel-space pyramid, and up to 10-image multi-reference editing.
+- **Modular DeepSeek Visual Director Prompt Skills & Web Search (`server/src/prompt_skills/`, `server/src/optimizer.ts`)**:
+  - Added `aesthetics_skill.ts` (7-Layer Visual Architecture, Midjourney/editorial composition & lighting recipes, multi-reference anti-contamination & seamless relighting) and `physics_logic_skill.ts` (optical/climate/gravity/anatomy causal consistency audit with explicit sci-fi/surreal exemption).
+  - Added per-model prompt profiles (`model_profiles.ts`) with exact reference tag conventions: Qwen-Image-2.1 (`<image1>`), MiniMax H3-Image (`<Picture 1>`), FLUX.3 Klein (0-based `<ref_image_0>` + Full Scene Caption), and Z-Image-Turbo (T2I).
+  - Integrated DeepSeek server-side Web Search (`deepseek_web_search`) with a frontend `🌐 联网常识` toggle (on by default, auto-triggered only when visual world-knowledge verification is needed), raised `MAX_TOKENS` to `32K`, and expanded detailed image & video storyboard prompt guidance.
+- **Reference Image Drag-and-Drop Reordering & Dynamic Model Tags (`server/ui/index.html`)**:
+  - Reference thumbnails now dynamically render and insert model-appropriate tags on model switch and support smooth drag-and-drop reordering with insertion indicators without colliding with external file drops.
+- **Qwen-Image 2.1 KIVI INT8 KV Cache & Async Transfer Queue Prefetch (`qwenimage-ncnn-vulkan`)**:
+  - Added KIVI INT8 prefix KV cache compression, async Transfer Queue prefetch, and static target RoPE/mask reuse.
+
+### Fixed
+- **16GB GPU Multi-Turn Edit VRAM OOM & Allocator Safety (`qwenimage-ncnn-vulkan`)**:
+  - Isolated transformer workspace `VkBlobAllocator` from resident model weights to eliminate `unlocked VkBlobAllocator get wild` and `VK_ERROR_DEVICE_LOST (-4)` crashes.
+  - Added dynamic weight-aware eviction before loading edit `text_encoder` (fixing `vkAllocateMemory failed -2` on consecutive `Q8_SQ` 1088×1920 edits on 16GB GPUs), fixed T2I ↔ Edit `gpu_memory_budget` initialization when sharing `QwenModelSet`, and added automatic `prefill_cache` / `transformer` fallback retry for high-resolution CFG=2.0 VAE decode.
+- **Native Addon Vulkan ICD Deadlock & Log Callback Refcount (`server/native/`)**:
+  - Pinned loaded Vulkan engine DLLs to prevent `FreeLibrary` ICD deadlocks and tracked `qi_set_log_callback` refcounts per loaded DLL.
+- **FLUX.3 Multi-Ref Concatenation (`flux3-ncnn-vulkan`)**:
+  - Fixed multi-reference latent concatenation stability in multi-image editing.
+
+---
+
 ## [0.5.2] - 2026-12-10
 
 ### Added
