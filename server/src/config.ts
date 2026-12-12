@@ -317,18 +317,27 @@ export function loadConfig(): ServerConfig {
     });
   }
 
-  const hasH3VideoInDir = (dir: string) =>
-    fs.existsSync(path.join(dir, "transformer", "fl2va", "transformer-core.ncnn.bin")) ||
+  const hasH3Fl2va = (dir: string) =>
+    fs.existsSync(path.join(dir, "transformer", "fl2va", "transformer-core.ncnn.bin"));
+  const hasH3Ref2va = (dir: string) =>
     fs.existsSync(path.join(dir, "transformer", "ref2va", "transformer-core.ncnn.bin"));
+  const hasH3VideoComplete = (dir: string) => hasH3Fl2va(dir) && hasH3Ref2va(dir);
+  const hasH3VideoInDir = (dir: string) => hasH3Fl2va(dir) || hasH3Ref2va(dir);
   const h3VideoDirCandidates = [
     process.env.H3VIDEO_MODEL_DIR ?? "",
-    path.join(modelsDir, "h3-turbo4-q4sq"),
     path.join(modelsDir, "h3-turbo8-q4sq"),
-    path.join(modelsDir, "h3-turbo4"),
     path.join(modelsDir, "h3-turbo8"),
+    path.join(modelsDir, "h3-turbo4-q4sq"),
+    path.join(modelsDir, "h3-turbo4"),
     path.join(modelsDir, "h3"),
   ].filter(Boolean);
+  // Prefer explicit env override, then the highest-priority complete (FL2VA + Ref2VA) directory,
+  // falling back to any partial directory so an incomplete experimental dir never shadows a complete one.
   const h3VideoDir =
+    (process.env.H3VIDEO_MODEL_DIR && hasH3VideoInDir(process.env.H3VIDEO_MODEL_DIR)
+      ? process.env.H3VIDEO_MODEL_DIR
+      : undefined) ??
+    h3VideoDirCandidates.find((d) => hasH3VideoComplete(d)) ??
     h3VideoDirCandidates.find((d) => hasH3VideoInDir(d)) ??
     (process.env.H3VIDEO_MODEL_DIR ?? path.join(modelsDir, "h3"));
   const isWin = process.platform === "win32";
@@ -353,13 +362,19 @@ export function loadConfig(): ServerConfig {
   );
   const hasH3VideoModel = hasH3VideoInDir(h3VideoDir);
   if (hasH3VideoModel && fs.existsSync(h3VideoBinPath)) {
+    const h3DirBase = path.basename(h3VideoDir.replace(/[\\/]+$/, "")).toLowerCase();
+    const isH3Q4Sq = h3DirBase.includes("q4sq");
+    const isH3Turbo4 = h3DirBase.includes("turbo4");
+    const h3DefaultSteps = isH3Turbo4 ? 4 : 8;
+    const h3QuantTag = isH3Q4Sq ? "Q4_SQ" : "Q4_1";
+    const h3StepTag = isH3Turbo4 ? "4-Step" : "8-Step";
     candidates.push({
       id: "minimax-h3-video",
-      label: "MiniMax H3-Video（Q4_1 音画同步视频 · T2VA/FL2VA/Ref2VA）",
+      label: `MiniMax H3-Video（${h3QuantTag} ${h3StepTag} 音画同步视频 · T2VA/FL2VA/Ref2VA）`,
       family: "h3video",
       modelDir: h3VideoDir,
       isTurboModel: true,
-      defaultSteps: 8,
+      defaultSteps: h3DefaultSteps,
     });
   }
 
