@@ -8,6 +8,7 @@ const FLUX3_CAPABILITIES: EngineCapabilities = {
   family: "flux3",
   maxRefImages: 10,
   supportsNegativePrompt: false,
+  refTagFormat: "<ref_image_{n0}>",
 };
 
 function resolveFlux3DllPath(baseDllPath?: string): string {

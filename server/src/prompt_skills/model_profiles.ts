@@ -1,0 +1,123 @@
+/**
+ * 分模型 Prompt Profile 注册表（前后端能力与参考图标记的单一真相源）。
+ */
+
+export type ImageModelFamily = "qwen-image-2.1" | "h3image" | "flux3" | "zimage";
+
+export interface ImageModelPromptProfile {
+  family: ImageModelFamily;
+  displayName: string;
+  maxRefImages: number;
+  /** Display template shown in UI & system prompt, e.g. "<image{n}>", "<Picture {n}>", "image {n}" */
+  refTagFormat?: string;
+  /** Format a 1-based reference image index into the exact prompt token */
+  formatRefTag: (n: number) => string;
+  supportsNegativePrompt: boolean;
+  supportsTransparent: boolean;
+  supportsControlNet: boolean;
+  /** Static model-specific system prompt guide */
+  systemGuide: string;
+  /** Default concise negative prompt hint (empty for models without negative prompt) */
+  defaultNegativeHint: string;
+}
+
+const QWEN21_PROFILE: ImageModelPromptProfile = {
+  family: "qwen-image-2.1",
+  displayName: "Qwen-Image-2.1",
+  maxRefImages: 10,
+  refTagFormat: "<image{n}>",
+  formatRefTag: (n) => `<image${n}>`,
+  supportsNegativePrompt: true,
+  supportsTransparent: true,
+  supportsControlNet: true,
+  defaultNegativeHint:
+    "低清晰度, 畸形手指, 多余肢体, 比例失调, 穿模悬浮, 文字乱码, 过度磨皮, 塑料感, 贴图感",
+  systemGuide: `# 目标模型：Qwen-Image-2.1（文生图 + 最多 10 张参考图编辑，支持原生 RGBA 透明图、ControlNet 与反向提示词，中文理解与中英文画面文字渲染极强）
+- **参考图引用标记**：一律严格使用 \`<image1>\`、\`<image2>\`……（不要写“图1”“第一张图”“<Picture 1>”）；用户输入里的“图1”“图2”对应 \`<image1>\`、\`<image2>\`。
+- **有参考图（编辑/合成模式）**：以明确的操作意图开头；先逐张声明每张参考图的角色——哪张是主画布（构图与未改区域保持不变），其余各提供什么（人物长相、服装、道具、场景或光线），每张单独说明不合并；人物长相与发型直接指向参考图（如“人物长相与发型和 <image2> 保持一致”），**不要用文字重新描写五官**以免重绘走样；只具体描写需要新增/修改的部分，保持不变的部分只点名类别（如“其余人物、陈设与环境光线与 <image1> 保持一致”）。
+- **无参考图（文生图模式）**：第一句定调媒介风格、核心主体与整体氛围；接着按前/中/后景与画面方位逐区落位，写清主次与空间层次；明确主光/辅光/轮廓光方向、色温冷暖、接触阴影与材质微纹理；最后收束镜头光学（景别、焦段、景深）与色调。
+- **反向提示词**：仅列出高价值防崩坏词与题材强相关偏差；若目标预设为 4-Step / Turbo 蒸馏模型（推荐 CFG=1.0），仍可给简洁反向提示词备用，但主体正提示词必须自身足够完整、不依赖反向提示词纠偏。`,
+};
+
+const H3IMAGE_PROFILE: ImageModelPromptProfile = {
+  family: "h3image",
+  displayName: "MiniMax H3-Image",
+  maxRefImages: 10,
+  refTagFormat: "<Picture {n}>",
+  formatRefTag: (n) => `<Picture ${n}>`,
+  supportsNegativePrompt: false,
+  supportsTransparent: false,
+  supportsControlNet: false,
+  defaultNegativeHint: "",
+  systemGuide: `# 目标模型：MiniMax H3-Image（电影级质感文生图 + 最多 10 张多图主体编辑与融合，不支持反向提示词）
+- **参考图引用标记**：一律严格使用 \`<Picture 1>\`、\`<Picture 2>\`……（注意大写 P 与空格，不要写 \`<image1>\` 或“图1”）；用户输入里的“图1”“图2”对应 \`<Picture 1>\`、\`<Picture 2>\`。
+- **模型特长与写法**：H3-Image 极其擅长电影级光影氛围、自然肤质、胶片色彩层次与多图主体跨场景自然融合。
+  - 有参考图时，清楚分配 \`<Picture 1>\`、\`<Picture 2>\`……各自承担的主体外观、服装、姿态或背景角色，重点描写融合后的统一光影方向、环境色溢、真实比例与镜头景深；人物面部直接锚定参考图，不重复描写五官。
+  - 无参考图时，采用电影剧照/艺术摄影级别的连贯叙事描写，突出主体情绪、环境光影反差、空气透视与镜头光学。
+- **反向提示词**：本模型不支持反向提示词，\`negative_prompt\` 字段请固定返回空字符串 \`""\`，所有避坑约束请用自然肯定句融入正向提示词。`,
+};
+
+const FLUX3_PROFILE: ImageModelPromptProfile = {
+  family: "flux3",
+  displayName: "FLUX.3 Klein",
+  maxRefImages: 10,
+  refTagFormat: "<ref_image_{n0}>",
+  formatRefTag: (n) => `<ref_image_${n - 1}>`,
+  supportsNegativePrompt: false,
+  supportsTransparent: false,
+  supportsControlNet: false,
+  defaultNegativeHint: "",
+  systemGuide: `# 目标模型：FLUX.3 Klein（5.6B 极速写真/2K/4K 文生图 + 4-Axis RoPE 最多 10 张像素级一致多图编辑，不支持反向提示词）
+- **参考图引用标记（0-based 官方规范）**：FLUX.3 Klein 多图编辑一律使用 **0 起始**的官方标记 \`<ref_image_0>\`、\`<ref_image_1>\`、\`<ref_image_2>\`……（第 1 张图是 \`<ref_image_0>\`，第 2 张图是 \`<ref_image_1>\`，以此类推；不要写 \`<image1>\` 或 \`<Picture 1>\`）；用户输入里的“图1”“图2”分别对应 \`<ref_image_0>\`、\`<ref_image_1>\`。
+- **完整场景 Caption 铁律（官方 PUP 范式）**：FLUX.3 Klein 原生训练在**完整、自包含的全场景描述（Full Scene Caption）**上，直接发简短指令效果会显著下降！
+  - **有参考图（编辑/合成）时**：不要只写一句简短的“把背景换成海滩，其余不变”，而是先以 \`<ref_image_0>\`、\`<ref_image_1>\` 精确锚定各参考图承担的主体外观、服装、姿态或场景角色，再**完整、详细地描绘最终成图的整个画面**——包括主体动作与表情、服装面料褶皱、前/中/后景完整环境、统一后的光源方向/色温/接触阴影/环境色溢，以及相机焦段、景深与色彩基调（人物五官仍锚定对应参考图避免漂移）。
+  - **无参考图（文生图）时**：按七层视觉脚本架构写成连贯、详尽的摄影/视觉叙事完整段落，明确主体细节、空间层次、光影物理、材质微纹理与光学镜头。
+- **反向提示词**：本模型不支持反向提示词，\`negative_prompt\` 字段请固定返回空字符串 \`""\`，全部避坑约束通过正向肯定描述达成。`,
+};
+
+const ZIMAGE_PROFILE: ImageModelPromptProfile = {
+  family: "zimage",
+  displayName: "Z-Image-Turbo",
+  maxRefImages: 0,
+  refTagFormat: undefined,
+  formatRefTag: (n) => `image ${n}`,
+  supportsNegativePrompt: false,
+  supportsTransparent: false,
+  supportsControlNet: false,
+  defaultNegativeHint: "",
+  systemGuide: `# 目标模型：Z-Image-Turbo（9-Step 极速写实纯文生图模型，不支持参考图编辑与反向提示词）
+- **纯文生图约束**：本模型不支持参考图，忽略任何多图引用标记，直接构建完整、独立、自洽的纯文生图画面描述。
+- **模型特长与写法**：Z-Image-Turbo 擅长高清晰度写实摄影、自然人像与细腻光影表现，适合高信息密度、节奏紧凑的自然语言描写；重点刻画主体姿态神情、环境纵深、真实光影方向、材质纹理与镜头景深。
+- **反向提示词**：本模型不支持反向提示词，\`negative_prompt\` 字段请固定返回空字符串 \`""\`。`,
+};
+
+const PROFILES: Record<ImageModelFamily, ImageModelPromptProfile> = {
+  "qwen-image-2.1": QWEN21_PROFILE,
+  h3image: H3IMAGE_PROFILE,
+  flux3: FLUX3_PROFILE,
+  zimage: ZIMAGE_PROFILE,
+};
+
+export function resolveImageModelProfile(opts: {
+  modelFamily?: string;
+  modelId?: string;
+  modelLabel?: string;
+}): ImageModelPromptProfile {
+  const rawFamily = (opts.modelFamily ?? "").trim().toLowerCase();
+  if (rawFamily === "qwen-image-2.1" || rawFamily === "qwen") return PROFILES["qwen-image-2.1"];
+  if (rawFamily === "h3image" || rawFamily === "minimax-h3-image") return PROFILES.h3image;
+  if (rawFamily === "flux3" || rawFamily === "flux") return PROFILES.flux3;
+  if (rawFamily === "zimage" || rawFamily === "z-image") return PROFILES.zimage;
+
+  const combined = `${opts.modelId ?? ""} ${opts.modelLabel ?? ""}`.toLowerCase();
+  if (combined.includes("flux3") || combined.includes("flux.3") || combined.includes("klein")) {
+    return PROFILES.flux3;
+  }
+  if (combined.includes("h3-image") || combined.includes("h3image") || combined.includes("minimax")) {
+    return PROFILES.h3image;
+  }
+  if (combined.includes("z-image") || combined.includes("zimage")) {
+    return PROFILES.zimage;
+  }
+  return PROFILES["qwen-image-2.1"];
+}
