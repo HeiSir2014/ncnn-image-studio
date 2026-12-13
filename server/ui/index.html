@@ -6064,6 +6064,7 @@
             <button type="button" class="btn ghost sm" id="viewer-send-edit">发送到编辑</button>
           </div>
           <button type="button" class="btn danger sm hidden" id="viewer-cancel-job" style="justify-content:center;">取消任务</button>
+          <button type="button" class="btn primary sm hidden" id="viewer-retry-job" style="justify-content:center;">重试任务</button>
           <div class="viewer-secondary-actions">
             <button type="button" class="btn ghost sm" id="viewer-fav-btn">☆ 收藏</button>
             <button type="button" class="btn ghost sm" id="viewer-send-cutout">智能抠图</button>
@@ -6904,9 +6905,13 @@
               ? `<div class="task-err-line">❌ ${esc(item.errorMessage)}</div>`
               : "";
             const statusText = item.status === "queued" ? "排队中" : item.status === "running" ? "生成中" : item.status;
-            const cancelActionHtml = isActiveTask
+            const isVideoTask = /video/i.test(String(item.model || "")) || Boolean(item.files?.[0] && isVideoFile(item.files[0]));
+            const canRetryTask = item.status === "error" && !isVideoTask;
+            const rowActionHtml = isActiveTask
               ? `<div class="task-row-actions"><button type="button" class="btn danger sm task-cancel-inline">取消</button></div>`
-              : "";
+              : canRetryTask
+                ? `<div class="task-row-actions"><button type="button" class="btn primary sm task-retry-inline">重试</button></div>`
+                : "";
             row.innerHTML = `
               ${thumbHtml}
               <div class="task-info">
@@ -6921,7 +6926,7 @@
                 </div>
                 ${errHtml}
               </div>
-              ${cancelActionHtml}
+              ${rowActionHtml}
             `;
             row.querySelector(".task-prompt").textContent = item.prompt;
             const cancelInline = row.querySelector(".task-cancel-inline");
@@ -6929,6 +6934,13 @@
               cancelInline.onclick = (e) => {
                 e.stopPropagation();
                 cancelGenerationJob(item.localId || null, item.jobId || item.id);
+              };
+            }
+            const retryInline = row.querySelector(".task-retry-inline");
+            if (retryInline) {
+              retryInline.onclick = (e) => {
+                e.stopPropagation();
+                retryFailedJob(item, retryInline);
               };
             }
             row.style.cursor = "pointer";
@@ -7090,6 +7102,7 @@
       const vidEl = $("viewer-video");
       $("viewer-status-stage").classList.add("hidden");
       $("viewer-cancel-job").classList.add("hidden");
+      $("viewer-retry-job").classList.add("hidden");
       $("viewer-fav-btn").classList.remove("hidden");
       $("viewer-download").classList.remove("hidden");
       resetViewerZoom(false);
@@ -7342,7 +7355,9 @@
         ? `任务 ID: ${item.id}\n已运行: ${elapsedSec} s（等待引擎返回分阶段耗时...）`
         : (item.errorMessage ? `错误信息: ${item.errorMessage}` : "暂无耗时数据");
 
+      const canRetryRecord = item.status === "error" && !isVid && !/video/i.test(String(item.model || ""));
       $("viewer-cancel-job").classList.toggle("hidden", !isRunning);
+      $("viewer-retry-job").classList.toggle("hidden", !canRetryRecord);
       $("viewer-fav-btn").classList.add("hidden");
       $("viewer-send-edit").classList.add("hidden");
       $("viewer-send-cutout").classList.add("hidden");
@@ -7801,14 +7816,14 @@
       closeViewer();
     };
 
-    $("viewer-reuse").onclick = async () => {
-      const cur = getActiveViewerContext();
-      if (!cur) return;
-      const it = cur.item;
-      const meta = cur.file ? getEntryMeta(it, cur.file) : { seed: it.seed };
-      const btn = $("viewer-reuse");
-      const oldLabel = btn.textContent;
-      btn.disabled = true;
+    async function restoreJobParamsToForm(it, opts = {}) {
+      const meta = opts.meta || { seed: it.seed };
+      const btn = opts.buttonEl || null;
+      const oldLabel = btn ? btn.textContent : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+      }
       try {
         $("prompt-input").value = it.prompt || "";
         $("neg-prompt-input").value = it.negativePrompt || "";
@@ -7816,6 +7831,7 @@
         const sel = $("model-select");
         if (it.model && [...sel.options].some((o) => o.value === it.model)) {
           sel.value = it.model;
+          sel.dispatchEvent(new Event("change"));
         }
         const sz = `${it.width}x${it.height}`;
         const pill = document.querySelector(`.ratio-pill[data-size="${sz}"]`);
@@ -7832,7 +7848,7 @@
         let restoredCount = 0;
         let failedCount = 0;
         if (refFiles.length > 0) {
-          btn.textContent = `⏳ 载入 ${refFiles.length} 张参考图...`;
+          if (btn) btn.textContent = `⏳ 载入 ${refFiles.length} 张参考图...`;
           const loaded = await Promise.all(
             refFiles.map(async (rf) => {
               try {
@@ -7858,18 +7874,55 @@
 
         checkCfgWarn();
         updateMobileAdvBadge();
-        closeViewer();
-        setView("create");
-        if (failedCount > 0) {
-          toast(`已复现参数（载入 ${restoredCount}/${refFiles.length} 张参考图，${failedCount} 张缺失）`, "err");
-        } else if (restoredCount > 0) {
-          toast(`已复现全部参数（含 ${restoredCount} 张参考原图）`);
-        } else {
-          toast("已复现全部参数（Prompt / 模型 / 尺寸 / Seed）");
-        }
+        return { refTotal: refFiles.length, restoredCount, failedCount };
       } finally {
-        btn.disabled = false;
-        btn.textContent = oldLabel;
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          btn.textContent = oldLabel;
+        }
+      }
+    }
+
+    async function retryFailedJob(it, btn) {
+      if (!it || it.status !== "error") return;
+      const { refTotal, restoredCount, failedCount } = await restoreJobParamsToForm(it, { buttonEl: btn });
+      if ($("viewer-modal").classList.contains("open")) {
+        closeViewer();
+      }
+      setView("create");
+      if (failedCount > 0) {
+        toast(`参考图缺失（仅载入 ${restoredCount}/${refTotal} 张），请补全后再提交`, "err");
+        return;
+      }
+      lastSubmitSig = "";
+      $("generate-btn").click();
+      toast(restoredCount > 0 ? `已重新提交任务（含 ${restoredCount} 张参考原图）` : "已重新提交任务");
+    }
+
+    $("viewer-retry-job").onclick = async () => {
+      const cur = getActiveViewerContext();
+      if (!cur || cur.item.status !== "error") return;
+      await retryFailedJob(cur.item, $("viewer-retry-job"));
+    };
+
+    $("viewer-reuse").onclick = async () => {
+      const cur = getActiveViewerContext();
+      if (!cur) return;
+      const it = cur.item;
+      const meta = cur.file ? getEntryMeta(it, cur.file) : { seed: it.seed };
+      const { refTotal, restoredCount, failedCount } = await restoreJobParamsToForm(it, {
+        meta,
+        buttonEl: $("viewer-reuse"),
+      });
+      closeViewer();
+      setView("create");
+      if (failedCount > 0) {
+        toast(`已复现参数（载入 ${restoredCount}/${refTotal} 张参考图，${failedCount} 张缺失）`, "err");
+      } else if (restoredCount > 0) {
+        toast(`已复现全部参数（含 ${restoredCount} 张参考原图）`);
+      } else {
+        toast("已复现全部参数（Prompt / 模型 / 尺寸 / Seed）");
       }
     };
 
