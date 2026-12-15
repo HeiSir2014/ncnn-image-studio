@@ -29,7 +29,7 @@ export interface SavedVoiceRecord {
 const SAFE_VOICE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 function voicesDir(cfg: ServerConfig): string {
-  const dir = path.join(cfg.dataDir, "voices");
+  const dir = path.join(path.dirname(cfg.staticDir), "voices");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

@@ -391,6 +391,78 @@
       display: none !important;
     }
 
+    /* Mobile More Bottom Sheet (<dialog closedby="any">) */
+    #mobile-more-btn { display: none; }
+    .mobile-more-sheet {
+      margin: auto 0 0 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      border: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 20px 20px 0 0;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.28);
+    }
+    .mobile-more-sheet::backdrop {
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(4px);
+    }
+    .mobile-more-inner {
+      padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .mobile-more-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border);
+      margin: 0 auto 2px;
+    }
+    .mobile-more-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .mobile-more-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .mobile-more-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 14px 8px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mobile-more-tile.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .mobile-more-tile .ic { font-size: 20px; line-height: 1; }
+    .mobile-more-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
     /* TTS Studio */
     #view-tts .container { padding-bottom: 40px; }
     .tts-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr); gap: 18px; align-items: start; }
@@ -416,6 +488,18 @@
     .tts-voice-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tts-history-item { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
     .tts-history-item audio { width: 100%; height: 34px; }
+    /* Live Voice Recorder & Teleprompter (inspired by qwen3-tts-candle/voice-recorder) */
+    .tts-rec-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+    .tts-teleprompter { padding: 12px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; line-height: 1.7; color: var(--text); font-weight: 500; }
+    .tts-rec-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0 2px; }
+    .tts-rec-wave { width: 100%; max-width: 320px; height: 48px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+    .tts-rec-timer { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 700; color: var(--text-2); letter-spacing: 0.04em; }
+    .tts-rec-timer.active { color: #ef4444; }
+    .tts-rec-btn { width: 56px; height: 56px; border-radius: 999px; border: 3px solid rgba(239, 68, 68, 0.35); background: var(--surface); display: grid; place-items: center; cursor: pointer; transition: transform .15s, border-color .15s; }
+    .tts-rec-btn:hover { transform: scale(1.05); border-color: #ef4444; }
+    .tts-rec-btn .dot { width: 24px; height: 24px; border-radius: 999px; background: #ef4444; transition: all .18s; }
+    .tts-rec-btn.recording { border-color: #ef4444; box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.16); }
+    .tts-rec-btn.recording .dot { width: 18px; height: 18px; border-radius: 4px; }
     @media (max-width: 900px) {
       #view-tts { max-width: 100vw; overflow-x: hidden; }
       #view-tts .container { max-width: 100%; box-sizing: border-box; padding: 14px 12px 92px; overflow-x: hidden; }
@@ -3293,12 +3377,16 @@
         z-index: 30;
       }
       .sidebar .brand,
-      .sidebar .sidebar-footer { display: none; }
+      .sidebar .sidebar-footer,
+      .sidebar .sidebar-divider,
+      .sidebar .nav-btn.mobile-secondary { display: none !important; }
+      #mobile-more-btn { display: flex !important; }
       .sidebar .nav-btn {
         position: relative;
-        flex: 1;
+        flex: 1 1 20%;
+        max-width: 20%;
         min-width: 0;
-        height: 50px;
+        height: 52px;
         flex-direction: column;
         justify-content: center;
         align-items: center;
@@ -4728,17 +4816,18 @@
         </button>
       </div>
       <button class="nav-btn" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
-      <button class="nav-btn" data-view="3dbox"><span class="nav-btn-main"><span class="nav-ic">🧊</span><span class="nav-lb">3D 舞台</span></span><span class="badge">Box</span></button>
+      <button class="nav-btn mobile-secondary" data-view="3dbox"><span class="nav-btn-main"><span class="nav-ic">🧊</span><span class="nav-lb">3D 舞台</span></span><span class="badge">Box</span></button>
       <button class="nav-btn" data-view="video"><span class="nav-btn-main"><span class="nav-ic">🎬</span><span class="nav-lb">视频工坊</span></span><span class="badge hidden" id="video-nav-badge">H3</span></button>
       <button class="nav-btn" data-view="tts"><span class="nav-btn-main"><span class="nav-ic">🎙️</span><span class="nav-lb">语音工坊</span></span><span class="badge" id="tts-nav-badge">TTS</span></button>
-      <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
+      <button class="nav-btn mobile-secondary" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <div class="sidebar-divider"></div>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
-      <button class="nav-btn" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb" id="nav-tasks-label">日志</span></span><span class="badge" id="tasks-count">0</span></button>
-      <button type="button" class="nav-btn" id="dt-assets-btn" data-view="assets"><span class="nav-btn-main"><span class="nav-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></span><span class="nav-lb">素材库</span></span></button>
-      <button class="nav-btn desktop-hide" data-view="dashboard"><span class="nav-btn-main"><span class="nav-ic">📊</span><span class="nav-lb">看板</span></span></button>
-      <button class="nav-btn desktop-hide" data-view="nodes"><span class="nav-btn-main"><span class="nav-ic">🖥️</span><span class="nav-lb">节点</span></span><span class="badge" id="nodes-count">0</span></button>
-      <button class="nav-btn desktop-hide" data-view="docs"><span class="nav-btn-main"><span class="nav-ic">📖</span><span class="nav-lb">API</span></span></button>
+      <button class="nav-btn mobile-secondary" data-view="tasks"><span class="nav-btn-main"><span class="nav-ic">📋</span><span class="nav-lb" id="nav-tasks-label">日志</span></span><span class="badge" id="tasks-count">0</span></button>
+      <button type="button" class="nav-btn mobile-secondary" id="dt-assets-btn" data-view="assets"><span class="nav-btn-main"><span class="nav-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></span><span class="nav-lb">素材库</span></span></button>
+      <button class="nav-btn mobile-secondary desktop-hide" data-view="dashboard"><span class="nav-btn-main"><span class="nav-ic">📊</span><span class="nav-lb">看板</span></span></button>
+      <button class="nav-btn mobile-secondary desktop-hide" data-view="nodes"><span class="nav-btn-main"><span class="nav-ic">🖥️</span><span class="nav-lb">节点</span></span><span class="badge" id="nodes-count">0</span></button>
+      <button class="nav-btn mobile-secondary desktop-hide" data-view="docs"><span class="nav-btn-main"><span class="nav-ic">📖</span><span class="nav-lb">API</span></span></button>
+      <button type="button" class="nav-btn" id="mobile-more-btn" aria-haspopup="dialog" aria-controls="mobile-more-drawer"><span class="nav-btn-main"><span class="nav-ic">☰</span><span class="nav-lb">更多</span></span></button>
 
       <div class="sidebar-footer">
         <div class="status-card">
@@ -5188,7 +5277,7 @@
                   <div class="tts-field">
                     <label for="tts-clone-voice-id">从已存音色库选择（零上传秒切）</label>
                     <select id="tts-clone-voice-id">
-                      <option value="">-- 使用下方上传的参考音频 --</option>
+                      <option value="">-- 使用下方录音 / 上传音频 --</option>
                     </select>
                   </div>
                   <div class="tts-field">
@@ -5196,9 +5285,42 @@
                     <input type="file" id="tts-clone-file" accept="audio/*,.wav,.opus,.ogg,.mp3,.m4a" />
                   </div>
                 </div>
+
+                <!-- Live Microphone Recording & Teleprompter (qwen3-tts-candle voice-recorder UX) -->
+                <div class="tts-rec-box">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:12.5px;">🎤 现场朗读录音（推荐 6–10 秒，自动直出 24kHz WAV）</strong>
+                    <button type="button" class="btn ghost sm" id="tts-rec-toggle-panel-btn">展开 / 收起录音台</button>
+                  </div>
+                  <div id="tts-rec-body" style="display:flex;flex-direction:column;gap:10px;">
+                    <div class="tts-chips" id="tts-script-chips">
+                      <button type="button" class="tts-chip" data-rec-script="大家好，我是一个热爱科技的人。今天天气真不错，我们一起去公园散步吧，顺便聊聊最近的新鲜事。">日常对话</button>
+                      <button type="button" class="tts-chip" data-rec-script="在这个充满机遇的时代，人工智能正以前所未有的速度改变着我们的生活方式和工作模式。">新闻播报</button>
+                      <button type="button" class="tts-chip" data-rec-script="说实话，当我第一次看到这个结果的时候，真的特别开心，忍不住想和所有人分享这份喜悦。">情感表达</button>
+                      <button type="button" class="tts-chip" data-rec-script="语音合成技术通过深度学习模型，将文本转换为自然流畅的语音，广泛应用于智能助手和有声读物等领域。">技术介绍</button>
+                      <button type="button" class="tts-chip" data-rec-script="从前有一座山，山里有一座庙，庙里住着一位老和尚。有一天，老和尚对小和尚说：我给你讲个故事吧。">故事叙述</button>
+                      <button type="button" class="tts-chip" data-rec-script="Hi there! The weather looks amazing today. Shall we take a walk in the park and catch up on what has been happening?">English</button>
+                    </div>
+                    <div class="tts-teleprompter" id="tts-teleprompter">大家好，我是一个热爱科技的人。今天天气真不错，我们一起去公园散步吧，顺便聊聊最近的新鲜事。</div>
+                    <div class="tts-rec-stage">
+                      <canvas id="tts-rec-wave" class="tts-rec-wave" width="320" height="48"></canvas>
+                      <div id="tts-rec-timer" class="tts-rec-timer">00:00</div>
+                      <button type="button" id="tts-rec-btn" class="tts-rec-btn" aria-label="开始或停止录音"><span class="dot"></span></button>
+                      <span id="tts-rec-hint" style="font-size:11.5px;color:var(--text-3);">点击红点开始对着提词器朗读（6–10 秒最佳）</span>
+                      <div id="tts-rec-preview" class="hidden" style="width:100%;display:flex;flex-direction:column;gap:6px;">
+                        <audio id="tts-rec-audio" controls style="width:100%;height:34px;"></audio>
+                        <div style="display:flex;gap:8px;justify-content:center;">
+                          <button type="button" class="btn ghost sm" id="tts-rec-discard-btn">🗑️ 重录</button>
+                          <span id="tts-rec-ready-tag" class="badge" style="align-self:center;color:var(--ok,#22c55e);">✓ 录音已就绪（可直接克隆或下方入库）</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="tts-field">
-                  <label for="tts-clone-reftext">参考音频对应的台词文本（ICL 克隆填写可显著提升还原度）</label>
-                  <input type="text" id="tts-clone-reftext" placeholder="可选：输入参考音频里说的原话..." />
+                  <label for="tts-clone-reftext">参考音频对应的台词文本（选提词器自动填入，ICL 克隆强烈建议填写）</label>
+                  <input type="text" id="tts-clone-reftext" placeholder="输入参考音频里说的原话..." value="大家好，我是一个热爱科技的人。今天天气真不错，我们一起去公园散步吧，顺便聊聊最近的新鲜事。" />
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;">
                   <input type="text" id="tts-save-voice-id" placeholder="音色 ID（如 xiaowei）" style="flex:1;min-width:120px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;" />
@@ -6484,6 +6606,11 @@
       state.view = target;
       document.documentElement.dataset.view = target;
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === target));
+      const secondaryViews = ["3dbox", "cutout", "tasks", "assets", "dashboard", "nodes", "docs"];
+      $("mobile-more-btn")?.classList.toggle("active", secondaryViews.includes(target));
+      document.querySelectorAll(".mobile-more-tile[data-more-view]").forEach((t) => {
+        t.classList.toggle("active", t.dataset.moreView === target);
+      });
       VALID_VIEWS.forEach((name) => {
         $("view-" + name)?.classList.toggle("hidden", name !== target);
       });
@@ -13850,13 +13977,201 @@ console.log(speech.url, speech.duration_ms);`,
       pollGpu();
       setInterval(pollGpu, 4000);
     }
-    // ── Qwen3-TTS Studio UI (VoiceDesign / VoiceClone / CustomVoice + 0.6B/1.7B) ──
+    // ── Mobile More Bottom Sheet (<dialog closedby="any"> + Safari fallback) ──
+    (() => {
+      const drawer = $("mobile-more-drawer");
+      const openBtn = $("mobile-more-btn");
+      const closeBtn = $("mobile-more-close");
+      if (!drawer || !openBtn) return;
+
+      openBtn.addEventListener("click", () => {
+        if (!drawer.open) drawer.showModal();
+      });
+      closeBtn?.addEventListener("click", () => drawer.close());
+
+      // Safari fallback for <dialog closedby="any">
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        drawer.addEventListener("click", (ev) => {
+          if (ev.target !== drawer) return;
+          const r = drawer.getBoundingClientRect();
+          const inside = ev.clientY >= r.top && ev.clientY <= r.bottom && ev.clientX >= r.left && ev.clientX <= r.right;
+          if (!inside) drawer.close();
+        });
+      }
+
+      drawer.querySelectorAll(".mobile-more-tile[data-more-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const v = btn.dataset.moreView;
+          drawer.close();
+          if (v) setView(v);
+        });
+      });
+      $("mobile-more-settings")?.addEventListener("click", () => { drawer.close(); $("settings-btn")?.click(); });
+      $("mobile-more-unload")?.addEventListener("click", () => { drawer.close(); $("unload-btn")?.click(); });
+      $("mobile-more-theme")?.addEventListener("click", () => { drawer.close(); $("theme-btn")?.click(); });
+    })();
+
+    // ── Qwen3-TTS Studio UI (VoiceDesign / VoiceClone / CustomVoice + 0.6B/1.7B + Live Recorder) ──
     (() => {
       let ttsMode = "design";
       let ttsBusy = false;
       let latestUrl = "";
       let ttsRefUrlOverride = "";
+      let recordedWavFile = null;
+      let recordedObjectUrl = "";
       const ttsHistory = [];
+
+      // ── Live Browser Microphone Recorder (24kHz mono PCM16 WAV, zero FFmpeg) ──
+      let recStream = null;
+      let recCtx = null;
+      let recNode = null;
+      let recAnalyser = null;
+      let recChunks = [];
+      let recActive = false;
+      let recStartTs = 0;
+      let recTimerId = null;
+      let recRafId = null;
+
+      function encodeFloat32ToWav24k(chunks, inputRate) {
+        let totalLen = 0;
+        for (const c of chunks) totalLen += c.length;
+        const merged = new Float32Array(totalLen);
+        let off = 0;
+        for (const c of chunks) { merged.set(c, off); off += c.length; }
+        const targetRate = 24000;
+        const ratio = inputRate / targetRate;
+        const outLen = Math.max(1, Math.floor(merged.length / ratio));
+        const pcm = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const idx = i * ratio;
+          const i0 = Math.floor(idx);
+          const i1 = Math.min(merged.length - 1, i0 + 1);
+          const frac = idx - i0;
+          const sample = Math.max(-1, Math.min(1, merged[i0] * (1 - frac) + merged[i1] * frac));
+          pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        }
+        const buf = new ArrayBuffer(44 + pcm.byteLength);
+        const dv = new DataView(buf);
+        const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+        wr(0, "RIFF"); dv.setUint32(4, 36 + pcm.byteLength, true); wr(8, "WAVE");
+        wr(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, targetRate, true); dv.setUint32(28, targetRate * 2, true);
+        dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+        wr(36, "data"); dv.setUint32(40, pcm.byteLength, true);
+        new Uint8Array(buf, 44).set(new Uint8Array(pcm.buffer));
+        return new Blob([buf], { type: "audio/wav" });
+      }
+
+      const drawRecWave = () => {
+        const canvas = $("tts-rec-wave");
+        if (!canvas || !recAnalyser || !recActive) return;
+        const ctx = canvas.getContext("2d");
+        const bins = new Uint8Array(recAnalyser.frequencyBinCount);
+        recAnalyser.getByteFrequencyData(bins);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const bars = 32;
+        const step = Math.max(1, Math.floor(bins.length / bars));
+        const bw = Math.floor((canvas.width - (bars - 1) * 3) / bars);
+        ctx.fillStyle = "#ef4444";
+        for (let i = 0; i < bars; i++) {
+          const v = bins[i * step] / 255;
+          const h = Math.max(4, Math.round(v * (canvas.height - 8)));
+          const x = i * (bw + 3);
+          const y = Math.round((canvas.height - h) / 2);
+          ctx.fillRect(x, y, bw, h);
+        }
+        recRafId = requestAnimationFrame(drawRecWave);
+      };
+
+      const stopRecording = () => {
+        if (!recActive) return;
+        recActive = false;
+        if (recTimerId) { clearInterval(recTimerId); recTimerId = null; }
+        if (recRafId) { cancelAnimationFrame(recRafId); recRafId = null; }
+        const sr = recCtx?.sampleRate || 48000;
+        try { recNode?.disconnect(); } catch {}
+        try { recStream?.getTracks().forEach((t) => t.stop()); } catch {}
+        try { recCtx?.close(); } catch {}
+        recNode = null; recStream = null; recCtx = null; recAnalyser = null;
+
+        $("tts-rec-btn")?.classList.remove("recording");
+        $("tts-rec-timer")?.classList.remove("active");
+        if ($("tts-rec-hint")) $("tts-rec-hint").textContent = "录音完成！试听满意后可直接克隆或保存入音色库";
+
+        if (recChunks.length > 0) {
+          const wavBlob = encodeFloat32ToWav24k(recChunks, sr);
+          recordedWavFile = new File([wavBlob], `recording_${Date.now()}.wav`, { type: "audio/wav" });
+          if (recordedObjectUrl) URL.revokeObjectURL(recordedObjectUrl);
+          recordedObjectUrl = URL.createObjectURL(wavBlob);
+          if ($("tts-rec-audio")) $("tts-rec-audio").src = recordedObjectUrl;
+          $("tts-rec-preview")?.classList.remove("hidden");
+          if ($("tts-clone-voice-id")) $("tts-clone-voice-id").value = "";
+          toast("24kHz WAV 录音已就绪！");
+        }
+        recChunks = [];
+      };
+
+      $("tts-rec-btn")?.addEventListener("click", async () => {
+        if (recActive) {
+          stopRecording();
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          return toast("当前浏览器环境不支持麦克风录音（需 HTTPS 或 localhost）", "err");
+        }
+        try {
+          recStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+          recCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = recCtx.createMediaStreamSource(recStream);
+          recAnalyser = recCtx.createAnalyser();
+          recAnalyser.fftSize = 128;
+          recNode = recCtx.createScriptProcessor(4096, 1, 1);
+          recChunks = [];
+          recNode.onaudioprocess = (ev) => {
+            if (!recActive) return;
+            recChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+          };
+          src.connect(recAnalyser);
+          src.connect(recNode);
+          recNode.connect(recCtx.destination);
+          recActive = true;
+          recStartTs = Date.now();
+          $("tts-rec-btn")?.classList.add("recording");
+          $("tts-rec-timer")?.classList.add("active");
+          $("tts-rec-preview")?.classList.add("hidden");
+          if ($("tts-rec-hint")) $("tts-rec-hint").textContent = "正在录音…再次点击停止（建议 6–10 秒）";
+          recTimerId = setInterval(() => {
+            const sec = Math.floor((Date.now() - recStartTs) / 1000);
+            const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+            const ss = String(sec % 60).padStart(2, "0");
+            if ($("tts-rec-timer")) $("tts-rec-timer").textContent = `${mm}:${ss}`;
+            if (sec >= 30) stopRecording();
+          }, 250);
+          drawRecWave();
+        } catch (err) {
+          toast(`无法开启麦克风：${err.message || err}`, "err");
+        }
+      });
+
+      $("tts-rec-discard-btn")?.addEventListener("click", () => {
+        recordedWavFile = null;
+        if (recordedObjectUrl) { URL.revokeObjectURL(recordedObjectUrl); recordedObjectUrl = ""; }
+        $("tts-rec-preview")?.classList.add("hidden");
+        if ($("tts-rec-timer")) $("tts-rec-timer").textContent = "00:00";
+        if ($("tts-rec-hint")) $("tts-rec-hint").textContent = "点击红点开始对着提词器朗读（6–10 秒最佳）";
+      });
+
+      $("tts-rec-toggle-panel-btn")?.addEventListener("click", () => {
+        $("tts-rec-body")?.classList.toggle("hidden");
+      });
+
+      document.querySelectorAll("#tts-script-chips [data-rec-script]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const txt = chip.dataset.recScript || "";
+          if ($("tts-teleprompter")) $("tts-teleprompter").textContent = txt;
+          if ($("tts-clone-reftext")) $("tts-clone-reftext").value = txt;
+        });
+      });
 
       const updateModeUI = () => {
         document.querySelectorAll(".tts-tab").forEach((btn) => {
@@ -14023,7 +14338,7 @@ console.log(speech.url, speech.duration_ms);`,
         const voiceId = ($("tts-save-voice-id")?.value || "").trim();
         const name = ($("tts-save-voice-name")?.value || voiceId).trim();
         const fileInput = $("tts-clone-file");
-        const file = fileInput?.files?.[0];
+        const file = fileInput?.files?.[0] || recordedWavFile;
         const refText = ($("tts-clone-reftext")?.value || "").trim();
         const modelSize = $("tts-model-size")?.value || "0.6b";
         const language = $("tts-lang")?.value || "zh";
@@ -14104,7 +14419,7 @@ console.log(speech.url, speech.duration_ms);`,
             });
           } else if (ttsMode === "clone") {
             const voiceId = ($("tts-clone-voice-id")?.value || "").trim();
-            const file = $("tts-clone-file")?.files?.[0];
+            const file = $("tts-clone-file")?.files?.[0] || recordedWavFile;
             const refText = ($("tts-clone-reftext")?.value || "").trim();
             if (!voiceId && !file && !ttsRefUrlOverride) {
               throw new Error("请选择已存音色或上传参考音频");
@@ -14260,6 +14575,29 @@ console.log(speech.url, speech.duration_ms);`,
       <div style="display:flex;align-items:center;gap:10px;">
         <span class="settings-hint" id="settings-save-msg"></span>
         <button type="button" class="btn primary sm" id="settings-save-btn">保存并生效</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="mobile-more-drawer" class="mobile-more-sheet" closedby="any" aria-label="更多功能导航">
+    <div class="mobile-more-inner">
+      <div class="mobile-more-handle" aria-hidden="true"></div>
+      <div class="mobile-more-head">
+        <span>更多工具与管理</span>
+        <button type="button" class="btn ghost sm" id="mobile-more-close" aria-label="关闭菜单">✕</button>
+      </div>
+      <div class="mobile-more-grid">
+        <button type="button" class="mobile-more-tile" data-more-view="3dbox"><span class="ic">🧊</span><span>3D 舞台</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="cutout"><span class="ic">✂️</span><span>智能抠图</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="tasks"><span class="ic">📋</span><span>运行日志</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="assets"><span class="ic">🧩</span><span>素材库</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="dashboard"><span class="ic">📊</span><span>数据看板</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="nodes"><span class="ic">🖥️</span><span>算力节点</span></button>
+        <button type="button" class="mobile-more-tile" data-more-view="docs"><span class="ic">📖</span><span>API 文档</span></button>
+      </div>
+      <div class="mobile-more-actions">
+        <button type="button" class="btn ghost sm" id="mobile-more-settings">⚙️ 设置</button>
+        <button type="button" class="btn ghost sm" id="mobile-more-unload">🧹 释显存</button>
+        <button type="button" class="btn ghost sm" id="mobile-more-theme">🌓 主题</button>
       </div>
     </div>
   </dialog>
