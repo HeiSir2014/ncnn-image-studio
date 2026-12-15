@@ -463,11 +463,6 @@ export class H3VideoRunner implements VideoRunner {
       }
 
       const mp4Data = fs.readFileSync(outPath);
-      // On Windows WDDM 16GB GPUs, recycling `--serve` after long (>=100f) renders clears
-      // Vulkan allocator fragmentation so the next long clip doesn't silently spill to PCIe RAM.
-      if (process.platform === "win32" && frames >= 100) {
-        this.unload();
-      }
       return {
         mp4Data,
         width: hasRelayVsr ? width * 2 : width,
