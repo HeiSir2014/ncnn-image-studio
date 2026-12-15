@@ -10,6 +10,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- **MiniMax H3-Video End-to-End 1080P Faster Than ComfyUI (`h3-ncnn-vulkan`)**:
+  - **Native Zero-Python Vulkan `RelayVSR 2x`** (`--vsr-2x`, `--vsr-vae`, `--vsr-detail`): 4-subgroup CoopMat Wan 1-step + GPU-resident Flash VAE 2x + 4-slot bounded `AsyncFrameWriter` overlapping disk/encoding with GPU decode (73f Flash 2x `15.84s → 8.98s`, 124f `24.62s → 15.47s`), plus `< 5ms` pre-flight VSR file existence validation before DiT starts.
+  - **`H3AdaLN` Zero-Workspace Fusion** (`h3_adaln.{h,cpp}`): Fuses all 50 DiT blocks' AdaLN affine/gate ops + final norm directly from the `~380 KB` `adaln_raw` table, eliminating **`~2.3 GB`** peak VRAM (`124f` workspace `3,681 → 2,273 MiB`).
+  - **4-in-1 Video VAE Fusion (`VaeFused`)**: Fuses 36-layer H3 Video VAE (`VaePrepQK`, `VaePrepV`, `VaeBiasScaleAdd`, `VaeBiasSwiGLU`), cutting nodes from `2,139 → 1,095` per tile and halving 73f GPU decode time from **`16.21s → 8.33s`** (`1.95×`, `PSNR 39.57 dB` pixel-identical).
+  - **Zero-Python Offline Baker `--export-q4sq`** & **Lossless `.raw.mkv` Direct Output**: Streams `transformer-core` + optional LoRA + `vae/decoder` directly into native `Q4_SQ (0=5)` weights (`models/h3-pika6-q4sq`) with zero runtime conversion overhead.
+  - **Apples-to-Apples 1080P Benchmark (RTX 4070 Ti SUPER 16GB, Pika 6-Step `ref2va`, `896×512 → 1792×1024`)**: `h3-ncnn-vulkan` hits **`87.97s`** (`--serve` warm **`~81.3s`**) vs `ComfyUI --sage` **`103.46s`** (**`-15% ~ -21%` faster**) at only **`11.0 GiB` DiT VRAM (`0 PCIe` swap)** vs `~15.2 GiB` + PCIe offload; 12-shot 62s 1080P batch production (`124f` each) finishes in **`24m 52s` (`124.4s/shot`, `11.5–11.99 GiB` VRAM, 0 PCIe swap)**.
+- **Dual-Model Online Video Service & Agent-First OpenAPI Spec (`server/`, `server/ui/index.html`)**:
+  - Auto-discovers and exposes both **`minimax-h3-video`** (Native 8-Step Q4_SQ `T2VA/FL2VA/Ref2VA` + `RelayVSR 2x 1080P`) and **`minimax-h3-video-pika6`** (Pika 6-Step Q4_SQ `Ref2VA` + auto `lcm`/`ManualSigmas` + `RelayVSR 2x 1080P`) across API, cluster gateway/worker routing, and WebUI Video Workbench.
+  - Upgraded `GET /openapi.json` (`POST /v1/videos/generations`) with complete 18-field schema (`model`, `vsr_2x`, `vsr_detail`, `sampler`, `sigmas`, `ref_audio_url`, etc.), machine-readable `x-recommended-presets` with measured ETAs, 3-layer 1080P keyframe paradigm, and official 6-section H3 Ref2VA prompt rules for AI Agents.
+
+### Changed
+- **Documentation & Tuning Guides (`README.md`, `README.en.md`, `AGENTS.md`)**:
+  - Added full `h3-ncnn-vulkan` vs `ComfyUI --sage` 1080P comparison table, upgraded 16GB GPU video recipe to `896×512 → 1792×1024` (`RelayVSR 2x`), and synced bilingual Roadmaps.
+
+---
+
 ## [0.6.0] - 2026-12-12
 
 ### Added
