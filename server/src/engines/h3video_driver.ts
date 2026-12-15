@@ -375,9 +375,15 @@ export class H3VideoRunner implements VideoRunner {
       options.signal?.addEventListener("abort", onAbort, { once: true });
 
       const stderrLines: string[] = [];
+      let lastOutputAt = Date.now();
+      let stalled = false;
+      const rawStallMs = Number(process.env.H3VIDEO_STALL_TIMEOUT_MS);
+      const stallTimeoutMs =
+        Number.isFinite(rawStallMs) && rawStallMs > 0 ? Math.max(60_000, rawStallMs) : 180_000;
       const parseLine = (line: string) => {
         const trimmed = line.trim();
         if (!trimmed) return;
+        lastOutputAt = Date.now();
         stderrLines.push(trimmed);
         if (stderrLines.length > 80) stderrLines.shift();
         this.onLog?.("info", trimmed);
@@ -411,6 +417,17 @@ export class H3VideoRunner implements VideoRunner {
 
       this.activeLineHandler = parseLine;
       let reply: string | null = null;
+      const stallTimer = setInterval(() => {
+        if (Date.now() - lastOutputAt >= stallTimeoutMs) {
+          stalled = true;
+          clearInterval(stallTimer);
+          this.onLog?.(
+            "error",
+            `h3-ncnn-vulkan stalled for >${Math.round(stallTimeoutMs / 1000)}s without progress (likely Windows WDDM VRAM spill); killing --serve to recover GPU`
+          );
+          this.unload();
+        }
+      }, 10_000);
       try {
         const escapeArg = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
         const payload = `RUN ${args.length}\n${args.map(escapeArg).join("\n")}\n`;
@@ -420,10 +437,14 @@ export class H3VideoRunner implements VideoRunner {
 
         reply = await this.readWorkerStdoutLine();
       } finally {
+        clearInterval(stallTimer);
         this.activeLineHandler = null;
         options.signal?.removeEventListener("abort", onAbort);
       }
 
+      if (stalled) {
+        throw new Error(`h3-ncnn-vulkan stalled (>${Math.round(stallTimeoutMs / 1000)}s without progress; WDDM VRAM spill)`);
+      }
       if (options.signal?.aborted) {
         throw new Error("cancelled");
       }
@@ -442,6 +463,11 @@ export class H3VideoRunner implements VideoRunner {
       }
 
       const mp4Data = fs.readFileSync(outPath);
+      // On Windows WDDM 16GB GPUs, recycling `--serve` after long (>=100f) renders clears
+      // Vulkan allocator fragmentation so the next long clip doesn't silently spill to PCIe RAM.
+      if (process.platform === "win32" && frames >= 100) {
+        this.unload();
+      }
       return {
         mp4Data,
         width: hasRelayVsr ? width * 2 : width,
