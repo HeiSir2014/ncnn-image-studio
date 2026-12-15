@@ -126,9 +126,22 @@ bun start
 | **Qwen-Image-2.1** (1024×1024, 4-step LoRA) | `Q8_SQ` | `6.51 GB` | **`~4.3 s`** | **1.68×** vs Q4_1 | Crisp details & hands |
 | **Qwen-Image-2.1** (1024×1024, 8-step) | `Dynamic Q4_SQ` (4.26 bpw) | `3.84 GB` | **`12.11 s`** | **1.45×** vs Q4_1 | PSNR `26.77 dB` (> Q4_1 `25.54 dB`) |
 | **MiniMax H3-Video** (960×544, 56f, 8-step) | `Q4_SQ` (default) | `9.99 GB` | **`59.93 s`** | **1.43×–1.51×** | **DiT VRAM -2.34 GB** (`14.0 → 11.7 GB`) |
+| **MiniMax H3-Video 1080P** (`1792×1024`, 73f, Pika 6-step + RelayVSR 2x) | Native `Q4_SQ` + `H3AdaLN` + `VaeFused` | `10.1 GB` DiT | **`87.97 s`** (`~81s` warm serve) | **Beats ComfyUI `103.46s` (-15%–21%)** | **`11.0 GiB` DiT VRAM (0 PCIe swap)** · 124f `11.5 GiB` |
 | **MiniMax H3-Image** (2K `1920×1088`, 6-step) | `Q4_SQ` | `9.99 GB` | **`10.54–11.16 s`** | **1.57×–1.66×** | Zero load overhead |
 | **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` + SageINT8 + TaylorSeer | `3.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
 | **Z-Image-Turbo** (1024×1024, 8-step) | `W8A8-INT8` + SQ | — | **~2× faster** | **~2.0×** | SSIM `0.9205` |
+
+### `h3-ncnn-vulkan` vs `ComfyUI --sage` Apples-to-Apples 1080P Benchmark (RTX 4070 Ti SUPER 16 GB)
+
+> Identical hardware (`RTX 4070 Ti SUPER 16 GB`, Windows WDDM), identical weights (`MiniMax H3` + `Pika 6-Step Ref2VA` + `RelayVSR 2x`), identical 3D-anchored first frame + reference voice audio + seed (`193711`), identical `896×512 → 1792×1024 (1080P)` output.
+
+| Metric | `ComfyUI --sage` (PyTorch 2.14 + CUDA 13.0) | **`h3-ncnn-vulkan` (Native `Q4_SQ` + Vulkan CoopMat)** | Delta |
+| :--- | :---: | :---: | :--- |
+| **Runtime & Stack** | Python + PyTorch + CUDA + SageAttention | **Zero Python, Zero CUDA, single `37 MB` binary** | Cross-vendor (NVIDIA / AMD / Apple) |
+| **73f (3.0s · 1792×1024) Total Time** | `103.46 s` (with async PCIe offload) | **`87.97 s`** (`--serve` warm **`~81.3 s`**) | **Beats ComfyUI by `-15% ~ -21%`** |
+| **73f DiT Peak VRAM** | `~15.2 GiB` (PCIe offloading active) | **`11.0 GiB`** (`0 MiB` PCIe swap) | **`~4.2 GiB` lower VRAM** |
+| **124f (5.2s · 1792×1024) Batch Production** | Heavy PCIe thrashing on 16 GB GPUs | **DiT `11.5–11.99 GiB` (`0 PCIe` swap)**; 12-shot 62s 1080P short film `BATCH_RUN`: **`24m 52s` (`124.4 s/shot`)** | Full 60s 1080P short film on a single 16 GB GPU |
+| **Key Subsystem Gains** | — | `H3AdaLN` zero-workspace **`-2.3 GB`**; 4-in-1 `VaeFused` (`2,139 → 1,095` nodes) 73f GPU decode **`16.21s → 8.33s` (1.95×, `PSNR 39.57 dB`)**; `AsyncFrameWriter` + `.raw.mkv` 73f Flash 2x **`15.84s → 8.98s`** | Pixel-identical quality, zero watermark hallucinations |
 
 ### Pure-Rust Offline `repack-q4-sq` (Zero Extra Downloads)
 
@@ -151,7 +164,7 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 | :--- | :--- | :--- |
 | **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `Z-Image-Turbo` | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
 | **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q4_SQ` (`9.60s` 1K / 2K / 4K) · `H3-Image Q4_SQ` | `768×448` · 40–56 frames · `Q4_SQ` |
-| **16 GB VRAM** | All 5 image engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image) | `960×544` 56f `Q4_SQ` (~60s DiT) or `1344×768` via double 3D Latent Upscaler |
+| **16 GB VRAM** | All 5 image engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~81s` 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
 | **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16) | `1280×720`+ native 80–120f + 2× 3D Latent Upscaler |
 
 ---
@@ -178,7 +191,7 @@ bun run worker
 | :--- | :---: | :--- |
 | `/v1/images/generations` | `POST` | Multi-engine text-to-image, multi-ref edit, ControlNet, SSE progress |
 | `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing |
-| `/v1/videos/generations` | `POST` | MiniMax H3-Video (`t2va` / `fl2va` / `ref2va`, 48kHz audio sync) |
+| `/v1/videos/generations` | `POST` | MiniMax H3-Video dual-model (`minimax-h3-video` Native 8-Step / `minimax-h3-video-pika6` Pika 6-Step, `vsr_2x: true` 1080P direct, `ref_audio_url` voice clone; `/openapi.json` includes Agent presets, ETAs & 6-section prompt paradigm) |
 | `/v1/videos/concat` | `POST` | FFmpeg multi-shot concatenation into `+faststart` MP4 |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan smart cutout (~165 ms) |
 | `/api/3dbox/generate-scene` | `POST` | DeepSeek natural-language → Three.js 3D Box scene graph |
@@ -194,6 +207,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 - [x] **Zero-Dependency Tauri v2 Desktop Client, Gallery UI, Asset Library & Persistent Drafts**: Double-click native app with compiled Sidecar, system tray, resumable local model downloader, signed GitHub Releases auto-updater, full-page Assets/Models/Settings/About views, museum-grade Gallery Lightbox, multi-prompt async queue, and `localStorage + IndexedDB` auto-saved workspace drafts (Create + Video)
 - [x] **16GB Single-GPU 20s Flat-VRAM Long Video & Lossless `H3-Image` BF16 VAE**: Flat-VRAM MultiDiffusion sliding window (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE) + CoopMat `pack1` Radial sparse attention + `--strict-vram` zero-PCIe guard + `H3-Image` BF16 CoopMat VAE Decoder (`< 0.92s` @ `1024×1024`)
 - [x] **H3-Video `H3HeadGroupAttention` (Head-Grouped Zero-Copy QKV Slicing + Fused RMSNorm/RoPE/Permute/Scatter Shaders)**: Adaptively groups the 50 DiT attention blocks into `G=8` (short sequences) or `G=4` (`>24K` tokens) head groups for `W4A8/W8A8` CoopMat QKV projection and `pack1` FlashAttention, cutting `896×512 · 73f` workspace by **`416 MiB`** with **`+2.9%`** steady-state DiT speedup, and slashing `896×512 · 243f` (10.1s single-window, no sliding window) workspace by **`1,559 MiB` (-26.2%)** — turning 10s single-window generation on 16GB GPUs from PCIe-paged into **100% VRAM resident (`0 MiB` paging)**
+- [x] **H3-Video End-to-End 1080P Faster Than ComfyUI & Agent-First Dual-Model Cluster Service**: Zero-Python Vulkan `RelayVSR 2x` + `H3AdaLN` (`-2.3 GB`) + 4-in-1 `VaeFused` (`16.21s → 8.33s`, `PSNR 39.57 dB`) + `--export-q4sq` offline baker + `< 5ms` pre-flight `--vsr-2x` path validation + lossless `.raw.mkv`; on RTX 4070 Ti SUPER 16GB (same Pika 6-step `ref2va` 73f `1792×1024`), hits **`87.97s` (`~81.3s` `--serve`) vs ComfyUI `--sage` `103.46s`** at only **`11.0 GiB` DiT VRAM** (`124f` 12-shot 62s 1080P film `BATCH_RUN`: **`24m 52s` / `124.4s/shot`**, 0 PCIe swap); online API, cluster workers, WebUI & `/openapi.json` now ship both **Pika 6-Step & Native 8-Step + RelayVSR 2x 1080P** with machine-readable Agent presets, ETAs, and short-drama prompt/keyframe paradigms
 - [x] **FLUX.3 Image Klein (5.6B) Zero-Python Full Stack (`flux3-ncnn-vulkan` + `tools/flux3-convert` + Studio `flux3` Driver)**: Pure-Rust offline `Q4_SQ` converter & fused Qwen3-VL-4B text encoder (`86ms` compute) + 12-in-1 `Flux3QkvRopeSwiGLU` + `QuantGemm` W4A8 SWAR/L2 swizzle + `Flux3SageAttention` full INT8 `16×16×32` (`Q@K^T` + Smooth-K + `P@V` + `kv_tile=64`) + full-DiT velocity `TaylorSeer` (**`9.60s` warm DiT @ `1024×1024` 12-step on RTX 3060 12 GB**, zero plastic skin) + pixel-space tiled-VAE progressive 2K/4K pyramid (zero grid/seam artifacts) & up to 10-ref editing
 - [x] **Qwen-Image 2.1 KIVI INT8 KV Cache, Async Prefetch & 16GB Multi-Turn Edit Stability**: KIVI INT8 prefix KV cache with async Vulkan Transfer Queue prefetch, isolated transformer workspace allocator fixing `VkBlobAllocator` wild-free crashes, dynamic weight-aware eviction before edit `text_encoder`, T2I ↔ Edit memory budget init fix, automatic VAE decode OOM fallback retry, and native Vulkan ICD `FreeLibrary` deadlock prevention
 - [x] **DeepSeek Visual Director Prompt Skill Engine & Multi-Ref UX**: Modular Midjourney-grade aesthetics skill (7-layer visual script, multi-ref anti-contamination & relighting) + physical/causal logic consistency skill (with explicit sci-fi/surreal exemption) + per-model ref tag registry (Qwen `<image1>`, H3 `<Picture 1>`, FLUX.3 0-based `<ref_image_0>` Full Scene Caption) + `deepseek_web_search` visual common-sense toggle + 32K detailed image & video prompts + drag-and-drop reference image reordering

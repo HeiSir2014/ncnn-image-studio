@@ -340,7 +340,13 @@ export class ModelManager {
     const h3ImageInstalled = ["h3image-q4sq", "h3image"].some((sub) =>
       fs.existsSync(path.join(modelsDir, sub, "transformer", "transformer-core.ncnn.bin"))
     );
-    const flux3Installed = ["flux3-klein-q4sq", "flux3-klein", "flux3"].some((sub) =>
+    const flux3Installed = [
+      "flux3-klein-q4sq",
+      "flux3-klein-q8",
+      "flux3-klein-q4",
+      "flux3-klein",
+      "flux3",
+    ].some((sub) =>
       fs.existsSync(path.join(modelsDir, sub, "transformer", "single_blocks.ncnn.bin"))
     );
     const h3VideoInstalled = ["h3-turbo4", "h3-turbo8", "h3"].some(
@@ -512,6 +518,8 @@ export class ModelManager {
       removeIfExists("h3image-q4sq");
     } else if (packId === "flux3-klein") {
       removeIfExists("flux3-klein-q4sq");
+      removeIfExists("flux3-klein-q8");
+      removeIfExists("flux3-klein-q4");
       removeIfExists("flux3-klein");
       removeIfExists("flux3");
     } else if (packId === "minimax-h3-video") {

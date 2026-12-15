@@ -5917,12 +5917,14 @@
                   <h2>MiniMax H3-Video 音画同步视频 &amp; 时间轴拼接</h2>
                 </div>
                 <p class="doc-desc">
-                  基于 <strong>MiniMax H3-Video（Q4_1 DiT + Q4_1 Video VAE + 48kHz 立体声）</strong>，支持 <code>t2va</code>（文生音画）、<code>fl2va</code>（首尾帧动画）与 <code>ref2va</code>（1–5 张参考主体，提示词用 <code>&lt;Picture 1&gt;</code> 指代）。支持 JSON 与 Multipart 请求、SSE 实时进度流（<code>progress</code> / <code>done</code> / <code>error</code>），并配套 <code>POST /v1/videos/concat</code>（FFmpeg 时间轴拼接成片）与 <code>POST /api/optimize-video-prompt</code>（视频专属动作/运镜/声音 DeepSeek 优化）。
+                  基于 <strong>MiniMax H3-Video（原生 Q4_SQ 4.26 bpw + W4A8 Tensor Core + RelayVSR 2x 直出 1080P + 48kHz 立体声）</strong>，在 16GB 独立显卡上实现零 Python、零 PCIe 交换的高速音画同步生成。支持双模型预设：<code>minimax-h3-video</code>（原生 8 步，全模式 <code>t2va/fl2va/ref2va</code>）与 <code>minimax-h3-video-pika6</code>（Pika 6 步极速 <code>ref2va</code>，自动 <code>lcm + ManualSigmas</code>）。完整 Agent 推荐预设、预估耗时与短剧 6 段式提示词范式已同步写入 <code>GET /openapi.json</code>。
                 </p>
                 <table class="doc-table">
-                  <thead><tr><th>接口 / 参数</th><th>说明</th></tr></thead>
+                  <thead><tr><th>接口 / 参数</th><th>说明与推荐配置（RTX 4070 Ti SUPER 16GB 实测）</th></tr></thead>
                   <tbody>
-                    <tr><td><code>POST /v1/videos/generations</code></td><td>核心参数：<code>mode</code>（<code>t2va|fl2va|ref2va</code>）、<code>prompt</code>、<code>width</code>/<code>height</code>（32 倍数，如 <code>384x256</code> / <code>832x480</code>）、<code>frames</code>（24fps：56/88/124）、<code>steps</code>（8/16/24）、<code>first_frame_url</code> / <code>last_frame_url</code> / <code>ref_image_urls</code>、<code>stream: true</code></td></tr>
+                    <tr><td><code>POST /v1/videos/generations</code></td><td>核心参数：<code>model</code>（<code>minimax-h3-video</code> 原生8步 | <code>minimax-h3-video-pika6</code> Pika 6步）、<code>mode</code>（<code>t2va|fl2va|ref2va</code>）、<code>width</code>/<code>height</code>（推荐 <code>896×512</code> 配合 <code>vsr_2x: true</code> 直出 <strong>1792×1024 1080P</strong>）、<code>frames</code>（24fps：<code>73</code>=3.0s / <code>124</code>=5.2s）、<code>steps</code>（Pika 6 / 原生 8）、<code>vsr_2x</code>（默认 <code>true</code>）、<code>vsr_detail</code>（<code>1.0</code>）、<code>ref_image_urls</code>（1–5 张）、<code>ref_audio_url</code>（音色克隆）、<code>stream: true</code></td></tr>
+                    <tr><td><strong>Agent 推荐耗时档位</strong></td><td><strong>Pika 6-Step 1080P (Ref2VA)</strong>：<code>896×512 → 1792×1024</code>，<code>73f</code> 约 <strong>81–88s</strong>（DiT 11.0 GiB），<code>124f</code> 批渲染约 <strong>124s/镜</strong>（11.5 GiB）；<strong>原生 8-Step 1080P (全模式)</strong>：<code>73f</code> 约 <strong>105s</strong>，<code>124f</code> 约 <strong>155s</strong></td></tr>
+                    <tr><td><strong>短剧关键帧 &amp; 提示词范式</strong></td><td>① 先用 <code>qwen-image-2.1-turbo</code>（8步, <code>1920x1088</code>）多图融合出首帧（<code>[3D白模, 主风格锚点, 人物锚点]</code>，道具首帧在手）；② 视频提示词采用官方 6 段式英文 <code>Camera / Scene &amp; Lighting / Action / Dialogue(&lt;d&gt;[Chinese] ...&lt;/d&gt;) / Soundscape / Music: None</code>，零服饰复述、零慢词（无 <code>slowly/gently/softly/smoothly</code>）、零否定句，拼接时去首 0.25s。</td></tr>
                     <tr><td><code>POST /v1/videos/concat</code></td><td>Body <code>{"clips": ["/files/vid_1.webm", "/files/vid_2.webm"]}</code>，由 FFmpeg 合成带 <code>+faststart</code> 的完整 MP4 成片</td></tr>
                     <tr><td><code>POST /api/optimize-video-prompt</code></td><td>视频专属 DeepSeek 优化：按帧数自动规划单镜头动作起承转合、克制运镜与 48kHz 立体声对白/环境音，并支持看图读取 <code>first_frame_url</code> / <code>last_frame_url</code> / <code>ref_image_urls</code></td></tr>
                   </tbody>
@@ -11098,11 +11100,13 @@ console.log(vid.url);`,
       shots: [
         {
           id: 1,
+          model: "minimax-h3-video",
           mode: "t2va",
           prompt: "",
-          resolution: "384x256",
-          frames: 56,
+          resolution: "896x512",
+          frames: 73,
           steps: 8,
+          vsr2x: true,
           seed: "",
           firstFrame: null,
           lastFrame: null,
@@ -11126,11 +11130,13 @@ console.log(vid.url);`,
       const id = ++videoState.nextId;
       return {
         id,
+        model: "minimax-h3-video",
         mode: "t2va",
         prompt: "",
-        resolution: "384x256",
-        frames: 56,
+        resolution: "896x512",
+        frames: 73,
         steps: 8,
+        vsr2x: true,
         seed: "",
         firstFrame: null,
         lastFrame: null,
@@ -11317,12 +11323,14 @@ console.log(vid.url);`,
 
       try {
         const body = {
+          model: shot.model || "minimax-h3-video",
           prompt: shot.prompt.trim(),
           mode: shot.mode,
-          width: w || 384,
-          height: h || 256,
-          frames: Number(shot.frames) || 56,
-          steps: Number(shot.steps) || 16,
+          width: w || 896,
+          height: h || 512,
+          frames: Number(shot.frames) || 73,
+          steps: Number(shot.steps) || (shot.model === "minimax-h3-video-pika6" ? 6 : 8),
+          vsr_2x: shot.vsr2x !== false,
           stream: true,
         };
         if (shot.seed !== "" && Number.isFinite(Number(shot.seed))) body.seed = Number(shot.seed);
@@ -11416,32 +11424,40 @@ console.log(vid.url);`,
           <div class="vid-shot-card ${isActive ? "active" : ""}" data-shot-card="${shot.id}">
             <div class="vid-shot-head">
               <strong style="font-size:13.5px;">分镜 #${idx + 1}</strong>
+              <select data-shot-field="model" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
+                <option value="minimax-h3-video" ${(shot.model || "minimax-h3-video") === "minimax-h3-video" ? "selected" : ""}>原生 8-Step Q4_SQ (全模式)</option>
+                <option value="minimax-h3-video-pika6" ${shot.model === "minimax-h3-video-pika6" ? "selected" : ""}>Pika 6-Step Q4_SQ (Ref2VA 极速)</option>
+              </select>
               <select data-shot-field="mode" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
                 <option value="t2va" ${shot.mode === "t2va" ? "selected" : ""}>T2VA 文生音画</option>
                 <option value="fl2va" ${shot.mode === "fl2va" ? "selected" : ""}>FL2VA 首尾帧动画</option>
                 <option value="ref2va" ${shot.mode === "ref2va" ? "selected" : ""}>Ref2VA 主体参考</option>
               </select>
               <select data-shot-field="resolution" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 · 3:2 极速预览</option>
-                <option value="512x512" ${shot.resolution === "512x512" ? "selected" : ""}>512×512 · 1:1 方形</option>
-                <option value="640x352" ${shot.resolution === "640x352" ? "selected" : ""}>640×352 · 16:9 轻量横屏</option>
+                <option value="896x512" ${shot.resolution === "896x512" ? "selected" : ""}>896×512 · 16:9 (2x→1792×1024 1080P)</option>
+                <option value="960x544" ${shot.resolution === "960x544" ? "selected" : ""}>960×544 · 16:9 (2x→1920×1088 1080P)</option>
+                <option value="512x896" ${shot.resolution === "512x896" ? "selected" : ""}>512×896 · 9:16 (2x→1024×1792 竖屏1080P)</option>
                 <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 · 16:9 标清横屏</option>
                 <option value="480x832" ${shot.resolution === "480x832" ? "selected" : ""}>480×832 · 9:16 标清竖屏</option>
-                <option value="576x1024" ${shot.resolution === "576x1024" ? "selected" : ""}>576×1024 · 9:16 高清竖屏</option>
-                <option value="1280x736" ${shot.resolution === "1280x736" ? "selected" : ""}>1280×736 · 16:9 720p 横屏</option>
+                <option value="640x352" ${shot.resolution === "640x352" ? "selected" : ""}>640×352 · 16:9 轻量横屏</option>
+                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 · 3:2 极速预览</option>
               </select>
               <select data-shot-field="frames" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
                 <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (2.3s @ 24fps)</option>
+                <option value="73" ${Number(shot.frames) === 73 ? "selected" : ""}>73 帧 (3.0s @ 24fps)</option>
                 <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (3.7s @ 24fps)</option>
                 <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (5.2s @ 24fps)</option>
                 <option value="158" ${Number(shot.frames) === 158 ? "selected" : ""}>158 帧 (6.6s @ 24fps)</option>
-                <option value="243" ${Number(shot.frames) === 243 ? "selected" : ""}>243 帧 (10.1s @ 24fps)</option>
               </select>
               <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="4" ${Number(shot.steps) === 4 ? "selected" : ""}>4 步极速 (Ref2VA 推荐)</option>
-                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步标准 (T2VA/FL2VA 推荐)</option>
+                <option value="6" ${Number(shot.steps) === 6 ? "selected" : ""}>6 步 (Pika 极速)</option>
+                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步 (原生标准)</option>
                 <option value="16" ${Number(shot.steps) === 16 ? "selected" : ""}>16 步精细</option>
               </select>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);cursor:pointer;" title="开启 RelayVSR 2x 后自动将 896×512 超分直出 1792×1024 1080P">
+                <input type="checkbox" data-shot-bool="vsr2x" data-shot-id="${shot.id}" ${shot.vsr2x !== false ? "checked" : ""} />
+                <span>RelayVSR 2x 1080P</span>
+              </label>
               <div class="spacer"></div>
               ${videoState.shots.length > 1 ? `<button type="button" class="btn ghost sm" data-del-shot="${shot.id}" style="font-size:11px;">删除</button>` : ""}
             </div>
@@ -11484,7 +11500,23 @@ console.log(vid.url);`,
       wrap.querySelectorAll("[data-shot-field]").forEach((el) => {
         el.onchange = () => {
           const s = videoState.shots.find((x) => x.id === Number(el.dataset.shotId));
-          if (s) s[el.dataset.shotField] = el.value;
+          if (!s) return;
+          s[el.dataset.shotField] = el.value;
+          if (el.dataset.shotField === "model") {
+            if (el.value === "minimax-h3-video-pika6") {
+              s.steps = 6;
+              s.mode = "ref2va";
+            } else {
+              s.steps = 8;
+            }
+            renderVideoShots();
+          }
+        };
+      });
+      wrap.querySelectorAll("[data-shot-bool]").forEach((el) => {
+        el.onchange = () => {
+          const s = videoState.shots.find((x) => x.id === Number(el.dataset.shotId));
+          if (s) s[el.dataset.shotBool] = Boolean(el.checked);
         };
       });
       wrap.querySelectorAll("textarea[data-shot-prompt]").forEach((ta) => {

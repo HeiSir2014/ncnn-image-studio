@@ -61,7 +61,7 @@ export class WorkerAgent {
   private readonly registry: EngineRegistry;
   private readonly cutoutEngine: NativeCutoutEngine | null;
   private readonly h3VideoRunner: H3VideoRunner | null;
-  private readonly stagedVideoFrames = new Map<string, { first?: Buffer; last?: Buffer; refs: Buffer[] }>();
+  private readonly stagedVideoFrames = new Map<string, { first?: Buffer; last?: Buffer; refs: Buffer[]; audio?: Buffer }>();
   private readonly activeVideoAborts = new Map<string, AbortController>();
   private readonly history: HistoryStore;
   private readonly logger: RotatingLogger;
@@ -470,15 +470,34 @@ export class WorkerAgent {
         presets: [
           ...this.registry.listPresets().map(presetToWorkerInfo),
           ...(this.h3VideoRunner?.available
-            ? [
-                {
-                  id: "minimax-h3-video",
-                  label: "MiniMax H3-Video（Q4_1 音画同步视频 · T2VA/FL2VA/Ref2VA）",
-                  family: "h3video",
-                  isTurboModel: true,
-                  defaultSteps: 8,
-                },
-              ]
+            ? (() => {
+                const base = path.basename(this.cfg.h3VideoModelDir.replace(/[\\/]+$/, "")).toLowerCase();
+                const isQ4Sq = base.includes("q4sq");
+                const isPika6 = base.includes("pika6");
+                const isTurbo4 = base.includes("turbo4");
+                const hasVsr = Boolean(this.cfg.h3RelayVsrWanPath && this.cfg.h3RelayVsrVaePath);
+                const vsrTag = hasVsr ? " + RelayVSR 2x 1080P" : "";
+                const tag = `${isQ4Sq ? "Q4_SQ" : "Q4_1"} ${isPika6 ? "Pika 6-Step" : isTurbo4 ? "4-Step" : "原生 8-Step"}${vsrTag}`;
+                const list = [
+                  {
+                    id: "minimax-h3-video",
+                    label: `MiniMax H3-Video（${tag} · T2VA/FL2VA/Ref2VA）`,
+                    family: "h3video",
+                    isTurboModel: true,
+                    defaultSteps: isPika6 ? 6 : isTurbo4 ? 4 : 8,
+                  },
+                ];
+                if (this.cfg.h3VideoPika6ModelDir) {
+                  list.push({
+                    id: "minimax-h3-video-pika6",
+                    label: `MiniMax H3-Video Pika（Q4_SQ 6-Step${vsrTag} · Ref2VA 极速）`,
+                    family: "h3video",
+                    isTurboModel: true,
+                    defaultSteps: 6,
+                  });
+                }
+                return list;
+              })()
             : []),
         ],
         capabilities: activeDriver.capabilities,
@@ -726,6 +745,7 @@ export class WorkerAgent {
       if (fh.slot === "first") staged.first = copy;
       else if (fh.slot === "last") staged.last = copy;
       else if (fh.slot === "ref") staged.refs[fh.refIndex ?? staged.refs.length] = copy;
+      else if (fh.slot === "ref_audio") staged.audio = copy;
       return;
     }
 
@@ -1219,6 +1239,7 @@ export class WorkerAgent {
     });
     try {
       const result = await this.h3VideoRunner.generate({
+        model: job.modelId,
         mode: job.mode,
         prompt: job.prompt,
         width: job.width,
@@ -1226,10 +1247,15 @@ export class WorkerAgent {
         frames: job.frames,
         steps: job.steps,
         seed: job.seed,
+        sampler: job.sampler,
+        sigmas: job.sigmas,
         roughMode: job.roughMode,
+        useRelayVsr2x: job.useRelayVsr2x,
+        vsrDetail: job.vsrDetail,
         firstFrameBuffer: staged?.first,
         lastFrameBuffer: staged?.last,
         refImageBuffers: staged?.refs.filter(Boolean),
+        refAudioBuffer: staged?.audio,
         signal: ac.signal,
         onProgress: (ev) => {
           const prog: VideoProgressHeader = {

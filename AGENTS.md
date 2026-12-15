@@ -46,3 +46,15 @@
 - **最小验证门禁**：
   - 修改 `server/src/` 或 `server/ui/` 后，必须通过 `cd server && bun x tsc --noEmit`；
   - 修改 `server/native/` 后，必须通过 `cargo check --manifest-path server/native/Cargo.toml`。
+
+---
+
+## H3 视频引擎与制作默认最佳实践
+
+- **原生 `Q4_SQ (0=5)` 离线烘焙优先**：优先使用 `--export-q4sq <out_dir>` 将基座（及可选 LoRA）与 `vae/decoder` 离线烘焙为原生 `Q4_SQ (0=5)` 权重（如 `models/h3-pika6-q4sq`），避免运行时 LoRA 合并与 CPU 重排；加载原生 `0=5` 模型时，引擎会根据显卡能力自动默认开启 **W4A8-INT8 `16×16×32` Tensor Core + `H3HeadGroupAttention` + `H3AdaLN` 零显存融合 + `SageAttention` + `AsyncFrameWriter`**，无需额外环境变量。
+- **中间片段无损 `.raw.mkv` 直出**：凡需进入剪辑/调色/拼接的片段，统一使用 `-o xxx.raw.mkv`（未压缩 I420 极速直出，写盘 `< 0.5s` 且零代损；注意普通 `.mkv` 为 CPU VP9 Profile 1 无损压缩，较慢）；日常快速预览用 `.webm`，仅最终成品压制 H.264/AAC MP4。
+- **采样器与参考图默认参数**：
+  - 常规 8 步模型默认 `--sampler res_multistep`；Pika 6 步烘焙模型使用 `--sampler lcm --sigmas "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"`；
+  - 高分辨率参考图（如 `1344×768`）在 `ref2va` 模式下统一传 `--reference-short-edge 512`，防 storage buffer 超限；
+  - 16GB 独立显卡在 Windows WDDM 下建议显存预算保持在 `<= 14200–14400 MiB`（为桌面 DWM 留余量），防静默系统内存溢出。
+- **3D 白模 + 三层锚点防穿帮管线**：关键场景先用 Blender 白模锁死唯一家具/机位/光影逻辑，再经 `qwenimage-ncnn-vulkan -i <白模> -i <人物锚点>` 融合出首帧（镜头内用到的道具须首帧在手），最后送入 H3 + RelayVSR 2x，全片后期统一清透电影胶片调色。

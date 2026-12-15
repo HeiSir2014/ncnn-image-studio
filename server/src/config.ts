@@ -32,7 +32,10 @@ export interface ServerConfig {
   dllPath: string;
   h3VideoBinPath: string;
   h3VideoModelDir: string;
+  h3VideoPika6ModelDir?: string;
   h3LatentUpscalerDir?: string;
+  h3RelayVsrWanPath?: string;
+  h3RelayVsrVaePath?: string;
   cutoutModelDir: string;
   gpuId?: number;
   loraDir: string;
@@ -289,6 +292,8 @@ export function loadConfig(): ServerConfig {
     });
   }
 
+  const hasFlux3Model = (dir: string) =>
+    fs.existsSync(path.join(dir, "transformer", "single_blocks.ncnn.bin"));
   const flux3Candidates: Array<{ dir: string; label: string }> = [
     {
       dir: path.join(modelsDir, "flux3-klein-q4sq"),
@@ -302,10 +307,16 @@ export function loadConfig(): ServerConfig {
       dir: path.join(modelsDir, "flux3"),
       label: "FLUX.3 Klein 12-Step（写真/2K/4K/多图编辑）",
     },
+    {
+      dir: path.join(modelsDir, "flux3-klein-q8"),
+      label: "FLUX.3 Klein 12-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3-klein-q4"),
+      label: "FLUX.3 Klein 12-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
+    },
   ];
-  const flux3Image = flux3Candidates.find((c) =>
-    fs.existsSync(path.join(c.dir, "transformer", "single_blocks.ncnn.bin"))
-  );
+  const flux3Image = flux3Candidates.find((c) => hasFlux3Model(c.dir));
   if (flux3Image) {
     candidates.push({
       id: "flux3-klein",
@@ -315,6 +326,30 @@ export function loadConfig(): ServerConfig {
       isTurboModel: true,
       defaultSteps: 12,
     });
+  }
+  const flux3ExtraVariants: Array<{ id: string; dir: string; label: string }> = [
+    {
+      id: "flux3-klein-q8",
+      dir: path.join(modelsDir, "flux3-klein-q8"),
+      label: "FLUX.3 Klein 12-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
+    },
+    {
+      id: "flux3-klein-q4",
+      dir: path.join(modelsDir, "flux3-klein-q4"),
+      label: "FLUX.3 Klein 12-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
+    },
+  ];
+  for (const variant of flux3ExtraVariants) {
+    if (flux3Image?.dir !== variant.dir && hasFlux3Model(variant.dir)) {
+      candidates.push({
+        id: variant.id,
+        label: variant.label,
+        family: "flux3",
+        modelDir: variant.dir,
+        isTurboModel: true,
+        defaultSteps: 12,
+      });
+    }
   }
 
   const hasH3Fl2va = (dir: string) =>
@@ -327,10 +362,16 @@ export function loadConfig(): ServerConfig {
     process.env.H3VIDEO_MODEL_DIR ?? "",
     path.join(modelsDir, "h3-turbo8-q4sq"),
     path.join(modelsDir, "h3-turbo8"),
+    path.join(modelsDir, "h3"),
     path.join(modelsDir, "h3-turbo4-q4sq"),
     path.join(modelsDir, "h3-turbo4"),
-    path.join(modelsDir, "h3"),
+    path.join(modelsDir, "h3-pika6-q4sq"),
   ].filter(Boolean);
+  const h3VideoPika6DirCandidates = [
+    process.env.H3VIDEO_PIKA6_MODEL_DIR ?? "",
+    path.join(modelsDir, "h3-pika6-q4sq"),
+  ].filter(Boolean);
+  const h3VideoPika6ModelDir = h3VideoPika6DirCandidates.find((d) => hasH3Ref2va(d));
   // Prefer explicit env override, then the highest-priority complete (FL2VA + Ref2VA) directory,
   // falling back to any partial directory so an incomplete experimental dir never shadows a complete one.
   const h3VideoDir =
@@ -360,21 +401,46 @@ export function loadConfig(): ServerConfig {
       fs.existsSync(path.join(d, "upscaler_in.ncnn.bin")) &&
       fs.existsSync(path.join(d, "upscaler_out.ncnn.bin"))
   );
+  const h3RelayVsrWanPath = [
+    process.env.H3_RELAYVSR_WAN_PATH ?? "",
+    path.join(modelsDir, "relayvsr", "relayvsr_x2_lightx2v_int8_convrot.safetensors"),
+  ]
+    .filter(Boolean)
+    .find((p) => fs.existsSync(p));
+  const h3RelayVsrVaePath = [
+    process.env.H3_RELAYVSR_VAE_PATH ?? "",
+    path.join(modelsDir, "relayvsr", "relayvsr_flash_vae_x2_fp32.safetensors"),
+  ]
+    .filter(Boolean)
+    .find((p) => fs.existsSync(p));
   const hasH3VideoModel = hasH3VideoInDir(h3VideoDir);
+  const hasRelayVsr = Boolean(h3RelayVsrWanPath && h3RelayVsrVaePath);
+  const vsrSuffix = hasRelayVsr ? " + RelayVSR 2x 1080P" : "";
   if (hasH3VideoModel && fs.existsSync(h3VideoBinPath)) {
     const h3DirBase = path.basename(h3VideoDir.replace(/[\\/]+$/, "")).toLowerCase();
     const isH3Q4Sq = h3DirBase.includes("q4sq");
+    const isH3Pika6 = h3DirBase.includes("pika6");
     const isH3Turbo4 = h3DirBase.includes("turbo4");
-    const h3DefaultSteps = isH3Turbo4 ? 4 : 8;
+    const h3DefaultSteps = isH3Pika6 ? 6 : isH3Turbo4 ? 4 : 8;
     const h3QuantTag = isH3Q4Sq ? "Q4_SQ" : "Q4_1";
-    const h3StepTag = isH3Turbo4 ? "4-Step" : "8-Step";
+    const h3StepTag = isH3Pika6 ? "Pika 6-Step" : isH3Turbo4 ? "4-Step" : "原生 8-Step";
     candidates.push({
       id: "minimax-h3-video",
-      label: `MiniMax H3-Video（${h3QuantTag} ${h3StepTag} 音画同步视频 · T2VA/FL2VA/Ref2VA）`,
+      label: `MiniMax H3-Video（${h3QuantTag} ${h3StepTag}${vsrSuffix} · T2VA/FL2VA/Ref2VA）`,
       family: "h3video",
       modelDir: h3VideoDir,
       isTurboModel: true,
       defaultSteps: h3DefaultSteps,
+    });
+  }
+  if (h3VideoPika6ModelDir && fs.existsSync(h3VideoBinPath)) {
+    candidates.push({
+      id: "minimax-h3-video-pika6",
+      label: `MiniMax H3-Video Pika（Q4_SQ 6-Step${vsrSuffix} · Ref2VA 极速）`,
+      family: "h3video",
+      modelDir: h3VideoPika6ModelDir,
+      isTurboModel: true,
+      defaultSteps: 6,
     });
   }
 
@@ -494,7 +560,10 @@ export function loadConfig(): ServerConfig {
     dllPath: process.env.QI_DLL_PATH ?? resolveBuildArtifact(libName),
     h3VideoBinPath,
     h3VideoModelDir: h3VideoDir,
+    h3VideoPika6ModelDir,
     h3LatentUpscalerDir,
+    h3RelayVsrWanPath,
+    h3RelayVsrVaePath,
     cutoutModelDir:
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??

@@ -255,7 +255,7 @@ export interface CutoutErrorHeader extends EnvelopeHeader {
 export interface VideoFrameHeader extends EnvelopeHeader {
   type: "video.frame";
   jobId: string;
-  slot: "first" | "last" | "ref";
+  slot: "first" | "last" | "ref" | "ref_audio";
   refIndex?: number;
 }
 
@@ -270,7 +270,11 @@ export interface VideoDispatchHeader extends EnvelopeHeader {
   frames: number;
   steps?: number;
   seed?: number;
+  sampler?: "res_multistep" | "euler" | "lcm";
+  sigmas?: string;
   roughMode?: number;
+  useRelayVsr2x?: boolean;
+  vsrDetail?: number;
   refCount: number;
   hasFirstFrame?: boolean;
   hasLastFrame?: boolean;

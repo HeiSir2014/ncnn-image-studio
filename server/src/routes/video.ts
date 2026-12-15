@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ServerConfig } from "../config";
 import type {
   H3VideoMode,
+  H3VideoSampler,
   VideoGenerateOptions,
   VideoProgressEvent,
   VideoRunner,
@@ -55,25 +56,33 @@ async function parseVideoRequest(
   const ct = (req.headers.get("content-type") || "").toLowerCase();
   const acceptSse = (req.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
 
+  let model: string | undefined;
   let mode: H3VideoMode = "t2va";
   let prompt = "";
   let width = 832;
   let height = 480;
   let frames = 56;
-  let steps = 8;
+  let steps: number | undefined;
   let seed: number | undefined;
+  let sampler: H3VideoSampler | undefined;
+  let sigmas: string | undefined;
   let roughMode = 0;
   let draftScale: number | undefined;
   let draftSteps: number | undefined;
   let useLatentUpscaler: boolean | undefined;
+  let useRelayVsr2x: boolean | undefined;
+  let vsrDetail: number | undefined;
   let firstFrameBuffer: Buffer | undefined;
   let lastFrameBuffer: Buffer | undefined;
   const refImageBuffers: Buffer[] = [];
+  let refAudioBuffer: Buffer | undefined;
   let stream = acceptSse;
 
   if (ct.includes("multipart/form-data")) {
     const form = await req.formData();
     prompt = String(form.get("prompt") ?? "").trim();
+    const rawModel = String(form.get("model") ?? "").trim();
+    if (rawModel) model = rawModel;
     const rawMode = String(form.get("mode") ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
     const size = String(form.get("size") ?? "").trim();
@@ -101,6 +110,24 @@ async function parseVideoRequest(
     if (form.get("latent_upscaler") !== null) {
       const raw = String(form.get("latent_upscaler")).toLowerCase();
       useLatentUpscaler = raw !== "false" && raw !== "0";
+    }
+    const rawSampler = String(form.get("sampler") ?? "").trim().toLowerCase();
+    if (rawSampler === "res_multistep" || rawSampler === "euler" || rawSampler === "lcm") {
+      sampler = rawSampler;
+    }
+    if (form.get("sigmas") !== null && String(form.get("sigmas")).trim() !== "") {
+      sigmas = String(form.get("sigmas")).trim();
+    }
+    if (form.get("vsr_2x") !== null) {
+      const raw = String(form.get("vsr_2x")).toLowerCase();
+      useRelayVsr2x = raw === "true" || raw === "1";
+    }
+    if (form.get("vsr_detail") !== null && String(form.get("vsr_detail")).trim() !== "") {
+      vsrDetail = Number(form.get("vsr_detail"));
+    }
+    const fAudio = form.get("ref_audio");
+    if (fAudio instanceof File && fAudio.size > 0) {
+      refAudioBuffer = Buffer.from(await fAudio.arrayBuffer());
     }
     if (form.get("stream") === "true" || form.get("stream") === "1") stream = true;
 
@@ -130,6 +157,7 @@ async function parseVideoRequest(
   } else {
     const body = (await req.json()) as Record<string, unknown>;
     prompt = String(body.prompt ?? "").trim();
+    if (typeof body.model === "string" && body.model.trim()) model = body.model.trim();
     const rawMode = String(body.mode ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
     if (typeof body.size === "string" && body.size.includes("x")) {
@@ -148,6 +176,12 @@ async function parseVideoRequest(
     if (typeof body.draft_scale === "number") draftScale = body.draft_scale;
     if (typeof body.draft_steps === "number") draftSteps = body.draft_steps;
     if (typeof body.latent_upscaler === "boolean") useLatentUpscaler = body.latent_upscaler;
+    if (body.sampler === "res_multistep" || body.sampler === "euler" || body.sampler === "lcm") {
+      sampler = body.sampler;
+    }
+    if (typeof body.sigmas === "string" && body.sigmas.trim()) sigmas = body.sigmas.trim();
+    if (typeof body.vsr_2x === "boolean") useRelayVsr2x = body.vsr_2x;
+    if (typeof body.vsr_detail === "number") vsrDetail = body.vsr_detail;
     if (body.stream === true) stream = true;
 
     const firstUrl = typeof body.first_frame_url === "string"
@@ -192,6 +226,7 @@ async function parseVideoRequest(
   return {
     stream,
     options: {
+      model,
       mode,
       prompt,
       width,
@@ -199,13 +234,18 @@ async function parseVideoRequest(
       frames,
       steps,
       seed,
+      sampler,
+      sigmas,
       roughMode,
       draftScale,
       draftSteps,
       useLatentUpscaler,
+      useRelayVsr2x,
+      vsrDetail,
       firstFrameBuffer,
       lastFrameBuffer,
       refImageBuffers: refImageBuffers.length > 0 ? refImageBuffers : undefined,
+      refAudioBuffer,
     },
   };
 }
@@ -251,7 +291,7 @@ export async function handleVideoGeneration(
   history?.startJob({
     id: jobId,
     source: "video",
-    model: "minimax-h3-video",
+    model: parsed.options.model ?? "minimax-h3-video",
     backend: "h3-ncnn-vulkan",
     prompt: parsed.options.prompt,
     width: parsed.options.width,

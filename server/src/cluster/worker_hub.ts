@@ -1974,6 +1974,10 @@ export class WorkerHub {
         const rh: VideoFrameHeader = { type: "video.frame", jobId, slot: "ref", refIndex: i };
         this.sendReliable(session, rh, refs[i]);
       }
+      if (options.refAudioBuffer && options.refAudioBuffer.length > 0) {
+        const ah: VideoFrameHeader = { type: "video.frame", jobId, slot: "ref_audio" };
+        this.sendReliable(session, ah, options.refAudioBuffer);
+      }
 
       const dispatchHdr: VideoDispatchHeader = {
         type: "video.dispatch",
@@ -1986,7 +1990,11 @@ export class WorkerHub {
         frames: options.frames,
         steps: options.steps,
         seed: options.seed,
+        sampler: options.sampler,
+        sigmas: options.sigmas,
         roughMode: options.roughMode,
+        useRelayVsr2x: options.useRelayVsr2x,
+        vsrDetail: options.vsrDetail,
         refCount: refs.length,
         hasFirstFrame: Boolean(options.firstFrameBuffer && options.firstFrameBuffer.length > 0),
         hasLastFrame: Boolean(options.lastFrameBuffer && options.lastFrameBuffer.length > 0),

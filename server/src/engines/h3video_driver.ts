@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 
 export type H3VideoMode = "t2va" | "fl2va" | "ref2va";
+export type H3VideoSampler = "res_multistep" | "euler" | "lcm";
+
+const PIKA_6STEP_SIGMAS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0";
 
 export interface VideoProgressEvent {
   stage: "prepare" | "encode" | "denoise" | "vae" | "mux";
@@ -14,6 +17,7 @@ export interface VideoProgressEvent {
 }
 
 export interface VideoGenerateOptions {
+  model?: string;
   mode: H3VideoMode;
   prompt: string;
   width: number;
@@ -21,13 +25,18 @@ export interface VideoGenerateOptions {
   frames: number;
   steps?: number;
   seed?: number;
+  sampler?: H3VideoSampler;
+  sigmas?: string;
   roughMode?: number;
   draftScale?: number;
   draftSteps?: number;
   useLatentUpscaler?: boolean;
+  useRelayVsr2x?: boolean;
+  vsrDetail?: number;
   firstFrameBuffer?: Buffer;
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
+  refAudioBuffer?: Buffer;
   onProgress?: (ev: VideoProgressEvent) => void;
   signal?: AbortSignal;
 }
@@ -55,7 +64,10 @@ export interface VideoRunner {
 export class H3VideoRunner implements VideoRunner {
   private readonly binPath: string;
   private readonly modelDir: string;
+  private readonly pika6ModelDir?: string;
   private readonly latentUpscalerDir?: string;
+  private readonly relayVsrWanPath?: string;
+  private readonly relayVsrVaePath?: string;
   private readonly gpuId?: number;
   private readonly beforeRun?: () => void;
   private readonly onLog?: (level: "info" | "warn" | "error", msg: string) => void;
@@ -72,14 +84,20 @@ export class H3VideoRunner implements VideoRunner {
   constructor(opts: {
     binPath: string;
     modelDir: string;
+    pika6ModelDir?: string;
     latentUpscalerDir?: string;
+    relayVsrWanPath?: string;
+    relayVsrVaePath?: string;
     gpuId?: number;
     beforeRun?: () => void;
     onLog?: (level: "info" | "warn" | "error", msg: string) => void;
   }) {
     this.binPath = opts.binPath;
     this.modelDir = opts.modelDir;
+    this.pika6ModelDir = opts.pika6ModelDir;
     this.latentUpscalerDir = opts.latentUpscalerDir;
+    this.relayVsrWanPath = opts.relayVsrWanPath;
+    this.relayVsrVaePath = opts.relayVsrVaePath;
     this.gpuId = opts.gpuId;
     this.beforeRun = opts.beforeRun;
     this.onLog = opts.onLog;
@@ -205,7 +223,19 @@ export class H3VideoRunner implements VideoRunner {
     const width = Math.max(256, Math.min(1280, Math.round(options.width / 32) * 32));
     const height = Math.max(256, Math.min(1280, Math.round(options.height / 32) * 32));
     const frames = Math.max(24, Math.min(362, Math.round(options.frames)));
-    const steps = Math.max(4, Math.min(40, Math.round(options.steps ?? 8)));
+    const wantPika6 = Boolean(options.model && options.model.toLowerCase().includes("pika"));
+    const canUsePika6 =
+      wantPika6 &&
+      Boolean(this.pika6ModelDir) &&
+      options.mode === "ref2va" &&
+      fs.existsSync(path.join(this.pika6ModelDir!, "transformer", "ref2va", "transformer-core.ncnn.bin"));
+    const activeModelDir = canUsePika6 ? this.pika6ModelDir! : this.modelDir;
+    if (wantPika6 && !canUsePika6) {
+      this.onLog?.("warn", `Pika 6-Step requires ref2va + h3-pika6-q4sq; falling back to ${path.basename(this.modelDir)}`);
+    }
+    const isPikaModel = path.basename(activeModelDir.replace(/[\\/]+$/, "")).toLowerCase().includes("pika6");
+    const defaultSteps = isPikaModel ? 6 : 8;
+    const steps = Math.max(4, Math.min(40, Math.round(options.steps ?? defaultSteps)));
     const roughMode = Math.max(0, Math.min(3, Math.round(options.roughMode ?? 0)));
 
     this.beforeRun?.();
@@ -218,7 +248,7 @@ export class H3VideoRunner implements VideoRunner {
     try {
       const args: string[] = [
         "-m",
-        this.modelDir,
+        activeModelDir,
         "-t",
         options.mode,
         "-p",
@@ -271,23 +301,12 @@ export class H3VideoRunner implements VideoRunner {
         Boolean(this.latentUpscalerDir) &&
         fs.existsSync(path.join(this.latentUpscalerDir!, "upscaler_in.ncnn.bin"));
       const maxEdge = Math.max(width, height);
-      let draftScale =
-        typeof options.draftScale === "number" && Number.isFinite(options.draftScale) ? options.draftScale : -1;
-      let draftSteps =
+      const draftScale =
+        typeof options.draftScale === "number" && Number.isFinite(options.draftScale) ? options.draftScale : 0;
+      const draftSteps =
         typeof options.draftSteps === "number" && Number.isFinite(options.draftSteps)
           ? Math.floor(options.draftSteps)
           : 0;
-      if (draftScale < 0 && steps >= 6) {
-        if (maxEdge >= 960) {
-          draftScale = 0.5;
-          if (draftSteps <= 0) draftSteps = Math.max(1, steps - 2);
-        } else if (maxEdge >= 768) {
-          draftScale = 0.6;
-          if (draftSteps <= 0) draftSteps = Math.max(1, steps - 3);
-        } else {
-          draftScale = 0;
-        }
-      }
       if (draftScale > 0 && draftScale < 1) {
         args.push("--draft-scale", String(draftScale));
         if (draftSteps > 0) {
@@ -295,6 +314,26 @@ export class H3VideoRunner implements VideoRunner {
         }
         if (hasUpscaler && maxEdge >= 960) {
           args.push("--latent-upscaler", this.latentUpscalerDir!);
+        }
+      }
+
+      const sampler: H3VideoSampler = options.sampler ?? (isPikaModel ? "lcm" : "res_multistep");
+      const sigmas = options.sigmas ?? (isPikaModel && sampler === "lcm" ? PIKA_6STEP_SIGMAS : undefined);
+      args.push("--sampler", sampler);
+      if (sigmas) {
+        args.push("--sigmas", sigmas);
+      }
+
+      const hasRelayVsr =
+        Boolean(options.useRelayVsr2x) &&
+        Boolean(this.relayVsrWanPath) &&
+        Boolean(this.relayVsrVaePath) &&
+        fs.existsSync(this.relayVsrWanPath!) &&
+        fs.existsSync(this.relayVsrVaePath!);
+      if (hasRelayVsr) {
+        args.push("--vsr-2x", this.relayVsrWanPath!, "--vsr-vae", this.relayVsrVaePath!);
+        if (typeof options.vsrDetail === "number" && Number.isFinite(options.vsrDetail)) {
+          args.push("--vsr-detail", String(Math.max(0, Math.min(1, options.vsrDetail))));
         }
       }
 
@@ -310,13 +349,18 @@ export class H3VideoRunner implements VideoRunner {
           args.push("--last-image", pLast);
         }
       } else if (options.mode === "ref2va" && options.refImageBuffers && options.refImageBuffers.length > 0) {
-        // Cap ref2va short edge to 768 (16:9 long edge ~1365, safe under Vulkan's 4GB maxStorageBufferRange)
-        args.push("--reference-short-edge", "768");
+        // Cap ref2va short edge to 512 (safe under Vulkan's maxStorageBufferRange for high-res 1344x768 refs)
+        args.push("--reference-short-edge", "512");
         for (let i = 0; i < Math.min(5, options.refImageBuffers.length); i++) {
           const pRef = path.join(tmpDir, `ref_${i}.png`);
           fs.writeFileSync(pRef, options.refImageBuffers[i]);
           args.push("-i", pRef);
         }
+      }
+      if (options.refAudioBuffer && options.refAudioBuffer.length > 0 && options.mode !== "t2va") {
+        const pAud = path.join(tmpDir, "ref_audio.wav");
+        fs.writeFileSync(pAud, options.refAudioBuffer);
+        args.push("--reference-audio", pAud);
       }
 
       this.onLog?.(
@@ -356,6 +400,8 @@ export class H3VideoRunner implements VideoRunner {
           options.onProgress?.({ stage: "denoise", pct: 76, message: "FP16 3D 潜空间超分中..." });
         } else if (/text_encoder|encode|vision|conditioning/i.test(trimmed)) {
           options.onProgress?.({ stage: "encode", pct: 8, message: "编码提示词与参考图..." });
+        } else if (/\[RelayVSR\]/i.test(trimmed)) {
+          options.onProgress?.({ stage: "vae", pct: 92, message: "RelayVSR 2x 1080P 超分中..." });
         } else if (/video_vae|vae_decode|decode_video|video VAE/i.test(trimmed)) {
           options.onProgress?.({ stage: "vae", pct: 86, message: "Video VAE 解码中..." });
         } else if (/audio_vae|mux|mp4|saved/i.test(trimmed)) {
@@ -398,8 +444,8 @@ export class H3VideoRunner implements VideoRunner {
       const mp4Data = fs.readFileSync(outPath);
       return {
         mp4Data,
-        width,
-        height,
+        width: hasRelayVsr ? width * 2 : width,
+        height: hasRelayVsr ? height * 2 : height,
         frames,
         seed,
         durationMs: Date.now() - t0,

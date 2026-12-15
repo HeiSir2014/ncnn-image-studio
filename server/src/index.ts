@@ -137,7 +137,10 @@ if (cfg.role === "worker") {
   const h3VideoRunner = new H3VideoRunner({
     binPath: cfg.h3VideoBinPath,
     modelDir: cfg.h3VideoModelDir,
+    pika6ModelDir: cfg.h3VideoPika6ModelDir,
     latentUpscalerDir: cfg.h3LatentUpscalerDir,
+    relayVsrWanPath: cfg.h3RelayVsrWanPath,
+    relayVsrVaePath: cfg.h3RelayVsrVaePath,
     gpuId: cfg.gpuId,
     beforeRun: () => {
       registry.unloadActive();
@@ -190,7 +193,10 @@ if (cfg.role === "worker") {
       ? new H3VideoRunner({
           binPath: cfg.h3VideoBinPath,
           modelDir: cfg.h3VideoModelDir,
+          pika6ModelDir: cfg.h3VideoPika6ModelDir,
           latentUpscalerDir: cfg.h3LatentUpscalerDir,
+          relayVsrWanPath: cfg.h3RelayVsrWanPath,
+          relayVsrVaePath: cfg.h3RelayVsrVaePath,
           gpuId: cfg.gpuId,
           beforeRun: () => {
             localRegistry?.unloadActive();
@@ -211,7 +217,10 @@ if (cfg.role === "worker") {
     localVideoRunner = new H3VideoRunner({
       binPath: cfg.h3VideoBinPath,
       modelDir: cfg.h3VideoModelDir,
+      pika6ModelDir: cfg.h3VideoPika6ModelDir,
       latentUpscalerDir: cfg.h3LatentUpscalerDir,
+      relayVsrWanPath: cfg.h3RelayVsrWanPath,
+      relayVsrVaePath: cfg.h3RelayVsrVaePath,
       gpuId: cfg.gpuId,
       beforeRun: () => {
         localRegistry?.unloadActive();
@@ -1274,7 +1283,7 @@ if (cfg.role === "worker") {
           const videoRunner: VideoRunner | null = hub
             ? {
                 available: hub.getClusterStatus().videoAvailable,
-                generate: (opts) => hub.dispatchVideoJob(opts, "minimax-h3-video"),
+                generate: (opts) => hub.dispatchVideoJob(opts, opts.model ?? "minimax-h3-video"),
               }
             : localVideoRunner?.available
               ? localVideoRunner
