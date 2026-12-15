@@ -1,4 +1,5 @@
 import type { EngineDescriptor } from "./engines/driver";
+import { H3_SIX_SECTION_PROMPT_GUIDE } from "./optimizer";
 
 export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
   const modelIds = presets.map((p) => p.id);
@@ -59,7 +60,22 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     steps: { type: "integer", description: "Sampling steps (4 for 4-step, 8 for turbo)" },
                     guidance_scale: { type: "number", default: 1.0, description: "Recommended 1.0 for distilled 4-step/turbo models" },
                     seed: { type: "integer", description: "Random seed (omit for random)" },
-                    control_image: { type: "string", description: "Optional ControlNet condition image (clay render / depth / canny / pose) as data URL or base64" },
+                    images: {
+                      type: "array",
+                      items: { type: "string" },
+                      maxItems: 10,
+                      description:
+                        "Optional 1-10 reference images for multi-image editing/fusion (<image1>, <image2>, ...). Supports zero-reupload server references ('/files/<name>', '/files/refs/<name>' from POST /v1/files, 'asset:<id>' from /api/assets/manifest), data URLs, raw base64, or http(s) URLs.",
+                    },
+                    image: {
+                      type: "string",
+                      description: "Optional single reference image alias (same formats as 'images').",
+                    },
+                    control_image: {
+                      type: "string",
+                      description:
+                        "Optional ControlNet condition image (clay render / depth / canny / pose). Supports '/files/<name>', '/files/refs/<name>', 'asset:<id>', data URL, or base64.",
+                    },
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2, description: "ControlNet strength (0.7~1.0 recommended for clay/white-model renders)" },
                     lora_path: { type: "string", description: "Optional .safetensors LoRA filename in models/loras" },
                     lora_scale: { type: "number", default: 1.0 },
@@ -92,8 +108,23 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                   properties: {
                     model: { type: "string", default: defaultModel },
                     prompt: { type: "string", description: "Reference uploaded images with <image1>, <image2>, ..." },
-                    image: { type: "string", format: "binary", description: "One or more reference image files (up to 10; optional when control_image is provided)" },
-                    control_image: { type: "string", format: "binary", description: "Optional ControlNet clay-render / depth / canny / pose condition image" },
+                    image: {
+                      type: "string",
+                      format: "binary",
+                      description:
+                        "One or more reference image files (up to 10; optional when image_urls or control_image is provided). Also accepts string server references ('/files/<name>', '/files/refs/<name>', 'asset:<id>').",
+                    },
+                    image_urls: {
+                      type: "string",
+                      description:
+                        "Optional repeatable form field(s) for zero-reupload server references ('/files/<name>', '/files/refs/<name>', 'asset:<id>'). Can be mixed with uploaded binary 'image' fields.",
+                    },
+                    control_image: {
+                      type: "string",
+                      format: "binary",
+                      description:
+                        "Optional ControlNet clay-render / depth / canny / pose condition image (binary file or server reference string).",
+                    },
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2 },
                     lora_path: { type: "string", description: "Optional .safetensors LoRA filename" },
                     lora_scale: { type: "number", default: 1.0 },
@@ -148,7 +179,44 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
       "/api/optimize-video-prompt": {
         post: {
           tags: ["Prompt", "Videos"],
-          summary: "Optimize video shot prompt with DeepSeek (temporal motion, camera choreography & 48kHz stereo audio design)",
+          summary: "Stateless H3-Video 6-section prompt optimizer with zero-cost linter, multi-turn refinement, & optional 2-pass agent self-audit",
+          description: [
+            "Transforms a raw shot idea (or refines an existing draft) into a production-ready **MiniMax H3-Video 6-section prompt**, paired with a `<1ms` deterministic H3 rule linter (`warnings[]`) and ready-to-submit `recommended_params` for `POST /v1/videos/generations`.",
+            "",
+            "### Recommended 6-Section Prompt Instruction (H3 Best Practice)",
+            "```text",
+            H3_SIX_SECTION_PROMPT_GUIDE,
+            "```",
+            "- **Hard Rules Enforced**:",
+            "  1. **Zero slow adverbs** (`slowly / gently / softly / smoothly / gradually` trigger frozen slideshows on Pika 6-Step & 8-Step); start active motion from frame 0.",
+            "  2. **Zero negative sentences** (`no / without / do not / never`, except `Music: None.`); describe positive visual presence only.",
+            "  3. **Zero outfit/appearance re-description in `ref2va` / `fl2va`**: lock subject identity 100% to `<Picture 1>`, `<Picture 2>`.",
+            "  4. **24fps dialogue pacing**: wrap spoken Chinese in `<d>[Chinese] ...</d>`, bind `<Audio 1>` when `has_ref_audio: true`, keep ~3–4 Chinese chars/sec (`73f ≈ 10–12 chars`, `124f ≈ 18–22 chars`); for silent shots explicitly state closed lips.",
+            "  5. **Diegetic audio only**: lock `Music: None. Pure natural room acoustics and realistic diegetic foley only.` so post-production BGM mixes cleanly.",
+            "",
+            "### Stateless Multi-Turn Agent Workflow",
+            "- **Caller-driven multi-turn (Recommended for external Agents & Studio JS)**: Pass `previous_prompt` + `feedback` (and optional `prev_shot_summary` for multi-shot continuity) across rounds; inspect `warnings[]` returned on every call to decide whether another refinement pass is needed.",
+            "- **Single-call 2-pass self-audit (`agent_review: true`)**: Runs an internal `Director Draft -> H3 Critic Audit -> Final Polish` loop inside one stateless HTTP call and returns `critic_issues[]` alongside the polished `prompt`.",
+          ].join("\n"),
+          "x-h3-prompt-template": {
+            format: "six_section_english_with_chinese_dialogue_tags",
+            sections: [
+              "Camera",
+              "Scene & Lighting",
+              "Action",
+              "Dialogue",
+              "Soundscape",
+              "Music",
+            ],
+            example: H3_SIX_SECTION_PROMPT_GUIDE,
+            hard_rules: [
+              "Never use slow adverbs: slowly, gently, softly, smoothly, gradually",
+              "Never use negative visual phrasing: no, without, do not, never (except 'Music: None.')",
+              "In ref2va/fl2va, reference <Picture 1>, <Picture 2> and never re-describe clothing or facial features",
+              "Wrap spoken Chinese in <d>[Chinese] ...</d> and bind <Audio 1> when ref_audio_url is used; cap at ~3-4 Chinese chars/sec",
+              "End with 'Music: None. Pure natural room acoustics and realistic diegetic foley only.'",
+            ],
+          },
           requestBody: {
             required: true,
             content: {
@@ -157,14 +225,56 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                   type: "object",
                   required: ["prompt"],
                   properties: {
-                    prompt: { type: "string", description: "User's raw shot idea, motion or dialogue" },
+                    prompt: { type: "string", description: "User's raw shot idea, motion, or dialogue (may be brief when refining previous_prompt)" },
+                    model: {
+                      type: "string",
+                      enum: ["minimax-h3-video-pika6", "minimax-h3-video"],
+                      description: "Target video model (auto-recommends minimax-h3-video-pika6 for ref2va and minimax-h3-video for t2va/fl2va)",
+                    },
                     mode: { type: "string", enum: ["t2va", "fl2va", "ref2va"], default: "t2va" },
-                    frames: { type: "integer", default: 56, description: "Target frame count @ 24fps (56 / 88 / 124) for motion & dialogue pacing" },
-                    resolution: { type: "string", default: "832x480" },
-                    language: { type: "string", enum: ["zh", "en"], default: "zh" },
-                    first_frame_url: { type: "string", description: "Optional /files/<name> or data:image/... URL for FL2VA first frame" },
-                    last_frame_url: { type: "string", description: "Optional /files/<name> or data:image/... URL for FL2VA last frame" },
-                    ref_image_urls: { type: "array", items: { type: "string" }, description: "Optional 1-5 /files/<name> or data:image/... URLs for Ref2VA" },
+                    frames: { type: "integer", default: 73, description: "Target frame count @ 24fps (73=3.0s, 88=3.7s, 124=5.2s) used for motion & dialogue pacing" },
+                    resolution: { type: "string", default: "896x512", description: "Base DiT resolution before 2x RelayVSR (e.g. 896x512 -> 1792x1024)" },
+                    language: {
+                      type: "string",
+                      enum: ["en", "zh"],
+                      default: "en",
+                      description: "Recommended 'en' (H3 native 6-section English with <d>[Chinese] ...</d> dialogue tags); 'zh' outputs Chinese 6-section format.",
+                    },
+                    first_frame_url: {
+                      type: "string",
+                      description: "Optional FL2VA first frame (supports zero-reupload '/files/<name>', '/files/refs/<name>', 'asset:<id>', or data URL)",
+                    },
+                    last_frame_url: {
+                      type: "string",
+                      description: "Optional FL2VA last frame (same zero-reupload reference formats)",
+                    },
+                    ref_image_urls: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Optional 1-5 Ref2VA reference images ('/files/<name>', '/files/refs/<name>', 'asset:<id>', or data URL)",
+                    },
+                    has_ref_audio: {
+                      type: "boolean",
+                      default: false,
+                      description: "Set true if you will pass ref_audio_url to /v1/videos/generations so Dialogue binds <Audio 1>.",
+                    },
+                    previous_prompt: {
+                      type: "string",
+                      description: "Stateless multi-turn refinement: previous prompt draft to polish instead of starting from scratch.",
+                    },
+                    feedback: {
+                      type: "string",
+                      description: "Stateless multi-turn refinement: specific revision instructions for this round (e.g. 'shorten dialogue to 8 chars, make dolly faster').",
+                    },
+                    prev_shot_summary: {
+                      type: "string",
+                      description: "Optional brief summary of the preceding shot to preserve cross-shot eyeline, lighting, and action continuity.",
+                    },
+                    agent_review: {
+                      type: "boolean",
+                      default: false,
+                      description: "When true, runs an additional internal Critic -> Refine pass in the same stateless call and returns critic_issues[].",
+                    },
                   },
                 },
               },
@@ -172,7 +282,35 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
           },
           responses: {
             "200": {
-              description: "Optimized single-shot video prompt with camera_move, audio_summary, notes, and token usage",
+              description: "Optimized 6-section video prompt with deterministic linter warnings, optional critic_issues, and ready-to-use recommended_params",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      prompt: { type: "string" },
+                      camera_move: { type: "string" },
+                      audio_summary: { type: "string" },
+                      notes: { type: "string" },
+                      warnings: {
+                        type: "array",
+                        items: { type: "string" },
+                        description: "Deterministic <1ms H3 linter findings (freeze adverbs, negative phrasing, dialogue overflow, missing <Picture 1>/<Audio 1>, chorus risk).",
+                      },
+                      critic_issues: {
+                        type: "array",
+                        items: { type: "string" },
+                        description: "Present when agent_review=true: issues identified and fixed by the Critic pass.",
+                      },
+                      recommended_params: {
+                        type: "object",
+                        description: "Ready-to-submit parameters for POST /v1/videos/generations (model, mode, width, height, output_resolution, frames, steps, sampler, vsr_2x, estimated_seconds_rtx4070tis).",
+                      },
+                      usage: { type: "object" },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -344,16 +482,25 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     },
                     seed: { type: "integer", description: "Deterministic RNG seed for reproducibility." },
                     rough_mode: { type: "integer", enum: [0, 1, 2, 3], default: 0 },
-                    first_frame_url: { type: "string", description: "Static /files/<name> image URL, data URL, or http(s) URL for FL2VA first frame." },
-                    last_frame_url: { type: "string", description: "Optional image URL for FL2VA last frame." },
+                    first_frame_url: {
+                      type: "string",
+                      description:
+                        "First keyframe for FL2VA. Supports zero-reupload server references ('/files/<name>', '/files/refs/<name>', 'asset:<id>'), data URL, or http(s) URL.",
+                    },
+                    last_frame_url: {
+                      type: "string",
+                      description: "Optional last keyframe for FL2VA (same reference formats as first_frame_url).",
+                    },
                     ref_image_urls: {
                       type: "array",
                       items: { type: "string" },
-                      description: "1-5 reference image URLs for Ref2VA (e.g. [<shot_firstframe_1080p>, <character_anchor>]). Referenced as <Picture 1>, <Picture 2> in prompt.",
+                      description:
+                        "1-5 reference images for Ref2VA (e.g. ['/files/<shot_ff>.png', '/files/refs/<char_anchor>.png', 'asset:<id>']). Zero-reupload server references avoid downloading and re-uploading. Referenced as <Picture 1>, <Picture 2> in prompt.",
                     },
                     ref_audio_url: {
                       type: "string",
-                      description: "Optional WAV/WebM reference voice audio URL or data URL for zero-shot lip-synced voice cloning (<Audio 1>) in Ref2VA/FL2VA.",
+                      description:
+                        "Optional reference voice audio for zero-shot lip-synced voice cloning (<Audio 1>) in Ref2VA/FL2VA. Pass '/files/refs/<name>.wav' (uploaded once via POST /v1/files) or a data:audio/... base64 URL.",
                     },
                     stream: { type: "boolean", default: false, description: "Recommended true for Agents: emits SSE progress events (prepare/encode/denoise/vae/mux/done/error) to avoid HTTP proxy timeouts." },
                   },
@@ -445,6 +592,141 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
           },
         },
       },
+      "/v1/files": {
+        post: {
+          tags: ["Files & Assets"],
+          summary: "Upload a reusable reference image or voice audio once (SHA-256 deduplicated, zero-reupload across shots)",
+          description:
+            "Uploads a PNG/JPEG/WebP/BMP image or WAV/MP3/WebM/OGG/FLAC/M4A audio file (max 20 MB) to server-side content-addressed storage (`/files/refs/ref-<sha256>.<ext>`). Pass the returned `url` directly to `/v1/images/generations`, `/v1/images/edits`, `/v1/images/cutout`, or `/v1/videos/generations` without re-uploading across multiple shots.",
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["file"],
+                  properties: {
+                    file: {
+                      type: "string",
+                      format: "binary",
+                      description: "Image (PNG/JPEG/WebP/BMP) or audio (WAV/MP3/WebM/OGG/FLAC/M4A), up to 20 MB.",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Uploaded file descriptor with reusable /files/refs/<filename> URL",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", example: "ref-a1b2c3d4e5f60718.png" },
+                      object: { type: "string", example: "file" },
+                      filename: { type: "string", example: "ref-a1b2c3d4e5f60718.png" },
+                      url: { type: "string", example: "/files/refs/ref-a1b2c3d4e5f60718.png" },
+                      bytes: { type: "integer" },
+                      mime_type: { type: "string", example: "image/png" },
+                      kind: { type: "string", enum: ["image", "audio"] },
+                      deduplicated: { type: "boolean", description: "True if an identical file (same SHA-256) already existed on the server." },
+                      created_at: { type: "integer" },
+                    },
+                  },
+                },
+              },
+            },
+            "400": { description: "Missing file or unsupported media format" },
+            "413": { description: "File exceeds 20 MB limit" },
+          },
+        },
+      },
+      "/api/assets/manifest": {
+        get: {
+          tags: ["Files & Assets"],
+          summary: "List curated asset library catalog (3D models, image recipes, video storyboard templates)",
+          description:
+            "Returns categorized reusable assets. Any asset with an image/thumbnail can be referenced directly in image/video generation endpoints using `asset:<id>` without downloading or re-uploading.",
+          responses: {
+            "200": {
+              description: "Asset manifest JSON with categories and items",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      version: { type: "string" },
+                      updatedAt: { type: "string" },
+                      categories: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: { id: { type: "string" }, label: { type: "string" } },
+                        },
+                      },
+                      items: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: {
+                            id: { type: "string", description: "Pass as 'asset:<id>' in image/video endpoints for direct server-side reuse" },
+                            category: { type: "string" },
+                            title: { type: "string" },
+                            subtitle: { type: "string" },
+                            tags: { type: "array", items: { type: "string" } },
+                            thumbnail: { type: "string" },
+                            assetUrl: { type: "string" },
+                            format: { type: "string" },
+                            prompt: { type: "string" },
+                            size: { type: "string" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/api/assets/proxy": {
+        get: {
+          tags: ["Files & Assets"],
+          summary: "Fetch a whitelisted external asset via disk-cached server proxy",
+          parameters: [
+            {
+              name: "url",
+              in: "query",
+              required: true,
+              schema: { type: "string", format: "uri" },
+              description: "Whitelisted HTTPS asset URL from /api/assets/manifest",
+            },
+          ],
+          responses: {
+            "200": { description: "Cached binary asset stream" },
+            "400": { description: "Missing or non-whitelisted URL" },
+          },
+        },
+      },
+      "/api/history": {
+        get: {
+          tags: ["History"],
+          summary: "List image & video generation logs (including output /files/<name> and input keyframe /files/refs/<name>)",
+          parameters: [
+            { name: "limit", in: "query", schema: { type: "integer", default: 100, minimum: 1, maximum: 500 } },
+            { name: "offset", in: "query", schema: { type: "integer", default: 0, minimum: 0 } },
+            { name: "q", in: "query", schema: { type: "string" }, description: "Optional substring filter on prompt, model, or source" },
+          ],
+          responses: {
+            "200": {
+              description: "Paginated generation records; each record includes files[] (/files/<name>) and refFiles[] (/files/refs/<name>) ready for direct reuse",
+            },
+          },
+        },
+      },
       "/api/cluster/workers": {
         get: {
           tags: ["Cluster"],
@@ -471,16 +753,23 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
       "/v1/images/cutout": {
         post: {
           tags: ["Images"],
-          summary: "Remove background with BiRefNet_dynamic ncnn Vulkan FP16 (supports binary & JSON via response_format / Accept)",
+          summary: "Remove background with BiRefNet_dynamic ncnn Vulkan FP16 (supports binary upload, zero-reupload JSON/URL reuse, & binary/JSON response)",
           requestBody: {
             required: true,
             content: {
               "multipart/form-data": {
                 schema: {
                   type: "object",
-                  required: ["image"],
                   properties: {
-                    image: { type: "string", format: "binary", description: "Source JPEG/PNG/WebP image" },
+                    image: {
+                      type: "string",
+                      format: "binary",
+                      description: "Source JPEG/PNG/WebP image file (or pass image_url for zero-reupload reuse)",
+                    },
+                    image_url: {
+                      type: "string",
+                      description: "Server reference ('/files/<name>', '/files/refs/<name>', 'asset:<id>') or data/http(s) URL",
+                    },
                     bg: { type: "string", enum: ["white", "transparent"], default: "white" },
                     output_format: {
                       type: "string",
@@ -499,6 +788,22 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                       default: "0",
                       description: "Include grayscale alpha mask in JSON response (requires response_format=b64_json or Accept: application/json)",
                     },
+                  },
+                },
+              },
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["image_url"],
+                  properties: {
+                    image_url: {
+                      type: "string",
+                      description: "Zero-reupload server reference ('/files/<name>', '/files/refs/<name>', 'asset:<id>'), data URL, or http(s) URL",
+                    },
+                    bg: { type: "string", enum: ["white", "transparent"], default: "white" },
+                    output_format: { type: "string", enum: ["jpeg", "png", "webp"] },
+                    response_format: { type: "string", enum: ["binary", "b64_json"] },
+                    return_mask: { type: "boolean", default: false },
                   },
                 },
               },

@@ -497,6 +497,9 @@ export async function handleOpenAIGenerations(
             allowLocalFiles: cfg.allowLocalRefFiles,
             localRefRoot: cfg.localRefRoot,
             allowRemoteUrls: cfg.allowRemoteRefUrls,
+            staticDir: cfg.staticDir,
+            dataDir: cfg.dataDir,
+            publicBaseUrl: cfg.publicBaseUrl,
           })
         );
       }
@@ -505,6 +508,9 @@ export async function handleOpenAIGenerations(
           allowLocalFiles: cfg.allowLocalRefFiles,
           localRefRoot: cfg.localRefRoot,
           allowRemoteUrls: cfg.allowRemoteRefUrls,
+          staticDir: cfg.staticDir,
+          dataDir: cfg.dataDir,
+          publicBaseUrl: cfg.publicBaseUrl,
         });
       }
     } catch (e) {
@@ -767,11 +773,31 @@ export async function handleOpenAIEdits(
   const preset = resolveModelPreset(cfg, requestedModel);
   const engine = getEngine(preset);
 
-  const imageEntries = [...form.getAll("image"), ...form.getAll("image[]")];
+  const imageEntries = [
+    ...form.getAll("image"),
+    ...form.getAll("image[]"),
+    ...form.getAll("image_url"),
+    ...form.getAll("image_urls"),
+  ];
   const refBuffers: Buffer[] = [];
   for (const entry of imageEntries) {
-    if (entry instanceof Blob) {
+    if (entry instanceof Blob && entry.size > 0) {
       refBuffers.push(Buffer.from(await entry.arrayBuffer()));
+    } else if (typeof entry === "string" && entry.trim()) {
+      try {
+        refBuffers.push(
+          await resolveImageInputToBuffer(entry, {
+            allowLocalFiles: cfg.allowLocalRefFiles,
+            localRefRoot: cfg.localRefRoot,
+            allowRemoteUrls: cfg.allowRemoteRefUrls,
+            staticDir: cfg.staticDir,
+            dataDir: cfg.dataDir,
+            publicBaseUrl: cfg.publicBaseUrl,
+          })
+        );
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : String(e), 400);
+      }
     }
   }
   const controlEntry = form.get("control_image");
@@ -784,6 +810,9 @@ export async function handleOpenAIEdits(
         allowLocalFiles: cfg.allowLocalRefFiles,
         localRefRoot: cfg.localRefRoot,
         allowRemoteUrls: cfg.allowRemoteRefUrls,
+        staticDir: cfg.staticDir,
+        dataDir: cfg.dataDir,
+        publicBaseUrl: cfg.publicBaseUrl,
       });
     } catch (e) {
       return errorResponse(e instanceof Error ? e.message : String(e), 400);

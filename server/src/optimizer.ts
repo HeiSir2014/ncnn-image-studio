@@ -595,31 +595,44 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
 // ==================== VIDEO PROMPT OPTIMIZER (MiniMax H3-Video) ====================
 
 const VIDEO_TOOL_NAME = "submit_video_prompt";
+const VIDEO_CRITIC_TOOL_NAME = "submit_video_prompt_review";
+
+export const H3_SIX_SECTION_PROMPT_GUIDE = [
+  "Camera: 35mm lens, medium shot at eye level, steady active dolly push-in following the subject's motion.",
+  "Scene & Lighting: Warm afternoon sunlight streaming through wooden window panes, floating dust motes in depth, natural 35mm film grain.",
+  "Action: Starting immediately from frame 0, the person from <Picture 1> turns briskly toward the desk, lifts the chalk already held in their right hand, and writes decisively across the slate board as sleeves shift naturally.",
+  "Dialogue: The woman from <Picture 1> speaks in the voice of <Audio 1> with clear, composed cadence: <d>[Chinese] 今天这一课，我们继续。</d>",
+  "Soundscape: Crisp chalk scraping across slate, subtle fabric rustle, wooden floorboards creaking faintly, distant courtyard breeze.",
+  "Music: None. Pure natural room acoustics and realistic diegetic foley only.",
+].join("\n");
 
 const VIDEO_ROLE = `# 角色
-你是资深电影导演、分镜师与声音设计师，精通 MiniMax H3-Video（T2VA / FL2VA / Ref2VA 原生 48kHz 立体声音画同步视频扩散模型）的提示词规律。你的任务是把用户的简短想法，改写成一条**单镜头时间轴连贯、运镜克制、物理自然、且自带立体声声景/对白设计**的高质量视频提示词。`;
+你是资深电影导演、分镜师与声音设计师，精通 MiniMax H3-Video（Pika 6-Step Ref2VA 与 Native 8-Step T2VA/FL2VA/Ref2VA + RelayVSR 2x 1080P，原生 48kHz 立体声音画同步）的提示词规律。你的任务是把用户的分镜想法（或上一版提示词 + 修改意见）改写为**可直接喂给 H3-Video、零冻帧、零服装冲突、台词精准卡点、声画严格同步**的高质量单镜头提示词。`;
 
-const VIDEO_GUIDE = `# 视频与图片提示词的核心差异（必须严格遵守）
-1. **单镜头时间轴思维（起 → 承 → 转）**：
-   - 视频不是静态构图，必须按时间顺序描述主体在给定秒数内的**连续动作演变**（起始状态 → 动作过程 → 收尾姿态/眼神），绝不在 3~5 秒单镜头内塞入多次跳切或过多复杂剧情。
-   - 根据给定帧数（24fps）严格控制动作与台词节奏：56 帧（约 2.3 秒）只安排 1 个核心动作 + 0~8 字简短台词；88 帧（约 3.7 秒）可安排 1~2 个连贯动作 + ≤15 字台词；124 帧（约 5.2 秒）可安排完整动作起承转合 + ≤22 字台词。
-2. **克制而明确的电影运镜**：
-   - 明确写出单一主运镜方式（如“固定机位微距”“镜头缓慢前推”“平稳左侧跟拍”“轻微手持跟镜”），避免同时叠加推拉摇移导致画面眩晕崩坏。
-3. **原生 48kHz 立体声音画同步设计（H3-Video 核心优势）**：
-   - 必须自然融入与画面严格因果同步的声音要素：
-     - **环境底噪（Ambience）**：如细密雨滴打在伞面、远处城市车流、海浪拍岸、木柴噼啪；
-     - **动作拟音（Foley）**：如脚步踩过积水、陶瓷杯轻放木桌、布料摩擦、金属碰撞；
-     - **人声对白（可选）**：若用户有对白意图，用引号写出自然简短的台词并注明语气与音色（如“她轻声低语道：‘好久不见’”）；若无对白需求则不强行加说话，专注环境音与拟音。
-4. **三种模式专属视觉规则**：
-   - **T2VA（文生音画）**：从无到有构建完整单镜头（景别与场景时间 → 主体外观与连续动作 → 运镜与光影动态 → 同步声音与对白）。
-   - **FL2VA（首尾帧动画）**：你会看到首帧（以及可选的尾帧）。**严禁重新描写首帧中已确定的长相、服饰细节与静态背景**（重写反而诱发漂移），重点描写从首帧自然过渡到尾帧的**连续运动轨迹、表情变化、风吹/光影流动、镜头运动与同步声音**。
-   - **Ref2VA（主体参考视频）**：你会看到 1~5 张参考图，依次标记为 <Picture 1>、<Picture 2>……。在提示词中一律用 <Picture 1>、<Picture 2> 指代对应参考主体（不要写“图1”“第一张图”），保持其外貌与服装特征一致，重点描写它们在新场景中的动态交互、运镜与声景。
-5. **表达规范**：
-   - H3-Video 不使用反向提示词，全程使用肯定句、现在进行态视觉描写；
-   - prompt 用流畅自然的一整段写完，不分行、不加“画面：”“运镜：”“音频：”等冒号小标题，不写分辨率、帧数或“8K/电影级杰作”等空洞质量词。`;
+const VIDEO_GUIDE = `# MiniMax H3-Video 六段式最佳实践（必须严格遵守）
+1. **固定六段式结构（英文模式强制使用，中文模式对应六段）**：
+   - \`Camera:\`（焦段如 35mm/50mm、景别、机位高度、单一明确的积极运镜轨迹）
+   - \`Scene & Lighting:\`（材质、光源方向、色温、空气微粒/景深层次）
+   - \`Action:\`（**第 0 帧立即起动**的连续动作起承转合，精确到眼神、手势与道具物理轨迹；动作中用到的道具必须假定首帧已在手）
+   - \`Dialogue:\`（中文对白必须严格包裹在 \`<d>[Chinese] 台词原文</d>\` 中；若启用参考音色则绑定 \`<Audio 1>\`；若本镜头无台词，**必须显式写闭口静默**，如 \`Silent. The subject keeps lips closed in quiet focus.\`）
+   - \`Soundscape:\`（与画面严格因果同步的环境底噪 + 动作拟音）
+   - \`Music:\`（默认固定写 \`None. Pure natural room acoustics and realistic diegetic foley only.\`，避免 H3 生成杂乱背景音乐破坏后期调音）
+2. **硬性红线（违背必致翻车）**：
+   - **禁止慢动作副词**：严禁使用 \`slowly / gently / softly / smoothly / gradually\`（及中文“缓缓/慢慢/轻轻”），这些词在 H3 Pika 6-Step / 8-Step 上极易诱发画面冻住变成幻灯片！改用积极动词与具体节奏（如 \`steady dolly push-in\`, \`turns briskly\`, \`lifts decisively\`）。
+   - **禁止否定句**：严禁使用 \`no / without / do not / never\` 描述画面（仅 \`Music: None.\` 例外），所有视觉要求一律写正向存在。
+   - **Ref2VA / FL2VA 禁止重述服装与外貌**：当附带参考图或首帧时，**严禁重复描写人物穿什么衣服、发型或长相**（重写会与 \`<Picture 1>\` 打架诱发漂移），一律用 \`<Picture 1>\`、\`<Picture 2>\` 指代人物与锚点，把篇幅 100% 留给动作、表情、运镜与声音。
+3. **帧数与台词配速控制（24fps）**：
+   - 73 帧（约 3.0s）：1 个完整连续动作 + 最多 ~10–12 个中文字；
+   - 88 帧（约 3.7s）：1~2 个连贯动作 + 最多 ~14–16 个中文字；
+   - 124 帧（约 5.2s）：完整起承转合 + 最多 ~18–22 个中文字；
+   - 严禁把超长台词硬塞进短镜头导致口型崩坏或语速畸变。
+4. **多轮精修与接戏规则**：
+   - 若请求提供了 \`<previous_prompt>\` 与 \`<user_feedback>\`，**在保留原稿合规结构与未提及细节的前提下，精准落实用户修改意见**，不要无故推翻整场戏；
+   - 若请求提供了 \`<prev_shot_summary>\`，确保本镜头的视线方向、光影方向、动作衔接与情绪与上一镜头自然顺接。`;
 
 export interface OptimizeVideoPromptInput {
   prompt: string;
+  model?: "minimax-h3-video" | "minimax-h3-video-pika6" | string;
   mode?: "t2va" | "fl2va" | "ref2va";
   frames?: number;
   resolution?: string;
@@ -627,6 +640,30 @@ export interface OptimizeVideoPromptInput {
   firstFrameDataUrl?: string;
   lastFrameDataUrl?: string;
   refImageDataUrls?: string[];
+  hasRefAudio?: boolean;
+  /** Stateless multi-turn refinement: previous prompt draft to refine */
+  previousPrompt?: string;
+  /** Stateless multi-turn refinement: specific user/agent feedback for this round */
+  feedback?: string;
+  /** Optional summary of the preceding shot for cross-shot continuity */
+  prevShotSummary?: string;
+  /** Optional server-side 2-pass agent self-audit (Draft -> Critic -> Polish) */
+  agentReview?: boolean;
+}
+
+export interface RecommendedVideoParams {
+  model: "minimax-h3-video" | "minimax-h3-video-pika6";
+  mode: "t2va" | "fl2va" | "ref2va";
+  width: number;
+  height: number;
+  output_resolution: string;
+  frames: number;
+  duration_sec: number;
+  steps: number;
+  sampler: "lcm" | "res_multistep";
+  vsr_2x: boolean;
+  vsr_detail: number;
+  estimated_seconds_rtx4070tis: number;
 }
 
 export interface OptimizeVideoPromptResult {
@@ -634,14 +671,140 @@ export interface OptimizeVideoPromptResult {
   camera_move: string;
   audio_summary: string;
   notes: string;
+  warnings: string[];
+  critic_issues?: string[];
+  recommended_params: RecommendedVideoParams;
   usage?: OptimizePromptUsage;
+}
+
+/**
+ * Zero-cost (<1ms) deterministic H3-Video prompt linter.
+ * Always runs on every response so both external Agents and Studio UI get immediate,
+ * actionable warnings without paying for an extra LLM round unless desired.
+ */
+export function auditH3VideoPrompt(
+  prompt: string,
+  opts: {
+    mode?: "t2va" | "fl2va" | "ref2va";
+    frames?: number;
+    language?: "zh" | "en";
+    hasRefImages?: boolean;
+    hasRefAudio?: boolean;
+  } = {}
+): string[] {
+  const warnings: string[] = [];
+  const text = prompt.trim();
+  const mode = opts.mode ?? "t2va";
+  const frames = Math.max(24, Math.min(362, Math.round(opts.frames ?? 73)));
+  const durationSec = frames / 24;
+  const lang = opts.language ?? "en";
+
+  // 1. Slow/freeze adverbs
+  const slowMatches = text.match(/\b(slowly|gently|softly|smoothly|gradually)\b/gi);
+  if (slowMatches && slowMatches.length > 0) {
+    const uniq = [...new Set(slowMatches.map((s) => s.toLowerCase()))].join(", ");
+    warnings.push(`检测到易诱发冻帧的慢速副词 (${uniq})，建议改为积极动词与明确运动节奏。`);
+  }
+
+  // 2. Negative phrasing (excluding "Music: None")
+  const textWithoutMusicNone = text.replace(/Music:\s*None\.?/gi, "");
+  const negMatches = textWithoutMusicNone.match(/\b(do not|don't|without|never|no longer)\b/gi);
+  if (negMatches && negMatches.length > 0) {
+    const uniq = [...new Set(negMatches.map((s) => s.toLowerCase()))].join(", ");
+    warnings.push(`检测到否定句表达 (${uniq})，H3 扩散模型对否定词易反向生成，建议改为正向视觉描述。`);
+  }
+
+  // 3. Ref2VA missing <Picture 1>
+  if (mode === "ref2va" && opts.hasRefImages && !/<Picture\s+1>/i.test(text)) {
+    warnings.push("Ref2VA 模式附带了参考图，但提示词中未引用 <Picture 1>，可能导致人物/场景漂移。");
+  }
+
+  // 4. Dialogue extraction & pacing check
+  const dialogueBlocks = [...text.matchAll(/<d>\s*(?:\[[^\]]+\])?\s*([\s\S]*?)<\/d>/gi)];
+  let totalZhChars = 0;
+  for (const m of dialogueBlocks) {
+    const zh = (m[1] || "").match(/[\u4e00-\u9fff]/g);
+    totalZhChars += zh ? zh.length : 0;
+  }
+  const maxSafeZhChars = Math.max(6, Math.round(durationSec * 4.2));
+  if (totalZhChars > maxSafeZhChars) {
+    warnings.push(
+      `对白偏长（约 ${totalZhChars} 个中文字，${durationSec.toFixed(1)}s 镜头建议 ≤ ${maxSafeZhChars} 字），可能导致语速过快或口型不稳。`
+    );
+  }
+
+  // 5. Unwrapped Chinese characters in English 6-section prompt
+  if (lang === "en") {
+    const stripped = text.replace(/<d>[\s\S]*?<\/d>/gi, "");
+    if (/[\u4e00-\u9fff]/.test(stripped)) {
+      warnings.push("英文提示词中存在未被 <d>[Chinese] ...</d> 包裹的中文字符，建议将非对白描述全部写成英文。");
+    }
+    const missingSections = ["Camera:", "Scene & Lighting:", "Action:", "Dialogue:", "Soundscape:", "Music:"].filter(
+      (sec) => !new RegExp(`(^|\\n)\\s*${sec.replace("&", "\\&")}`, "i").test(text)
+    );
+    if (missingSections.length > 0) {
+      warnings.push(`六段式结构缺少分段标题：${missingSections.join(", ")}。`);
+    }
+  }
+
+  // 6. Reference audio binding
+  if (opts.hasRefAudio && dialogueBlocks.length > 0 && !/<Audio\s+1>/i.test(text)) {
+    warnings.push("已指定参考音色但对白中未写 <Audio 1> 绑定，音色克隆可能不生效。");
+  }
+
+  // 7. Multi-speaker chorus / unison recitation caution
+  if (/\b(chorus|in unison|chanting together|reciting together)\b|齐声|合唱|一起朗诵/i.test(text)) {
+    warnings.push("检测到多人齐声/合唱场景：H3 原生多声部人声易出现失真，建议静音出片后用独立 TTS 多轨叠层配音。");
+  }
+
+  return warnings;
+}
+
+export function buildRecommendedVideoParams(input: OptimizeVideoPromptInput): RecommendedVideoParams {
+  const mode: "t2va" | "fl2va" | "ref2va" =
+    input.mode === "fl2va" || input.mode === "ref2va" ? input.mode : "t2va";
+  const wantsPika =
+    input.model === "minimax-h3-video-pika6" ||
+    (!input.model && mode === "ref2va");
+  const model: "minimax-h3-video" | "minimax-h3-video-pika6" =
+    wantsPika && mode === "ref2va" ? "minimax-h3-video-pika6" : "minimax-h3-video";
+  const frames = Math.max(24, Math.min(362, Math.round(input.frames ?? 73)));
+
+  let width = 896;
+  let height = 512;
+  if (input.resolution && input.resolution.includes("x")) {
+    const [w, h] = input.resolution.split("x").map(Number);
+    if (Number.isFinite(w) && Number.isFinite(h) && w >= 256 && h >= 256) {
+      width = Math.round(w / 32) * 32;
+      height = Math.round(h / 32) * 32;
+    }
+  }
+  const steps = model === "minimax-h3-video-pika6" ? 6 : 8;
+  const sampler = model === "minimax-h3-video-pika6" ? "lcm" : "res_multistep";
+  const baseSec = model === "minimax-h3-video-pika6" ? 81 : 105;
+  const estSec = Math.round(baseSec * (frames / 73) * ((width * height) / (896 * 512)));
+
+  return {
+    model,
+    mode,
+    width,
+    height,
+    output_resolution: `${width * 2}x${height * 2}`,
+    frames,
+    duration_sec: Math.round((frames / 24) * 100) / 100,
+    steps,
+    sampler,
+    vsr_2x: true,
+    vsr_detail: 1.0,
+    estimated_seconds_rtx4070tis: Math.max(30, estSec),
+  };
 }
 
 function buildVideoSystemPrompt(lang: "zh" | "en"): string {
   const langRule =
     lang === "en"
-      ? "# 语言与篇幅\n`prompt` 一律用自然、高信息密度、电影分镜级的英文书写：**不设死板字数上限**，充分展开至 **180~420+ words**，按单镜头时间轴（起 → 承 → 转）精细刻画主体微表情、连续肢体轨迹、衣发与道具物理动态、三层空间光影流动、精准电影运镜（焦段/机位/速度/收幅）与 48kHz 立体声分层声景（环境底噪 + 因果同步动作拟音 + 可选对白语气音色），高信息密度不凑废话，单段不换行、不加小标题；中文对白可保留引号原文；`camera_move`、`audio_summary`、`notes` 用简洁中文。"
-      : "# 语言与篇幅\n`prompt` 用中文为主，**不设死板字数上限**，充分、精细展开至 **350~800+ 字**，按单镜头时间轴（起 → 承 → 转）精细刻画主体微表情与视线变化、连续肢体动作轨迹、衣发/水流/烟雾等物理动态、三层空间与光影实时流动、精准电影运镜（景别/焦段/机位高度/运动速度与收幅）以及 48kHz 立体声分层声景（环境底噪 + 因果同步动作拟音 + 可选对白语气音色），信息密度拉满、画面与声音严格因果同步，单段自然流畅写完不换行、不加冒号小标题。";
+      ? `# 输出格式与语言（推荐 H3 六段式英文）\n\`prompt\` 必须严格按六段换行格式输出（每段以 \`Camera:\` / \`Scene & Lighting:\` / \`Action:\` / \`Dialogue:\` / \`Soundscape:\` / \`Music:\` 开头），总长约 **140~280 words**，高信息密度且零废话；中文台词严格包裹在 \`<d>[Chinese] ...</d>\` 内；\`camera_move\`、\`audio_summary\`、\`notes\` 用简洁中文。`
+      : `# 输出格式与语言（中文六段式）\n\`prompt\` 按六段换行格式输出（\`镜头：\` / \`场景与光影：\` / \`动作：\` / \`对白：\` / \`声景：\` / \`音乐：无，仅保留自然环境声与动作拟音。\`），总长约 **220~480 字**，禁用“缓缓/慢慢/轻轻”等慢动作词，中文台词仍建议用 \`<d>[Chinese] ...</d>\` 包裹以便 H3 精准对齐口型。`;
   const outputRule = `# 输出\n只调用一次工具 ${VIDEO_TOOL_NAME} 提交结果，不要输出其他文字。`;
   return [VIDEO_ROLE, VIDEO_GUIDE, PHYSICS_LOGIC_SKILL, langRule, outputRule].join("\n\n");
 }
@@ -651,15 +814,18 @@ function buildVideoToolSpec() {
     type: "function",
     function: {
       name: VIDEO_TOOL_NAME,
-      description: "提交为 MiniMax H3-Video 优化后的音画同步视频提示词。只调用一次。",
+      description: "提交符合 MiniMax H3-Video 六段式最佳实践的音画同步视频提示词。只调用一次。",
       strict: true,
       parameters: {
         type: "object",
         properties: {
-          prompt: { type: "string", description: "改写后的单段视频提示词（融合动作、运镜与声音/对白），直接可用" },
-          camera_move: { type: "string", description: "简短概括主运镜方式，例如：缓慢前推 / 平稳跟拍 / 固定机位" },
-          audio_summary: { type: "string", description: "简短概括声音设计，例如：雨声环境底噪 + 轻声对白 + 脚步拟音" },
-          notes: { type: "string", description: "一到三句中文，说明动作节奏、运镜与声音设计的优化思路" },
+          prompt: {
+            type: "string",
+            description: "六段式视频提示词（Camera / Scene & Lighting / Action / Dialogue / Soundscape / Music），可直接传入 /v1/videos/generations",
+          },
+          camera_move: { type: "string", description: "简短概括主运镜方式，例如：稳定前推 / 平稳跟拍 / 固定机位" },
+          audio_summary: { type: "string", description: "简短概括声音设计，例如：粉笔摩擦声 + 清晰中文对白 + 教室环境混响" },
+          notes: { type: "string", description: "一到三句中文，说明动作节奏、运镜、防冻帧与声音设计的优化思路" },
         },
         required: ["prompt", "camera_move", "audio_summary", "notes"],
         additionalProperties: false,
@@ -668,23 +834,52 @@ function buildVideoToolSpec() {
   };
 }
 
+function buildVideoCriticToolSpec() {
+  return {
+    type: "function",
+    function: {
+      name: VIDEO_CRITIC_TOOL_NAME,
+      description: "提交经过 H3-Video 质检审校与修订后的最终视频提示词与问题清单。只调用一次。",
+      strict: true,
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", description: "审校修订后的最终六段式提示词" },
+          camera_move: { type: "string", description: "简短概括主运镜方式" },
+          audio_summary: { type: "string", description: "简短概括声音设计" },
+          notes: { type: "string", description: "一到三句中文，说明本轮审校的关键改进" },
+          critic_issues: {
+            type: "array",
+            items: { type: "string" },
+            description: "本轮质检发现并已修复的具体问题清单（若初稿已完美可返回空数组）",
+          },
+        },
+        required: ["prompt", "camera_move", "audio_summary", "notes", "critic_issues"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
 function buildVideoMessages(input: OptimizeVideoPromptInput, lang: "zh" | "en") {
   const mode = input.mode ?? "t2va";
-  const frames = Math.max(24, Math.min(362, Math.round(input.frames ?? 56)));
+  const frames = Math.max(24, Math.min(362, Math.round(input.frames ?? 73)));
   const durationSec = (frames / 24).toFixed(1);
+  const modelId = input.model || (mode === "ref2va" ? "minimax-h3-video-pika6" : "minimax-h3-video");
   const modeDesc =
     mode === "fl2va"
       ? "FL2VA（首尾帧驱动动画）"
       : mode === "ref2va"
-        ? "Ref2VA（多模态主体参考视频，参考图请用 <Picture 1>, <Picture 2> 指代）"
+        ? "Ref2VA（多模态主体参考视频，参考图请用 <Picture 1>, <Picture 2> 指代，严禁重述服装外貌）"
         : "T2VA（纯文生音画视频）";
 
   const headLines = [
-    `<target_model>MiniMax H3-Video (48kHz 立体声音画同步)</target_model>`,
+    `<target_model>${modelId} (MiniMax H3-Video, 48kHz 立体声音画同步 + RelayVSR 2x 1080P)</target_model>`,
     `<video_settings>`,
     `生成模式：${modeDesc}`,
-    `目标时长：约 ${durationSec} 秒（${frames} 帧 @ 24fps）`,
-    `画幅规格：${input.resolution || "832x480"}`,
+    `目标时长：约 ${durationSec} 秒（${frames} 帧 @ 24fps，中文对白上限约 ${Math.max(6, Math.round((frames / 24) * 4))} 字）`,
+    `基础画幅：${input.resolution || "896x512"}`,
+    `参考音色：${input.hasRefAudio ? "已提供 <Audio 1>（对白需绑定 <Audio 1>）" : "未提供"}`,
     `</video_settings>`,
   ];
 
@@ -701,35 +896,47 @@ function buildVideoMessages(input: OptimizeVideoPromptInput, lang: "zh" | "en") 
   if (visualParts.length === 0) {
     headLines.push("未附带关键帧或参考图。");
   } else {
-    headLines.push(`附带 ${visualParts.length} 张参考画面，请仔细看图后再编写连续运动与声景提示词。`);
+    headLines.push(`附带 ${visualParts.length} 张参考画面，请仔细看图后再编写连续运动与声景提示词，严禁重述参考图中的服装与外貌。`);
   }
 
-  const idea = `<user_idea>\n${input.prompt.trim()}\n</user_idea>`;
+  const bodyBlocks: string[] = [];
+  if (input.prevShotSummary?.trim()) {
+    bodyBlocks.push(`<prev_shot_summary>\n${input.prevShotSummary.trim()}\n</prev_shot_summary>`);
+  }
+  if (input.previousPrompt?.trim()) {
+    bodyBlocks.push(`<previous_prompt>\n${input.previousPrompt.trim()}\n</previous_prompt>`);
+  }
+  if (input.feedback?.trim()) {
+    bodyBlocks.push(`<user_feedback>\n${input.feedback.trim()}\n</user_feedback>`);
+  }
+  bodyBlocks.push(`<user_idea>\n${input.prompt.trim()}\n</user_idea>`);
+
+  const tailText = bodyBlocks.join("\n\n");
   const systemMsg = { role: "system", content: buildVideoSystemPrompt(lang) };
 
   if (visualParts.length === 0) {
-    return [systemMsg, { role: "user", content: `${headLines.join("\n")}\n${idea}` }];
+    return [systemMsg, { role: "user", content: `${headLines.join("\n")}\n\n${tailText}` }];
   }
   const parts: Array<Record<string, unknown>> = [{ type: "text", text: headLines.join("\n") }];
   for (const vp of visualParts) {
     parts.push({ type: "text", text: vp.label });
     parts.push({ type: "image_url", image_url: { url: vp.url } });
   }
-  parts.push({ type: "text", text: idea });
+  parts.push({ type: "text", text: tailText });
   return [systemMsg, { role: "user", content: parts }];
 }
 
-function parseVideoChoice(reply: any): OptimizeVideoPromptResult {
+function parseVideoChoice(reply: any, toolName = VIDEO_TOOL_NAME): Omit<OptimizeVideoPromptResult, "warnings" | "recommended_params"> {
   const choice = reply?.choices?.[0];
   if (!choice) throw new Error("DeepSeek 返回中缺少 choices");
   if (choice.finish_reason === "length") {
     throw new Error(`DeepSeek 回复超过 max_tokens=${MAX_TOKENS} 被截断`);
   }
   const calls = (choice.message?.tool_calls ?? []).filter(
-    (c: any) => c?.function?.name === VIDEO_TOOL_NAME
+    (c: any) => c?.function?.name === toolName
   );
   if (calls.length === 0) {
-    throw new Error(`DeepSeek 未调用 ${VIDEO_TOOL_NAME}：${String(choice.message?.content ?? "").slice(0, 120)}`);
+    throw new Error(`DeepSeek 未调用 ${toolName}：${String(choice.message?.content ?? "").slice(0, 120)}`);
   }
   let args: any;
   try {
@@ -739,26 +946,34 @@ function parseVideoChoice(reply: any): OptimizeVideoPromptResult {
   }
   const prompt = String(args?.prompt ?? "").trim();
   if (!prompt) throw new Error("优化结果中的视频 prompt 为空");
+  const criticIssues = Array.isArray(args?.critic_issues)
+    ? args.critic_issues.map((x: unknown) => String(x).trim()).filter(Boolean)
+    : undefined;
   return {
     prompt,
     camera_move: String(args?.camera_move ?? "").trim(),
     audio_summary: String(args?.audio_summary ?? "").trim(),
     notes: String(args?.notes ?? "").trim(),
+    critic_issues: criticIssues,
   };
 }
 
 export async function optimizeVideoPromptWithDeepSeek(
   input: OptimizeVideoPromptInput
 ): Promise<OptimizeVideoPromptResult> {
-  if (!input.prompt || !input.prompt.trim()) {
-    throw new Error("请先输入分镜想法再点击优化");
+  if (!input.prompt?.trim() && !input.previousPrompt?.trim()) {
+    throw new Error("请先输入分镜想法或上一版提示词再优化");
   }
   const settings = loadDeepSeekSettings();
   if (!settings) {
     throw new Error("未配置 DEEPSEEK_API_KEY（请在项目根目录 .env 中设置 DEEPSEEK_API_KEY）");
   }
   const t0 = performance.now();
-  const lang = input.language === "en" ? "en" : "zh";
+  const lang: "zh" | "en" = input.language === "zh" ? "zh" : "en";
+  const hasRefImages = Boolean(
+    input.firstFrameDataUrl || input.lastFrameDataUrl || (input.refImageDataUrls && input.refImageDataUrls.length > 0)
+  );
+  const recommendedParams = buildRecommendedVideoParams(input);
   const msgs = buildVideoMessages(input, lang);
   const baseBody = {
     model: settings.model,
@@ -768,12 +983,14 @@ export async function optimizeVideoPromptWithDeepSeek(
     stream: false,
   };
 
+  let draft: Omit<OptimizeVideoPromptResult, "warnings" | "recommended_params">;
+  let totalUsage: OptimizePromptUsage;
+
   const first = await callDeepSeek(settings, { ...baseBody, tool_choice: "auto" });
   const usage1 = extractUsage(first, settings.model);
   try {
-    const res = parseVideoChoice(first);
-    res.usage = { ...usage1, durationMs: Math.round(performance.now() - t0) };
-    return res;
+    draft = parseVideoChoice(first, VIDEO_TOOL_NAME);
+    totalUsage = usage1;
   } catch (err1) {
     const reason1 = err1 instanceof Error ? err1.message : String(err1);
     const second = await callDeepSeek(settings, {
@@ -781,16 +998,74 @@ export async function optimizeVideoPromptWithDeepSeek(
       thinking: { type: "disabled" },
       tool_choice: { type: "function", function: { name: VIDEO_TOOL_NAME } },
     });
-    const usage2 = mergeUsage(usage1, extractUsage(second, settings.model));
+    totalUsage = mergeUsage(usage1, extractUsage(second, settings.model));
     try {
-      const res = parseVideoChoice(second);
-      res.usage = { ...usage2, durationMs: Math.round(performance.now() - t0) };
-      return res;
+      draft = parseVideoChoice(second, VIDEO_TOOL_NAME);
     } catch (err2) {
       const reason2 = err2 instanceof Error ? err2.message : String(err2);
       throw new Error(`DeepSeek 两次视频优化均未返回合规结构（第一次：${reason1}；第二次：${reason2}）`);
     }
   }
+
+  let finalRes = draft;
+  let warnings = auditH3VideoPrompt(finalRes.prompt, {
+    mode: recommendedParams.mode,
+    frames: recommendedParams.frames,
+    language: lang,
+    hasRefImages,
+    hasRefAudio: input.hasRefAudio,
+  });
+
+  // Optional 2nd-pass stateless Critic -> Refine self-audit
+  if (input.agentReview) {
+    const criticSystem = [
+      "你是 MiniMax H3-Video 严苛的提示词质检总监（Critic & Refiner）。",
+      "请对照六段式规范、防冻帧规则（零 slowly/gently/softly/smoothly）、零否定句、Ref2VA 零服装重述、24fps 台词配速（<d>[Chinese] ...</d> + 可选 <Audio 1>）与 Music: None 规则，审校初稿并直接输出修复后的终稿。",
+      `只调用一次工具 ${VIDEO_CRITIC_TOOL_NAME} 提交结果，不要输出其他文字。`,
+    ].join("\n");
+    const criticUser = [
+      `<mode>${recommendedParams.mode}</mode>`,
+      `<frames>${recommendedParams.frames} (${recommendedParams.duration_sec}s @ 24fps)</frames>`,
+      `<has_ref_images>${hasRefImages}</has_ref_images>`,
+      `<has_ref_audio>${Boolean(input.hasRefAudio)}</has_ref_audio>`,
+      `<linter_warnings>\n${warnings.length > 0 ? warnings.map((w, i) => `${i + 1}. ${w}`).join("\n") : "无规则告警"}\n</linter_warnings>`,
+      `<draft_prompt>\n${finalRes.prompt}\n</draft_prompt>`,
+      `<original_intent>\n${(input.feedback?.trim() ? `${input.prompt}\n修改意见：${input.feedback}` : input.prompt).trim()}\n</original_intent>`,
+    ].join("\n\n");
+
+    try {
+      const criticReply = await callDeepSeek(settings, {
+        model: settings.model,
+        messages: [
+          { role: "system", content: criticSystem },
+          { role: "user", content: criticUser },
+        ],
+        tools: [buildVideoCriticToolSpec()],
+        thinking: { type: "disabled" },
+        tool_choice: { type: "function", function: { name: VIDEO_CRITIC_TOOL_NAME } },
+        max_tokens: MAX_TOKENS,
+        stream: false,
+      });
+      totalUsage = mergeUsage(totalUsage, extractUsage(criticReply, settings.model));
+      finalRes = parseVideoChoice(criticReply, VIDEO_CRITIC_TOOL_NAME);
+      warnings = auditH3VideoPrompt(finalRes.prompt, {
+        mode: recommendedParams.mode,
+        frames: recommendedParams.frames,
+        language: lang,
+        hasRefImages,
+        hasRefAudio: input.hasRefAudio,
+      });
+    } catch {
+      // Critic pass is best-effort; fall back to Round 1 draft cleanly
+    }
+  }
+
+  return {
+    ...finalRes,
+    warnings,
+    recommended_params: recommendedParams,
+    usage: { ...totalUsage, durationMs: Math.round(performance.now() - t0) },
+  };
 }
 
 // ============================================================================

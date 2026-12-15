@@ -449,7 +449,7 @@ export class H3VideoRunner implements VideoRunner {
         frames,
         seed,
         durationMs: Date.now() - t0,
-        backend: "h3-ncnn-vulkan",
+        backend: hasRelayVsr ? "h3-ncnn-vulkan+RelayVSR2x" : "h3-ncnn-vulkan",
       };
     } finally {
       try {

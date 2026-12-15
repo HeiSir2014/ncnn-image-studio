@@ -1,7 +1,7 @@
 import type { ServerConfig } from "../config";
 import type { RotatingLogger } from "../logger";
 import type { CutoutOptions, CutoutResult } from "../types";
-import { errorResponse, jsonResponse } from "../utils";
+import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
 
 export type CutoutRunner = (options: CutoutOptions) => Promise<CutoutResult>;
 
@@ -65,25 +65,98 @@ export async function handleImageCutout(
     );
   }
 
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return errorResponse("Expected multipart/form-data for /v1/images/cutout", 400);
+  const ct = (req.headers.get("content-type") || "").toLowerCase();
+  let imageBuffer: Buffer;
+  let rawBg = "white";
+  let rawFmt = "";
+  let rawRespFmt = "";
+  let rawMask = "";
+
+  if (ct.includes("application/json")) {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return errorResponse("Invalid JSON request body for /v1/images/cutout", 400);
+    }
+    const imgRef =
+      typeof body.image_url === "string" && body.image_url.trim()
+        ? body.image_url
+        : typeof body.image === "string" && body.image.trim()
+          ? body.image
+          : "";
+    if (!imgRef) {
+      return errorResponse("Missing required field: image_url (or image)", 400);
+    }
+    try {
+      imageBuffer = await resolveImageInputToBuffer(imgRef, {
+        allowLocalFiles: cfg.allowLocalRefFiles,
+        localRefRoot: cfg.localRefRoot,
+        allowRemoteUrls: cfg.allowRemoteRefUrls,
+        staticDir: cfg.staticDir,
+        dataDir: cfg.dataDir,
+        publicBaseUrl: cfg.publicBaseUrl,
+      });
+    } catch (e) {
+      return errorResponse(e instanceof Error ? e.message : String(e), 400);
+    }
+    rawBg = String(body.bg ?? "white").trim().toLowerCase();
+    rawFmt = String(body.output_format ?? "").trim().toLowerCase();
+    rawRespFmt = String(body.response_format ?? "").trim().toLowerCase();
+    rawMask = String(body.return_mask ?? "").trim().toLowerCase();
+  } else {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return errorResponse("Expected multipart/form-data or application/json for /v1/images/cutout", 400);
+    }
+
+    const imageEntry = form.get("image");
+    const imageUrlEntry = form.get("image_url");
+    if (imageEntry instanceof Blob && imageEntry.size > 0) {
+      imageBuffer = Buffer.from(await imageEntry.arrayBuffer());
+    } else if (typeof imageUrlEntry === "string" && imageUrlEntry.trim()) {
+      try {
+        imageBuffer = await resolveImageInputToBuffer(imageUrlEntry, {
+          allowLocalFiles: cfg.allowLocalRefFiles,
+          localRefRoot: cfg.localRefRoot,
+          allowRemoteUrls: cfg.allowRemoteRefUrls,
+          staticDir: cfg.staticDir,
+          dataDir: cfg.dataDir,
+          publicBaseUrl: cfg.publicBaseUrl,
+        });
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : String(e), 400);
+      }
+    } else if (typeof imageEntry === "string" && imageEntry.trim()) {
+      try {
+        imageBuffer = await resolveImageInputToBuffer(imageEntry, {
+          allowLocalFiles: cfg.allowLocalRefFiles,
+          localRefRoot: cfg.localRefRoot,
+          allowRemoteUrls: cfg.allowRemoteRefUrls,
+          staticDir: cfg.staticDir,
+          dataDir: cfg.dataDir,
+          publicBaseUrl: cfg.publicBaseUrl,
+        });
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : String(e), 400);
+      }
+    } else {
+      return errorResponse("Missing required file field: image (or image_url)", 400);
+    }
+
+    rawBg = String(form.get("bg") ?? "white").trim().toLowerCase();
+    rawFmt = String(form.get("output_format") ?? "").trim().toLowerCase();
+    rawRespFmt = String(form.get("response_format") ?? "").trim().toLowerCase();
+    rawMask = String(form.get("return_mask") ?? "").trim().toLowerCase();
   }
 
-  const imageEntry = form.get("image");
-  if (!(imageEntry instanceof Blob) || imageEntry.size === 0) {
-    return errorResponse("Missing required file field: image", 400);
-  }
-
-  const rawBg = String(form.get("bg") ?? "white").trim().toLowerCase();
   if (rawBg !== "white" && rawBg !== "transparent") {
     return errorResponse("Invalid 'bg' value: expected 'white' or 'transparent'", 400);
   }
   const bg: "white" | "transparent" = rawBg;
 
-  const rawFmt = String(form.get("output_format") ?? "").trim().toLowerCase();
   let outputFormat: "jpeg" | "png" | "webp" | undefined;
   if (rawFmt) {
     if (rawFmt === "jpg" || rawFmt === "jpeg") outputFormat = "jpeg";
@@ -92,7 +165,6 @@ export async function handleImageCutout(
     else return errorResponse("Invalid 'output_format': expected 'jpeg', 'png', or 'webp'", 400);
   }
 
-  const rawRespFmt = String(form.get("response_format") ?? "").trim().toLowerCase();
   let responseFormat: CutoutResponseFormat;
   if (!rawRespFmt) {
     responseFormat = negotiateAcceptFormat(req.headers.get("accept"));
@@ -104,7 +176,6 @@ export async function handleImageCutout(
     return errorResponse("Invalid 'response_format': expected 'binary' or 'b64_json'", 400);
   }
 
-  const rawMask = String(form.get("return_mask") ?? "").trim().toLowerCase();
   const returnMask = rawMask === "1" || rawMask === "true";
 
   if (returnMask && responseFormat === "binary") {
@@ -114,7 +185,6 @@ export async function handleImageCutout(
     );
   }
 
-  const imageBuffer = Buffer.from(await imageEntry.arrayBuffer());
   const t0 = performance.now();
 
   let result: CutoutResult;

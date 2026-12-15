@@ -869,7 +869,7 @@ export class WorkerHub {
   private estimateCutoutEtaMs(s: WorkerSession): number {
     const estCutoutMs = this.estimateCutoutSpeedMs(s);
     const cutoutWaitMs = s.pendingCutouts.size * estCutoutMs;
-    const activeGenJobs = Math.max(s.pendingJobs.size, s.queuedJobs);
+    const activeGenJobs = s.pendingJobs.size + s.pendingEncodes.size;
     const genContentionMs = activeGenJobs > 0 ? Math.min(20_000, activeGenJobs * 5_000) : 0;
     const videoContentionMs = s.pendingVideos.size * 90_000;
     const failPenaltyMs = Date.now() < s.cutoutFailCooldownUntil ? 60_000 : 0;
@@ -915,7 +915,7 @@ export class WorkerHub {
 
   private estimateWorkerEtaMs(s: WorkerSession, modelId: string): number {
     const estJobMs = this.estimateNodeSpeedMs(s, modelId);
-    const inFlight = Math.max(s.pendingJobs.size, s.queuedJobs);
+    const inFlight = s.pendingJobs.size + s.pendingEncodes.size;
     let queueWaitMs = 0;
     if (inFlight > 0) {
       let oldestCreatedAt = Date.now();
@@ -1187,8 +1187,11 @@ export class WorkerHub {
       modelsLoaded: s.modelsLoaded,
       activeModelId: s.activeModelId ?? null,
       activeJobId: s.activeJobId ?? null,
-      queuedJobs: Math.max(s.pendingJobs.size, s.queuedJobs) + s.pendingVideos.size,
-      pendingJobs: s.pendingJobs.size + s.pendingVideos.size,
+      queuedJobs: Math.max(
+        s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size,
+        s.queuedJobs
+      ),
+      pendingJobs: s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size,
       rttMs: s.rttMs ?? null,
       connectedAt: s.connectedAt,
       uptimeSec: Math.max(0, Math.floor((now - s.connectedAt) / 1000)),
@@ -1926,9 +1929,9 @@ export class WorkerHub {
       throw new Error(`No online GPU worker available for video model '${modelId}'`);
     }
     candidates.sort((a, b) => {
-      const qa = a.pendingVideos.size + a.pendingJobs.size;
-      const qb = b.pendingVideos.size + b.pendingJobs.size;
-      return qa - qb || (a.rttMs ?? 20) - (b.rttMs ?? 20);
+      const loadA = a.pendingVideos.size * 90_000 + (a.pendingJobs.size + a.pendingEncodes.size) * 15_000 + a.pendingCutouts.size * 500;
+      const loadB = b.pendingVideos.size * 90_000 + (b.pendingJobs.size + b.pendingEncodes.size) * 15_000 + b.pendingCutouts.size * 500;
+      return loadA - loadB || (a.rttMs ?? 20) - (b.rttMs ?? 20);
     });
     const session = candidates[0];
     const jobId = crypto.randomUUID();

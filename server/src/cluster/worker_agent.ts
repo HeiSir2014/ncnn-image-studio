@@ -5,6 +5,7 @@ import type { ServerConfig } from "../config";
 import type { EngineDriver } from "../engines/driver";
 import type { H3VideoRunner } from "../engines/h3video_driver";
 import type { EngineRegistry } from "../engines/registry";
+import { GpuScheduler } from "../gpu_scheduler";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { NativeCutoutEngine } from "../types";
@@ -38,8 +39,6 @@ import {
   type WorkerHelloHeader,
   type WorkerWelcomeHeader,
 } from "./protocol";
-
-type QueuedClusterJob = JobDispatchHeader | JobEncodeDispatchHeader;
 
 interface CachedLanCondition {
   id: string;
@@ -80,12 +79,11 @@ export class WorkerAgent {
   private readonly stagedRefs = new Map<string, Buffer[]>();
   private readonly stagedControls = new Map<string, Buffer>();
   private readonly stagedConditions = new Map<string, { data: Buffer; key: string; isEdit: boolean }>();
-  private readonly jobQueue: QueuedClusterJob[] = [];
+  private readonly gpuScheduler: GpuScheduler;
   private readonly cancelledJobs = new Set<string>();
   private readonly lanConditions = new Map<string, CachedLanCondition>();
   private lanConditionBytes = 0;
   private lanServer: ReturnType<typeof Bun.serve> | null = null;
-  private processingQueue = false;
   private activeJobId: string | null = null;
   private activeDriver: EngineDriver | null = null;
   private gpuCache: {
@@ -238,6 +236,25 @@ export class WorkerAgent {
     this.history = opts.history;
     this.logger = opts.logger;
     this.sysMetrics = new SystemMetricsSampler(opts.cfg.staticDir);
+    this.gpuScheduler = new GpuScheduler({
+      onBeforeWorkloadSwitch: (prevKind, nextKind) => {
+        if (nextKind === "video" && prevKind !== "video") {
+          this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout engines before H3-Video", {
+            prevKind,
+            nextKind,
+          });
+          this.registry.unloadActive();
+          this.cutoutEngine?.unload();
+        } else if (prevKind === "video" && nextKind !== "video") {
+          this.logger.info("worker", "GPU VRAM handoff: unloading H3-Video --serve before image/cutout", {
+            prevKind,
+            nextKind,
+          });
+          this.h3VideoRunner?.unload();
+        }
+      },
+      onLog: (level, msg, meta) => this.logger[level]("worker", msg, meta),
+    });
   }
 
   start(): void {
@@ -286,9 +303,9 @@ export class WorkerAgent {
           platform: process.platform,
           arch: process.arch,
           modelsLoaded: st.modelsLoaded,
-          queuedJobs: this.jobQueue.length + (this.activeJobId ? 1 : 0),
+          queuedJobs: this.gpuScheduler.depth,
           activeModelId: activePreset.id,
-          activeJobId: this.activeJobId,
+          activeJobId: this.gpuScheduler.activeJobId,
           outboxSize: this.outbox.size,
           controlnetAvailable: extras.controlnetAvailable,
           cutoutAvailable: Boolean(this.cutoutEngine),
@@ -519,9 +536,9 @@ export class WorkerAgent {
         platform: process.platform,
         arch: process.arch,
         modelsLoaded: st.modelsLoaded,
-        queuedJobs: this.jobQueue.length + (this.activeJobId ? 1 : 0),
+        queuedJobs: this.gpuScheduler.depth,
         activeModelId: activePreset.id,
-        activeJobId: this.activeJobId,
+        activeJobId: this.gpuScheduler.activeJobId,
         controlnetAvailable: extras.controlnetAvailable,
         cutoutAvailable: Boolean(this.cutoutEngine),
         availableLoras: extras.availableLoras,
@@ -685,10 +702,14 @@ export class WorkerAgent {
         this.stagedRefs.clear();
         this.stagedControls.clear();
         this.stagedConditions.clear();
-        this.jobQueue.length = 0;
+        this.stagedVideoFrames.clear();
+        this.gpuScheduler.clearQueued("gateway session reset", true);
         if (this.activeJobId && this.activeDriver) {
           this.cancelledJobs.add(this.activeJobId);
           this.activeDriver.cancelCurrent?.();
+        }
+        for (const ac of this.activeVideoAborts.values()) {
+          ac.abort();
         }
       }
       this.logger.info("worker", welcome.resumed ? "logical session resumed with gateway" : "registered new session with gateway", {
@@ -722,15 +743,35 @@ export class WorkerAgent {
     }
 
     if (header.type === "worker.unload") {
-      this.registry.unloadActive();
-      this.cutoutEngine?.unload();
-      this.logger.info("worker", "unloaded local VRAM models on gateway request");
+      const doUnload = () => {
+        this.registry.unloadActive();
+        this.cutoutEngine?.unload();
+        this.h3VideoRunner?.unload();
+        this.gpuScheduler.markUnloaded();
+        this.logger.info("worker", "unloaded local VRAM models (image + cutout + video) on gateway request");
+      };
+      if (this.gpuScheduler.depth === 0) {
+        doUnload();
+      } else {
+        this.logger.info("worker", "deferring worker.unload until active GPU workload finishes", {
+          activeJobId: this.gpuScheduler.activeJobId,
+          queued: this.gpuScheduler.queuedCount,
+        });
+        void this.gpuScheduler
+          .schedule({ id: `unload-${Date.now()}`, kind: "cutout", priority: -10 }, async () => {
+            doUnload();
+          })
+          .catch(() => {});
+      }
       return;
     }
 
     if (header.type === "cutout.dispatch") {
       const reqHdr = header as CutoutDispatchHeader;
-      void this.executeCutout(reqHdr, Buffer.from(payload));
+      const imgCopy = Buffer.from(payload);
+      void this.gpuScheduler
+        .schedule({ id: reqHdr.jobId, kind: "cutout" }, () => this.executeCutout(reqHdr, imgCopy))
+        .catch(() => {});
       return;
     }
 
@@ -751,15 +792,43 @@ export class WorkerAgent {
 
     if (header.type === "video.cancel") {
       const ch = header as VideoCancelHeader;
-      const ac = this.activeVideoAborts.get(ch.jobId);
-      if (ac) ac.abort();
       this.stagedVideoFrames.delete(ch.jobId);
+      if (this.gpuScheduler.cancelQueued(ch.jobId)) {
+        return;
+      }
+      const ac = this.activeVideoAborts.get(ch.jobId);
+      if (ac) {
+        ac.abort();
+      } else {
+        this.cancelledJobs.add(ch.jobId);
+        if (this.cancelledJobs.size > 256) {
+          const oldest = this.cancelledJobs.values().next().value;
+          if (oldest) this.cancelledJobs.delete(oldest);
+        }
+      }
       return;
     }
 
     if (header.type === "video.dispatch") {
       const vh = header as VideoDispatchHeader;
-      void this.executeVideo(vh);
+      void this.gpuScheduler
+        .schedule(
+          {
+            id: vh.jobId,
+            kind: "video",
+            onCancelQueued: () => {
+              this.stagedVideoFrames.delete(vh.jobId);
+              this.sendReliable({
+                type: "video.error",
+                jobId: vh.jobId,
+                message: "cancelled",
+                cancelled: true,
+              } as VideoErrorHeader);
+            },
+          },
+          () => this.executeVideo(vh)
+        )
+        .catch(() => {});
       return;
     }
 
@@ -799,25 +868,8 @@ export class WorkerAgent {
         jobId: cancelHdr.jobId,
         activeJobId: this.activeJobId,
       });
-      // Immediately evict if still waiting in queue
-      const qIdx = this.jobQueue.findIndex((j) => j.jobId === cancelHdr.jobId);
-      if (qIdx >= 0) {
-        const evicted = this.jobQueue.splice(qIdx, 1)[0];
-        if (evicted.type === "job.encode.dispatch") {
-          this.sendReliable({
-            type: "job.encode.error",
-            jobId: cancelHdr.jobId,
-            message: "cancelled",
-            cancelled: true,
-          } as JobEncodeErrorHeader);
-        } else {
-          this.sendReliable({
-            type: "job.error",
-            jobId: cancelHdr.jobId,
-            message: "cancelled",
-            cancelled: true,
-          } as JobErrorHeader);
-        }
+      // Immediately evict if still waiting in unified GPU queue
+      if (this.gpuScheduler.cancelQueued(cancelHdr.jobId)) {
         return;
       }
       if (this.activeJobId === cancelHdr.jobId && this.activeDriver) {
@@ -836,32 +888,49 @@ export class WorkerAgent {
 
     if (header.type === "job.dispatch") {
       const dispatch = header as JobDispatchHeader;
-      this.jobQueue.push(dispatch);
-      void this.drainQueue();
+      void this.gpuScheduler
+        .schedule(
+          {
+            id: dispatch.jobId,
+            kind: "image",
+            onCancelQueued: () => {
+              this.stagedRefs.delete(dispatch.jobId);
+              this.stagedControls.delete(dispatch.jobId);
+              this.stagedConditions.delete(dispatch.jobId);
+              this.sendReliable({
+                type: "job.error",
+                jobId: dispatch.jobId,
+                message: "cancelled",
+                cancelled: true,
+              } as JobErrorHeader);
+            },
+          },
+          () => this.executeJob(dispatch)
+        )
+        .catch(() => {});
       return;
     }
 
     if (header.type === "job.encode.dispatch") {
       const encDispatch = header as JobEncodeDispatchHeader;
-      this.jobQueue.push(encDispatch);
-      void this.drainQueue();
-    }
-  }
-
-  private async drainQueue(): Promise<void> {
-    if (this.processingQueue) return;
-    this.processingQueue = true;
-    try {
-      while (this.jobQueue.length > 0 && !this.stopped) {
-        const job = this.jobQueue.shift()!;
-        if (job.type === "job.encode.dispatch") {
-          await this.executeEncodeJob(job);
-        } else {
-          await this.executeJob(job);
-        }
-      }
-    } finally {
-      this.processingQueue = false;
+      void this.gpuScheduler
+        .schedule(
+          {
+            id: encDispatch.jobId,
+            kind: "encode",
+            onCancelQueued: () => {
+              this.stagedRefs.delete(encDispatch.jobId);
+              this.sendReliable({
+                type: "job.encode.error",
+                jobId: encDispatch.jobId,
+                message: "cancelled",
+                cancelled: true,
+              } as JobEncodeErrorHeader);
+            },
+          },
+          () => this.executeEncodeJob(encDispatch)
+        )
+        .catch(() => {});
     }
   }
 
@@ -1219,6 +1288,16 @@ export class WorkerAgent {
   private async executeVideo(job: VideoDispatchHeader): Promise<void> {
     const staged = this.stagedVideoFrames.get(job.jobId);
     this.stagedVideoFrames.delete(job.jobId);
+    if (this.cancelledJobs.has(job.jobId)) {
+      this.cancelledJobs.delete(job.jobId);
+      this.sendReliable({
+        type: "video.error",
+        jobId: job.jobId,
+        message: "cancelled",
+        cancelled: true,
+      } as VideoErrorHeader);
+      return;
+    }
     if (!this.h3VideoRunner?.available) {
       this.sendReliable({
         type: "video.error",
@@ -1296,6 +1375,7 @@ export class WorkerAgent {
         cancelled: msg.toLowerCase().includes("cancel"),
       } as VideoErrorHeader);
     } finally {
+      this.cancelledJobs.delete(job.jobId);
       this.activeVideoAborts.delete(job.jobId);
     }
   }

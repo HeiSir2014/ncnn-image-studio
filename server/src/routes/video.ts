@@ -11,9 +11,8 @@ import type {
   VideoRunner,
 } from "../engines/h3video_driver";
 import type { HistoryStore } from "../history";
-import { errorResponse, jsonResponse } from "../utils";
+import { errorResponse, jsonResponse, resolveAudioInputToBuffer, resolveImageInputToBuffer } from "../utils";
 
-const SAFE_STATIC_MEDIA_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
 const SAFE_STATIC_VIDEO_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
 
 const activeVideoJobs = new Map<string, AbortController>();
@@ -25,25 +24,18 @@ export function cancelActiveVideoJob(jobId: string): boolean {
   return true;
 }
 
-function resolveStaticImageBuffer(staticDir: string, urlOrFile?: string | null): Buffer | undefined {
+async function resolveVideoImageRef(cfg: ServerConfig, urlOrFile?: string | null): Promise<Buffer | undefined> {
   if (!urlOrFile || typeof urlOrFile !== "string") return undefined;
   const trimmed = urlOrFile.trim();
   if (!trimmed) return undefined;
-  let fname = trimmed;
-  if (trimmed.includes("/files/")) {
-    fname = trimmed.split("/files/").pop() ?? "";
-  } else if (trimmed.includes("/static/")) {
-    fname = trimmed.split("/static/").pop() ?? "";
-  }
-  fname = path.basename(fname.split("?")[0]);
-  if (!SAFE_STATIC_MEDIA_RE.test(fname) || fname.includes("..")) {
-    throw new Error(`Invalid static media reference: ${fname}`);
-  }
-  const full = path.join(staticDir, fname);
-  if (!fs.existsSync(full)) {
-    throw new Error(`Static media file not found: ${fname}`);
-  }
-  return fs.readFileSync(full);
+  return await resolveImageInputToBuffer(trimmed, {
+    allowLocalFiles: cfg.allowLocalRefFiles,
+    localRefRoot: cfg.localRefRoot,
+    allowRemoteUrls: cfg.allowRemoteRefUrls,
+    staticDir: cfg.staticDir,
+    dataDir: cfg.dataDir,
+    publicBaseUrl: cfg.publicBaseUrl,
+  });
 }
 
 async function parseVideoRequest(
@@ -128,6 +120,16 @@ async function parseVideoRequest(
     const fAudio = form.get("ref_audio");
     if (fAudio instanceof File && fAudio.size > 0) {
       refAudioBuffer = Buffer.from(await fAudio.arrayBuffer());
+    } else if (form.get("ref_audio_url")) {
+      refAudioBuffer = resolveAudioInputToBuffer(String(form.get("ref_audio_url")), {
+        staticDir: cfg.staticDir,
+        publicBaseUrl: cfg.publicBaseUrl,
+      });
+    } else if (typeof fAudio === "string" && fAudio.trim()) {
+      refAudioBuffer = resolveAudioInputToBuffer(fAudio, {
+        staticDir: cfg.staticDir,
+        publicBaseUrl: cfg.publicBaseUrl,
+      });
     }
     if (form.get("stream") === "true" || form.get("stream") === "1") stream = true;
 
@@ -135,23 +137,30 @@ async function parseVideoRequest(
     if (fFirst instanceof File && fFirst.size > 0) {
       firstFrameBuffer = Buffer.from(await fFirst.arrayBuffer());
     } else if (form.get("first_frame_url")) {
-      firstFrameBuffer = resolveStaticImageBuffer(cfg.staticDir, String(form.get("first_frame_url")));
+      firstFrameBuffer = await resolveVideoImageRef(cfg, String(form.get("first_frame_url")));
+    } else if (typeof fFirst === "string" && fFirst.trim()) {
+      firstFrameBuffer = await resolveVideoImageRef(cfg, fFirst);
     }
 
     const fLast = form.get("last_frame");
     if (fLast instanceof File && fLast.size > 0) {
       lastFrameBuffer = Buffer.from(await fLast.arrayBuffer());
     } else if (form.get("last_frame_url")) {
-      lastFrameBuffer = resolveStaticImageBuffer(cfg.staticDir, String(form.get("last_frame_url")));
+      lastFrameBuffer = await resolveVideoImageRef(cfg, String(form.get("last_frame_url")));
+    } else if (typeof fLast === "string" && fLast.trim()) {
+      lastFrameBuffer = await resolveVideoImageRef(cfg, fLast);
     }
 
     for (const entry of form.getAll("ref_images")) {
       if (entry instanceof File && entry.size > 0) {
         refImageBuffers.push(Buffer.from(await entry.arrayBuffer()));
+      } else if (typeof entry === "string" && entry.trim()) {
+        const buf = await resolveVideoImageRef(cfg, entry);
+        if (buf) refImageBuffers.push(buf);
       }
     }
     for (const entry of form.getAll("ref_image_urls")) {
-      const buf = resolveStaticImageBuffer(cfg.staticDir, String(entry));
+      const buf = await resolveVideoImageRef(cfg, String(entry));
       if (buf) refImageBuffers.push(buf);
     }
   } else {
@@ -190,7 +199,7 @@ async function parseVideoRequest(
         ? body.first_frame
         : undefined;
     if (firstUrl) {
-      firstFrameBuffer = resolveStaticImageBuffer(cfg.staticDir, firstUrl);
+      firstFrameBuffer = await resolveVideoImageRef(cfg, firstUrl);
     }
     const lastUrl = typeof body.last_frame_url === "string"
       ? body.last_frame_url
@@ -198,7 +207,7 @@ async function parseVideoRequest(
         ? body.last_frame
         : undefined;
     if (lastUrl) {
-      lastFrameBuffer = resolveStaticImageBuffer(cfg.staticDir, lastUrl);
+      lastFrameBuffer = await resolveVideoImageRef(cfg, lastUrl);
     }
     const rawRefs = Array.isArray(body.ref_image_urls)
       ? body.ref_image_urls
@@ -207,9 +216,20 @@ async function parseVideoRequest(
         : [];
     for (const u of rawRefs) {
       if (typeof u === "string") {
-        const buf = resolveStaticImageBuffer(cfg.staticDir, u);
+        const buf = await resolveVideoImageRef(cfg, u);
         if (buf) refImageBuffers.push(buf);
       }
+    }
+    const audioUrl = typeof body.ref_audio_url === "string"
+      ? body.ref_audio_url
+      : typeof body.ref_audio === "string"
+        ? body.ref_audio
+        : undefined;
+    if (audioUrl && audioUrl.trim()) {
+      refAudioBuffer = resolveAudioInputToBuffer(audioUrl, {
+        staticDir: cfg.staticDir,
+        publicBaseUrl: cfg.publicBaseUrl,
+      });
     }
   }
 
@@ -284,22 +304,26 @@ export async function handleVideoGeneration(
   const jobAbort = new AbortController();
   activeVideoJobs.set(jobId, jobAbort);
 
-  const refCount =
-    (parsed.options.firstFrameBuffer ? 1 : 0) +
-    (parsed.options.lastFrameBuffer ? 1 : 0) +
-    (parsed.options.refImageBuffers?.length ?? 0);
+  const videoRefBuffers: Buffer[] = [];
+  if (parsed.options.firstFrameBuffer) videoRefBuffers.push(parsed.options.firstFrameBuffer);
+  if (parsed.options.lastFrameBuffer) videoRefBuffers.push(parsed.options.lastFrameBuffer);
+  if (parsed.options.refImageBuffers?.length) videoRefBuffers.push(...parsed.options.refImageBuffers);
+  const refFiles = videoRefBuffers.length > 0 && history ? history.saveRefBuffers(videoRefBuffers) : [];
+  const startWidth = parsed.options.useRelayVsr2x ? parsed.options.width * 2 : parsed.options.width;
+  const startHeight = parsed.options.useRelayVsr2x ? parsed.options.height * 2 : parsed.options.height;
   history?.startJob({
     id: jobId,
     source: "video",
     model: parsed.options.model ?? "minimax-h3-video",
-    backend: "h3-ncnn-vulkan",
+    backend: parsed.options.useRelayVsr2x ? "h3-ncnn-vulkan+RelayVSR2x" : "h3-ncnn-vulkan",
     prompt: parsed.options.prompt,
-    width: parsed.options.width,
-    height: parsed.options.height,
+    width: startWidth,
+    height: startHeight,
     steps: parsed.options.steps,
     seed: parsed.options.seed,
     batch: 1,
-    refCount,
+    refCount: videoRefBuffers.length,
+    refFiles,
   });
 
   // Decoupled background execution: client refresh / network blip will NOT cancel a multi-minute video render.
@@ -321,6 +345,10 @@ export async function handleVideoGeneration(
         vaeDecoderMs: 0,
         totalMs: res.durationMs,
       };
+      const finalBackend =
+        parsed.options.useRelayVsr2x && res.width > parsed.options.width && !/relayvsr|vsr2x/i.test(res.backend)
+          ? `${res.backend}+RelayVSR2x`
+          : res.backend;
       history?.completeJob(
         jobId,
         [saved.filename],
@@ -332,9 +360,14 @@ export async function handleVideoGeneration(
             seed: res.seed,
             timings: videoTimings,
             workerId: res.workerId,
-            backend: res.backend,
+            backend: finalBackend,
           },
-        ]
+        ],
+        {
+          width: res.width,
+          height: res.height,
+          backend: finalBackend,
+        }
       );
       if (cfg.maxStorageMb > 0) {
         history?.enforceStorageQuota(cfg.maxStorageMb);
@@ -355,7 +388,7 @@ export async function handleVideoGeneration(
       return jsonResponse({
         id: jobId,
         created: Math.floor(Date.now() / 1000),
-        model: "minimax-h3-video",
+        model: parsed.options.model ?? "minimax-h3-video",
         mode: parsed.options.mode,
         url: saved.url,
         filename: saved.filename,

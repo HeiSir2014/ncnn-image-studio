@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
+import { fetchCachedExternalAsset, loadAssetManifest } from "./assets_catalog";
 
 let defaultCorsOrigin = "http://127.0.0.1:8787";
 
@@ -17,6 +18,51 @@ export function getDefaultCorsOrigin(): string {
 const VALID_OUTPUT_FORMATS = new Set(["png", "jpeg", "webp"]);
 const VALID_RESPONSE_FORMATS = new Set(["b64_json", "url"]);
 const MAX_REF_IMAGE_BYTES = 20 * 1024 * 1024;
+const SAFE_STATIC_IMAGE_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp)$/i;
+const SAFE_STATIC_AUDIO_FILE_RE = /^[a-zA-Z0-9._-]+\.(wav|mp3|webm|ogg|flac|m4a)$/i;
+
+export interface DetectedMediaFormat {
+  kind: "image" | "audio";
+  ext: string;
+  mime: string;
+}
+
+export function detectMediaFormat(buf: Buffer): DetectedMediaFormat | null {
+  if (buf.length < 12) return null;
+  // Images
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { kind: "image", ext: "png", mime: "image/png" };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { kind: "image", ext: "jpg", mime: "image/jpeg" };
+  }
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
+    return { kind: "image", ext: "webp", mime: "image/webp" };
+  }
+  if (buf[0] === 0x42 && buf[1] === 0x4d) {
+    return { kind: "image", ext: "bmp", mime: "image/bmp" };
+  }
+  // Audio
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WAVE") {
+    return { kind: "audio", ext: "wav", mime: "audio/wav" };
+  }
+  if (buf.subarray(0, 4).toString("ascii") === "fLaC") {
+    return { kind: "audio", ext: "flac", mime: "audio/flac" };
+  }
+  if (buf.subarray(0, 4).toString("ascii") === "OggS") {
+    return { kind: "audio", ext: "ogg", mime: "audio/ogg" };
+  }
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+    return { kind: "audio", ext: "webm", mime: "audio/webm" };
+  }
+  if (buf.subarray(0, 3).toString("ascii") === "ID3" || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) {
+    return { kind: "audio", ext: "mp3", mime: "audio/mpeg" };
+  }
+  if (buf.subarray(4, 8).toString("ascii") === "ftyp") {
+    return { kind: "audio", ext: "m4a", mime: "audio/mp4" };
+  }
+  return null;
+}
 
 export function validateOutputFormat(val: unknown): "png" | "jpeg" | "webp" {
   if (val === undefined || val === null || val === "") return "png";
@@ -207,11 +253,139 @@ export function saveGeneratedImage(
   return `${publicBaseUrl.replace(/\/$/, "")}/files/${filename}`;
 }
 
+function stripServerStaticPrefix(trimmed: string, publicBaseUrl?: string): { bucket: "refs" | "static" | "bare"; filename: string } | null {
+  let rel = trimmed;
+  if (publicBaseUrl) {
+    const base = publicBaseUrl.replace(/\/+$/, "");
+    if (base && rel.startsWith(base + "/")) {
+      rel = rel.slice(base.length);
+    }
+  }
+  const cleanRel = rel.split("?")[0].split("#")[0];
+  if (cleanRel.startsWith("/files/refs/") || cleanRel.startsWith("files/refs/")) {
+    const tail = cleanRel.replace(/^\/?files\/refs\//, "");
+    if (!tail || tail.includes("/") || tail.includes("\\") || tail.includes("..")) {
+      throw new Error(`Invalid reference file path: ${cleanRel}`);
+    }
+    return { bucket: "refs", filename: tail };
+  }
+  if (cleanRel.startsWith("/files/") || cleanRel.startsWith("files/") || cleanRel.startsWith("/static/") || cleanRel.startsWith("static/")) {
+    const tail = cleanRel.replace(/^\/?(files|static)\//, "");
+    if (!tail || tail.includes("/") || tail.includes("\\") || tail.includes("..")) {
+      throw new Error(`Invalid static file path: ${cleanRel}`);
+    }
+    return { bucket: "static", filename: tail };
+  }
+  if (!cleanRel.includes("/") && !cleanRel.includes("\\") && !cleanRel.includes("..") && !cleanRel.includes(":")) {
+    return { bucket: "bare", filename: cleanRel };
+  }
+  return null;
+}
+
+export function resolveServerStaticFileBuffer(
+  input: string,
+  staticDir: string,
+  kind: "image" | "audio",
+  publicBaseUrl?: string
+): Buffer | null {
+  const trimmed = input.trim();
+  const parsed = stripServerStaticPrefix(trimmed, publicBaseUrl);
+  if (!parsed) return null;
+
+  const re = kind === "image" ? SAFE_STATIC_IMAGE_FILE_RE : SAFE_STATIC_AUDIO_FILE_RE;
+  if (!re.test(parsed.filename)) {
+    if (parsed.bucket !== "bare") {
+      throw new Error(`Invalid ${kind} filename: ${parsed.filename}`);
+    }
+    return null;
+  }
+
+  let fullPath: string | null = null;
+  if (parsed.bucket === "refs") {
+    const candidate = path.join(staticDir, "refs", parsed.filename);
+    if (fs.existsSync(candidate)) fullPath = candidate;
+  } else if (parsed.bucket === "static") {
+    const candidate = path.join(staticDir, parsed.filename);
+    if (fs.existsSync(candidate)) fullPath = candidate;
+  } else {
+    const c1 = path.join(staticDir, parsed.filename);
+    const c2 = path.join(staticDir, "refs", parsed.filename);
+    if (fs.existsSync(c1)) fullPath = c1;
+    else if (fs.existsSync(c2)) fullPath = c2;
+    else return null; // bare string might be base64 or local path
+  }
+
+  if (!fullPath) {
+    throw new Error(`Server ${kind} file not found: ${parsed.filename}`);
+  }
+  const buf = fs.readFileSync(fullPath);
+  if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES) {
+    throw new Error(`Server ${kind} file is empty or exceeds 20 MB limit: ${parsed.filename}`);
+  }
+  const fmt = detectMediaFormat(buf);
+  if (!fmt || fmt.kind !== kind) {
+    throw new Error(`Server file is not a valid ${kind}: ${parsed.filename}`);
+  }
+  return buf;
+}
+
 export async function resolveImageInputToBuffer(
   input: string,
-  opts: { allowLocalFiles: boolean; localRefRoot?: string; allowRemoteUrls: boolean }
+  opts: {
+    allowLocalFiles: boolean;
+    localRefRoot?: string;
+    allowRemoteUrls: boolean;
+    staticDir?: string;
+    dataDir?: string;
+    publicBaseUrl?: string;
+  }
 ): Promise<Buffer> {
   const trimmed = input.trim();
+  // 1. Built-in / catalog asset reference: asset:<id> or asset://<id>
+  if ((trimmed.startsWith("asset:") || trimmed.startsWith("asset://")) && opts.dataDir) {
+    const assetId = trimmed.replace(/^asset:(\/\/)?/, "").trim();
+    if (!assetId) throw new Error("Invalid asset reference: missing asset ID");
+    const manifest = await loadAssetManifest(opts.dataDir);
+    const item = manifest.items.find((it) => it.id === assetId);
+    if (!item) {
+      throw new Error(`Asset not found in manifest: ${assetId}`);
+    }
+    const candidateUrl =
+      item.assetUrl && /\.(png|jpe?g|webp)(\?|$)/i.test(item.assetUrl)
+        ? item.assetUrl
+        : item.thumbnail;
+    if (!candidateUrl) {
+      throw new Error(`Asset '${assetId}' does not have an image or thumbnail for direct reuse`);
+    }
+    const fetched = await fetchCachedExternalAsset(candidateUrl, opts.dataDir);
+    const buf = Buffer.from(fetched.data);
+    if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES || !hasValidImageMagic(buf)) {
+      throw new Error(`Asset '${assetId}' did not resolve to a valid PNG/JPEG/WebP image`);
+    }
+    return buf;
+  }
+  // 2. Cached asset proxy path: /api/assets/proxy?url=... (or same-origin full URL)
+  const baseNoSlash = opts.publicBaseUrl?.replace(/\/+$/, "") ?? "";
+  const proxyRel =
+    baseNoSlash && trimmed.startsWith(`${baseNoSlash}/api/assets/proxy?`)
+      ? trimmed.slice(baseNoSlash.length)
+      : trimmed;
+  if (proxyRel.startsWith("/api/assets/proxy?") && opts.dataDir) {
+    const fakeUrl = new URL(proxyRel, "http://localhost");
+    const targetUrl = fakeUrl.searchParams.get("url")?.trim() ?? "";
+    if (!targetUrl) throw new Error("Missing url query parameter in /api/assets/proxy reference");
+    const fetched = await fetchCachedExternalAsset(targetUrl, opts.dataDir);
+    const buf = Buffer.from(fetched.data);
+    if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES || !hasValidImageMagic(buf)) {
+      throw new Error("Asset proxy URL did not resolve to a valid PNG/JPEG/WebP image");
+    }
+    return buf;
+  }
+  // 3. Server-hosted static / refs file zero-reupload reuse (/files/<name>, /files/refs/<name>, or same-origin URL)
+  if (opts.staticDir) {
+    const serverBuf = resolveServerStaticFileBuffer(trimmed, opts.staticDir, "image", opts.publicBaseUrl);
+    if (serverBuf) return serverBuf;
+  }
   if (trimmed.startsWith("data:")) {
     const commaIdx = trimmed.indexOf(",");
     if (commaIdx < 0) throw new Error("Invalid data URL image");
@@ -294,6 +468,31 @@ export async function resolveImageInputToBuffer(
     throw new Error("Empty, oversized, or invalid base64 reference image");
   }
   return buf;
+}
+
+export function resolveAudioInputToBuffer(
+  input: string,
+  opts: { staticDir: string; publicBaseUrl?: string }
+): Buffer {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    throw new Error("Empty reference audio input");
+  }
+  const serverBuf = resolveServerStaticFileBuffer(trimmed, opts.staticDir, "audio", opts.publicBaseUrl);
+  if (serverBuf) return serverBuf;
+  if (trimmed.startsWith("data:")) {
+    const commaIdx = trimmed.indexOf(",");
+    if (commaIdx < 0) throw new Error("Invalid data URL audio");
+    const buf = Buffer.from(trimmed.slice(commaIdx + 1), "base64");
+    const fmt = detectMediaFormat(buf);
+    if (buf.length === 0 || buf.length > MAX_REF_IMAGE_BYTES || !fmt || fmt.kind !== "audio") {
+      throw new Error("Invalid or oversized data URL reference audio");
+    }
+    return buf;
+  }
+  throw new Error(
+    "Unsupported ref_audio_url: pass a server /files/refs/<name> audio URL (uploaded via POST /v1/files) or data:audio/... base64 URL"
+  );
 }
 
 export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {

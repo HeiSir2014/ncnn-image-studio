@@ -6647,16 +6647,18 @@
         : "";
       const nodeName = extractNodeName(item, meta);
       const isVid = isVideoFile(file);
+      const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || meta?.backend || ""));
       const mediaUrl = `/files/${encodeURIComponent(file)}`;
+      const thumbUrl = `/files/thumb/${encodeURIComponent(file)}`;
       const mediaHtml = isVid
-        ? `<video src="${mediaUrl}#t=0.1" muted loop playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;background:#000;"></video><span class="card-play-badge">▶</span>`
+        ? `<img src="${thumbUrl}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;background:#0e1117;" onerror="this.style.opacity='0'" /><span class="card-play-badge">▶</span>`
         : `<img src="${mediaUrl}" loading="lazy" decoding="async" />`;
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
         <div class="card-img-wrap">
           ${mediaHtml}
-          <span class="tag tl">${isVid ? "🎬 video" : esc(item.source)}</span>
+          <span class="tag tl">${isVid ? (isVsr2x ? "🎬 VSR 2x" : "🎬 video") : esc(item.source)}</span>
           ${batchBadge}
           <span class="tag br">${esc(fmtSec(meta.timings?.totalMs))}</span>
         </div>
@@ -6664,17 +6666,12 @@
           <div class="card-prompt"></div>
           <div class="card-meta">
             <span class="node-pill" title="生成节点: ${esc(nodeName)}">🖥️ ${esc(nodeName)}</span>
-            <span>${Number(item.width)}×${Number(item.height)}</span>
+            <span>${Number(item.width)}×${Number(item.height)}${isVsr2x ? " · 2x" : ""}</span>
             <span>${esc(fmtTime(item.createdAt))}</span>
           </div>
         </div>
       `;
       el.querySelector(".card-prompt").textContent = item.prompt;
-      if (isVid) {
-        const vidEl = el.querySelector("video");
-        el.onmouseenter = () => { try { vidEl.play().catch(() => {}); } catch {} };
-        el.onmouseleave = () => { try { vidEl.pause(); vidEl.currentTime = 0.1; } catch {} };
-      }
       el.onclick = () => openViewerAt(flatIdx);
       return el;
     }
@@ -6896,9 +6893,10 @@
             row.className = "task-row";
             const nodeName = extractNodeName(item);
             const isActiveTask = item.status === "running" || item.status === "queued";
+            const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || item.items?.[0]?.backend || ""));
             const thumbHtml = item.files[0]
               ? isVideoFile(item.files[0])
-                ? `<video class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}#t=0.1" muted playsinline preload="metadata"></video>`
+                ? `<div class="task-thumb" style="position:relative;overflow:hidden;background:#0e1117;"><img src="/files/thumb/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.opacity='0'" /><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);pointer-events:none;">▶</span></div>`
                 : `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
               : isActiveTask
                 ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(99,102,241,0.14);"><div class="spinner" style="width:18px;height:18px;"></div></div>`
@@ -6922,7 +6920,7 @@
                   <span class="pill ${esc(item.status === "queued" ? "running" : item.status)}">${esc(statusText)}</span>
                   <span class="node-pill" title="执行节点">🖥️ ${esc(nodeName)}</span>
                   <span>来源: ${esc(item.source)}</span>
-                  <span>${Number(item.width)}×${Number(item.height)}</span>
+                  <span>${Number(item.width)}×${Number(item.height)}${isVsr2x ? " (VSR 2x)" : ""}</span>
                   <span>总耗时: ${esc(fmtSec(item.timings?.totalMs))}</span>
                   <span>${esc(fmtTime(item.createdAt))}</span>
                 </div>
@@ -7027,6 +7025,33 @@
       const cur = state.flatGallery[state.viewerIndex];
       const refs = cur?.item?.refFiles || [];
       const hasRefs = refs.length > 0;
+      const isVid = cur?.file ? isVideoFile(cur.file) : false;
+      const vidEl = $("viewer-video");
+      if (isVid) {
+        state.compareActive = false;
+        $("compare-toolbar").classList.add("hidden");
+        $("compare-wrap").classList.add("hidden");
+        const refFile = hasRefs ? refs[Math.min(state.compareRefIdx, refs.length - 1)] : null;
+        if (state.viewingOriginal && refFile) {
+          try { vidEl.pause(); } catch {}
+          vidEl.classList.add("hidden");
+          $("viewer-img").classList.remove("hidden");
+          $("viewer-zoom-hud").classList.remove("hidden");
+          $("viewer-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
+        } else {
+          state.viewingOriginal = false;
+          $("viewer-img").classList.add("hidden");
+          $("viewer-zoom-hud").classList.add("hidden");
+          vidEl.classList.remove("hidden");
+        }
+        document.querySelectorAll("#viewer-refs-grid .viewer-ref-thumb").forEach((el, idx) => {
+          el.style.borderColor =
+            state.viewingOriginal && idx === state.compareRefIdx
+              ? "var(--accent)"
+              : "var(--border)";
+        });
+        return;
+      }
       $("compare-toolbar").classList.toggle("hidden", !hasRefs);
       if (!hasRefs) {
         state.compareActive = false;
@@ -7162,7 +7187,7 @@
           b.className = "filmstrip-thumb" + (se.flatIdx === index ? " active" : "");
           b.title = `切换到第 ${se.flatIdx + 1} 张`;
           b.innerHTML = isVideoFile(se.file)
-            ? `<video src="/files/${encodeURIComponent(se.file)}#t=0.1" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;"></video>`
+            ? `<img src="/files/thumb/${encodeURIComponent(se.file)}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;background:#0e1117;" onerror="this.style.opacity='0'" />`
             : `<img src="/files/${encodeURIComponent(se.file)}" alt="" />`;
           b.onclick = (e) => { e.stopPropagation(); openViewerAt(se.flatIdx); };
           strip.appendChild(b);
@@ -7174,26 +7199,31 @@
         strip.classList.add("hidden");
       }
 
-      // Respect persisted user preference for Before/After split comparison
-      const hasRefs = !isVid && Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      // Respect persisted user preference for Before/After split comparison (images only),
+      // while always showing input reference/keyframe thumbnails in sidebar for both images and videos.
+      const hasRefFiles = Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      const hasRefs = !isVid && hasRefFiles;
       state.compareActive = hasRefs && state.comparePref;
       state.viewingOriginal = false;
       state.compareRefIdx = 0;
       state.comparePos = 50;
 
-      // Render reference/original thumbnails in sidebar so users can always inspect full unclipped originals
+      // Render reference/original thumbnails in sidebar so users can always inspect full unclipped originals / video keyframes
       const refsWrap = $("viewer-refs-wrap");
       const refsGrid = $("viewer-refs-grid");
       refsGrid.replaceChildren();
-      if (hasRefs) {
+      if (hasRefFiles) {
         refsWrap.classList.remove("hidden");
+        const refLabel = isVid ? "关键帧" : "原图";
         item.refFiles.forEach((rf, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "viewer-ref-thumb";
-          btn.title = `点击查看原图 ${idx + 1}`;
+          btn.title = isVid
+            ? `点击预览输入关键帧 ${idx + 1}（再次点击返回视频）`
+            : `点击查看原图 ${idx + 1}`;
           btn.style.cssText = "position:relative;width:62px;height:62px;padding:0;border-radius:8px;overflow:hidden;border:2px solid var(--border);background:var(--surface-2);cursor:pointer;";
-          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="原图 ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">原图${idx + 1}</span>`;
+          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="${refLabel} ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">${refLabel}${idx + 1}</span>`;
           btn.onclick = () => {
             const same = state.viewingOriginal && !state.compareActive && state.compareRefIdx === idx;
             state.compareActive = false;
@@ -7226,9 +7256,11 @@
       const t = meta.timings;
       const seedVal = meta.seed != null ? String(meta.seed) : "随机";
       const totalStr = t?.totalMs ? fmtSec(t.totalMs) : "";
+      const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || meta?.backend || ""));
       $("viewer-kv").innerHTML = [
         `<span class="viewer-meta-chip">模型 <strong>${esc(item.model)}</strong></span>`,
         `<span class="viewer-meta-chip">尺寸 <strong>${Number(item.width)}×${Number(item.height)}</strong></span>`,
+        isVsr2x ? `<span class="viewer-meta-chip">超分 <strong>RelayVSR 2x</strong></span>` : "",
         `<span class="viewer-meta-chip copyable" data-copy-seed="${esc(seedVal)}" title="点击复制 Seed">Seed <strong>${esc(seedVal)}</strong></span>`,
         `<span class="viewer-meta-chip">步数 <strong>${esc(item.steps ?? "-")}</strong></span>`,
         totalStr ? `<span class="viewer-meta-chip">耗时 <strong>${esc(totalStr)}</strong></span>` : "",
@@ -7306,19 +7338,20 @@
           : (item.errorMessage || "未知错误");
       }
 
-      const hasRefs = !isVid && Array.isArray(item.refFiles) && item.refFiles.length > 0;
+      const hasRefs = Array.isArray(item.refFiles) && item.refFiles.length > 0;
       const refsWrap = $("viewer-refs-wrap");
       const refsGrid = $("viewer-refs-grid");
       refsGrid.replaceChildren();
       if (hasRefs) {
         refsWrap.classList.remove("hidden");
+        const refLabel = isVid || item.source === "video" ? "关键帧" : "原图";
         item.refFiles.forEach((rf, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "viewer-ref-thumb";
-          btn.title = `参考图 ${idx + 1}`;
+          btn.title = `${refLabel} ${idx + 1}`;
           btn.style.cssText = "position:relative;width:62px;height:62px;padding:0;border-radius:8px;overflow:hidden;border:2px solid var(--border);background:var(--surface-2);cursor:pointer;";
-          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="原图 ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">原图${idx + 1}</span>`;
+          btn.innerHTML = `<img src="/files/refs/${encodeURIComponent(rf)}" alt="${refLabel} ${idx + 1}" style="width:100%;height:100%;object-fit:cover;display:block;" /><span style="position:absolute;bottom:2px;left:2px;font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(0,0,0,0.68);color:#fff;">${refLabel}${idx + 1}</span>`;
           btn.onclick = () => {
             statusStage.classList.add("hidden");
             imgEl.classList.remove("hidden");

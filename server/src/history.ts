@@ -394,28 +394,55 @@ export class HistoryStore {
     files: string[],
     timings: StageTimings,
     workerId?: string,
-    items?: HistoryItemMeta[]
+    items?: HistoryItemMeta[],
+    finalMeta?: { width?: number; height?: number; backend?: string }
   ): void {
     const itemsJson = items ? JSON.stringify(items) : null;
     const firstSeed = items && items.length > 0 && Number.isFinite(items[0].seed) ? items[0].seed : null;
+    const finalW = finalMeta?.width && Number.isFinite(finalMeta.width) && finalMeta.width > 0 ? Math.round(finalMeta.width) : null;
+    const finalH = finalMeta?.height && Number.isFinite(finalMeta.height) && finalMeta.height > 0 ? Math.round(finalMeta.height) : null;
+    const finalBackend = finalMeta?.backend?.trim() || null;
     if (workerId) {
       this.db
         .query(
           `UPDATE generations
            SET status = 'done', files_json = ?, timings_json = ?, worker_id = ?, finished_at = ?,
-               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?)
+               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?),
+               width = COALESCE(?, width), height = COALESCE(?, height), backend = COALESCE(?, backend)
            WHERE id = ?`
         )
-        .run(JSON.stringify(files), JSON.stringify(timings), workerId, Date.now(), itemsJson, firstSeed, id);
+        .run(
+          JSON.stringify(files),
+          JSON.stringify(timings),
+          workerId,
+          Date.now(),
+          itemsJson,
+          firstSeed,
+          finalW,
+          finalH,
+          finalBackend,
+          id
+        );
     } else {
       this.db
         .query(
           `UPDATE generations
            SET status = 'done', files_json = ?, timings_json = ?, finished_at = ?,
-               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?)
+               items_json = COALESCE(?, items_json), seed = COALESCE(seed, ?),
+               width = COALESCE(?, width), height = COALESCE(?, height), backend = COALESCE(?, backend)
            WHERE id = ?`
         )
-        .run(JSON.stringify(files), JSON.stringify(timings), Date.now(), itemsJson, firstSeed, id);
+        .run(
+          JSON.stringify(files),
+          JSON.stringify(timings),
+          Date.now(),
+          itemsJson,
+          firstSeed,
+          finalW,
+          finalH,
+          finalBackend,
+          id
+        );
     }
     this.emit("completed", id);
   }
@@ -538,8 +565,11 @@ export class HistoryStore {
     try {
       const files = JSON.parse(row.files_json ?? "[]") as string[];
       for (const f of files) {
-        const p = path.join(this.staticDir, path.basename(f));
+        const base = path.basename(f);
+        const p = path.join(this.staticDir, base);
         if (fs.existsSync(p)) fs.unlinkSync(p);
+        const thumbPath = path.join(this.staticDir, "thumbs", `${base}.jpg`);
+        if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath);
       }
       const refFiles = JSON.parse(row.ref_files_json ?? "[]") as string[];
       for (const rf of refFiles) {

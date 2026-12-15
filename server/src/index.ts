@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AuthManager } from "./auth";
@@ -9,6 +10,7 @@ import { hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
 import { EngineRegistry } from "./engines/registry";
+import { GpuScheduler } from "./gpu_scheduler";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { ModelManager } from "./model_manager";
@@ -25,7 +27,7 @@ import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
 import type { NativeCutoutEngine } from "./types";
-import { errorResponse, jsonResponse, setDefaultCorsOrigin } from "./utils";
+import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
 let cfg = loadConfig();
 setDefaultCorsOrigin(cfg.corsOrigin);
@@ -38,6 +40,10 @@ if (cfg.desktopMode && process.platform === "win32") {
 }
 
 const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
+const SAFE_STATIC_VIDEO_THUMB_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
+const SAFE_STATIC_REF_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp|wav|mp3|webm|ogg|flac|m4a)$/i;
+const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024;
+const inflightThumbs = new Map<string, Promise<boolean>>();
 const hasExplicitDataDir = Boolean(process.env.QI_DATA_DIR?.trim());
 const logDir =
   process.env.QI_LOG_DIR ??
@@ -283,6 +289,29 @@ if (cfg.role === "worker") {
         })
       : null;
 
+  const localGpuScheduler =
+    cfg.role === "standalone"
+      ? new GpuScheduler({
+          onBeforeWorkloadSwitch: (prevKind, nextKind) => {
+            if (nextKind === "video" && prevKind !== "video") {
+              logger.info("gpu", "Standalone VRAM handoff: unloading image/cutout engines before H3-Video", {
+                prevKind,
+                nextKind,
+              });
+              localRegistry?.unloadActive();
+              localCutout?.unload();
+            } else if (prevKind === "video" && nextKind !== "video") {
+              logger.info("gpu", "Standalone VRAM handoff: unloading H3-Video --serve before image/cutout", {
+                prevKind,
+                nextKind,
+              });
+              localVideoRunner?.unload();
+            }
+          },
+          onLog: (level, msg, meta) => logger[level]("gpu", msg, meta),
+        })
+      : null;
+
   const listPresets = (): EngineDescriptor[] =>
     hub ? hub.listPresets(cfg.presets) : localRegistry!.listPresets();
 
@@ -295,7 +324,24 @@ if (cfg.role === "worker") {
     if (hub) {
       return hub.createRemoteDriver(preset);
     }
-    return localRegistry!.acquire(preset);
+    const scheduler = localGpuScheduler!;
+    return {
+      capabilities: capabilitiesForFamily(preset.family),
+      status: () => ({
+        ...localRegistry!.getActiveDriver().status(),
+        queuedJobs: scheduler.depth,
+      }),
+      unload: () => {
+        localRegistry!.unloadActive();
+        scheduler.markUnloaded();
+      },
+      cancelCurrent: () => localRegistry!.getActiveDriver().cancelCurrent?.(),
+      generate: (opts) =>
+        scheduler.schedule(
+          { id: opts.jobId || crypto.randomUUID(), kind: "image", signal: opts.signal },
+          () => localRegistry!.acquire(preset).generate(opts)
+        ),
+    };
   };
 
   const server = Bun.serve<WorkerSocketData>({
@@ -1044,6 +1090,7 @@ if (cfg.role === "worker") {
         if (req.method === "POST" && url.pathname === "/api/optimize-video-prompt") {
           const body = (await req.json()) as {
             prompt?: string;
+            model?: string;
             mode?: "t2va" | "fl2va" | "ref2va";
             frames?: number;
             resolution?: string;
@@ -1051,33 +1098,42 @@ if (cfg.role === "worker") {
             first_frame_url?: string;
             last_frame_url?: string;
             ref_image_urls?: string[];
+            has_ref_audio?: boolean;
+            previous_prompt?: string;
+            feedback?: string;
+            prev_shot_summary?: string;
+            agent_review?: boolean;
           };
-          const resolveImgToDataUrl = (raw?: string): string | undefined => {
+          const resolveImgToDataUrl = async (raw?: string): Promise<string | undefined> => {
             if (!raw || typeof raw !== "string") return undefined;
             const trimmed = raw.trim();
             if (!trimmed) return undefined;
             if (trimmed.startsWith("data:image/")) return trimmed;
-            const tail = trimmed.includes("/files/")
-              ? (trimmed.split("/files/").pop() ?? "")
-              : trimmed.includes("/static/")
-                ? (trimmed.split("/static/").pop() ?? "")
-                : "";
-            if (!tail) return undefined;
-            const fname = path.basename(tail.split("?")[0]);
-            if (!/^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/i.test(fname) || fname.includes("..")) {
+            try {
+              const buf = await resolveImageInputToBuffer(trimmed, {
+                allowLocalFiles: cfg.allowLocalRefFiles,
+                localRefRoot: cfg.localRefRoot,
+                allowRemoteUrls: cfg.allowRemoteRefUrls,
+                staticDir: cfg.staticDir,
+                dataDir: cfg.dataDir,
+                publicBaseUrl: cfg.publicBaseUrl,
+              });
+              const fmt = detectMediaFormat(buf);
+              const mime = fmt?.kind === "image" ? fmt.mime : "image/png";
+              return `data:${mime};base64,${buf.toString("base64")}`;
+            } catch {
               return undefined;
             }
-            const full = path.join(cfg.staticDir, fname);
-            if (!fs.existsSync(full)) return undefined;
-            const ext = path.extname(fname).toLowerCase();
-            const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
-            return `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`;
           };
-          const firstFrameDataUrl = resolveImgToDataUrl(body.first_frame_url);
-          const lastFrameDataUrl = resolveImgToDataUrl(body.last_frame_url);
-          const refImageDataUrls = Array.isArray(body.ref_image_urls)
-            ? body.ref_image_urls.map((u) => resolveImgToDataUrl(u)).filter((u): u is string => Boolean(u))
-            : [];
+          const firstFrameDataUrl = await resolveImgToDataUrl(body.first_frame_url);
+          const lastFrameDataUrl = await resolveImgToDataUrl(body.last_frame_url);
+          const refImageDataUrls: string[] = [];
+          if (Array.isArray(body.ref_image_urls)) {
+            for (const u of body.ref_image_urls.slice(0, 5)) {
+              const resolved = await resolveImgToDataUrl(u);
+              if (resolved) refImageDataUrls.push(resolved);
+            }
+          }
           const refCount = (firstFrameDataUrl ? 1 : 0) + (lastFrameDataUrl ? 1 : 0) + refImageDataUrls.length;
           const t0 = performance.now();
           try {
@@ -1086,13 +1142,19 @@ if (cfg.role === "worker") {
               rawMode === "fl2va" || rawMode === "ref2va" ? rawMode : "t2va";
             const result = await optimizeVideoPromptWithDeepSeek({
               prompt: String(body.prompt ?? ""),
+              model: typeof body.model === "string" ? body.model : undefined,
               mode,
               frames: typeof body.frames === "number" ? body.frames : undefined,
               resolution: typeof body.resolution === "string" ? body.resolution : undefined,
-              language: body.language === "en" ? "en" : "zh",
+              language: body.language === "zh" ? "zh" : "en",
               firstFrameDataUrl,
               lastFrameDataUrl,
               refImageDataUrls: refImageDataUrls.length > 0 ? refImageDataUrls : undefined,
+              hasRefAudio: Boolean(body.has_ref_audio),
+              previousPrompt: typeof body.previous_prompt === "string" ? body.previous_prompt : undefined,
+              feedback: typeof body.feedback === "string" ? body.feedback : undefined,
+              prevShotSummary: typeof body.prev_shot_summary === "string" ? body.prev_shot_summary : undefined,
+              agentReview: Boolean(body.agent_review),
             });
             if (result.usage) {
               history.recordOptimizerUsage({
@@ -1186,12 +1248,81 @@ if (cfg.role === "worker") {
           localVideoRunner?.unload();
           localRegistry!.unloadActive();
           localCutout?.unload();
+          localGpuScheduler?.markUnloaded();
           return jsonResponse({ ok: true, engine: localRegistry!.getActiveDriver().status() });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/files/thumb/")) {
+          const rawName = decodeURIComponent(url.pathname.slice("/files/thumb/".length));
+          const filename = path.basename(rawName.replace(/\.jpg$/i, ""));
+          if (!SAFE_STATIC_VIDEO_THUMB_RE.test(filename)) {
+            return errorResponse("Invalid video thumbnail filename", 400, "invalid_request_error");
+          }
+          const videoPath = path.join(cfg.staticDir, filename);
+          if (!fs.existsSync(videoPath)) {
+            return errorResponse("Video not found", 404, "not_found_error");
+          }
+          const thumbDir = path.join(cfg.staticDir, "thumbs");
+          const thumbPath = path.join(thumbDir, `${filename}.jpg`);
+          if (!fs.existsSync(thumbPath)) {
+            let gen = inflightThumbs.get(filename);
+            if (!gen) {
+              gen = (async () => {
+                try {
+                  fs.mkdirSync(thumbDir, { recursive: true });
+                  const tmpThumb = `${thumbPath}.${crypto.randomBytes(4).toString("hex")}.tmp.jpg`;
+                  const proc = Bun.spawn(
+                    [
+                      "ffmpeg",
+                      "-y",
+                      "-ss",
+                      "0.1",
+                      "-i",
+                      videoPath,
+                      "-frames:v",
+                      "1",
+                      "-vf",
+                      "scale=360:-2",
+                      "-q:v",
+                      "6",
+                      tmpThumb,
+                    ],
+                    { stdout: "ignore", stderr: "ignore" }
+                  );
+                  const code = await proc.exited;
+                  if (code === 0 && fs.existsSync(tmpThumb)) {
+                    fs.renameSync(tmpThumb, thumbPath);
+                    return true;
+                  }
+                  if (fs.existsSync(tmpThumb)) fs.unlinkSync(tmpThumb);
+                  return false;
+                } catch {
+                  return false;
+                }
+              })().finally(() => {
+                inflightThumbs.delete(filename);
+              });
+              inflightThumbs.set(filename, gen);
+            }
+            const ok = await gen;
+            if (!ok || !fs.existsSync(thumbPath)) {
+              return errorResponse("Video thumbnail unavailable", 404, "not_found_error");
+            }
+          }
+          return new Response(Bun.file(thumbPath), {
+            headers: {
+              "Content-Type": "image/jpeg",
+              "Cache-Control": "private, max-age=604800, immutable",
+              "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
+              "X-Content-Type-Options": "nosniff",
+              Vary: "Cookie, Authorization",
+            },
+          });
         }
 
         if (req.method === "GET" && url.pathname.startsWith("/files/refs/")) {
           const filename = path.basename(url.pathname.slice("/files/refs/".length));
-          if (!SAFE_STATIC_FILE_RE.test(filename)) {
+          if (!SAFE_STATIC_REF_FILE_RE.test(filename)) {
             return errorResponse("Invalid reference filename", 400, "invalid_request_error");
           }
           const file = Bun.file(path.join(cfg.staticDir, "refs", filename));
@@ -1259,6 +1390,50 @@ if (cfg.role === "worker") {
         // Refresh cfg.presets dynamically in gateway mode so resolveModelPreset matches connected workers
         const effectiveCfg = hub ? { ...cfg, presets: listPresets() } : cfg;
 
+        if (req.method === "POST" && url.pathname === "/v1/files") {
+          let form: FormData;
+          try {
+            form = await req.formData();
+          } catch {
+            return errorResponse("Expected multipart/form-data with a 'file' field for POST /v1/files", 400);
+          }
+          const entry = form.get("file") ?? form.get("image") ?? form.get("audio");
+          if (!(entry instanceof Blob) || entry.size === 0) {
+            return errorResponse("Missing required non-empty file field ('file')", 400);
+          }
+          if (entry.size > MAX_UPLOAD_FILE_BYTES) {
+            return errorResponse("Uploaded file exceeds 20 MB limit", 413, "invalid_request_error");
+          }
+          const buf = Buffer.from(await entry.arrayBuffer());
+          const fmt = detectMediaFormat(buf);
+          if (!fmt) {
+            return errorResponse(
+              "Unsupported file format: expected PNG, JPEG, WebP, BMP image or WAV, MP3, WebM, OGG, FLAC, M4A audio",
+              400
+            );
+          }
+          const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+          const filename = `ref-${hash}.${fmt.ext}`;
+          const refsDir = path.join(cfg.staticDir, "refs");
+          fs.mkdirSync(refsDir, { recursive: true });
+          const fullPath = path.join(refsDir, filename);
+          const deduplicated = fs.existsSync(fullPath);
+          if (!deduplicated) {
+            fs.writeFileSync(fullPath, buf);
+          }
+          return jsonResponse({
+            id: filename,
+            object: "file",
+            filename,
+            url: `/files/refs/${filename}`,
+            bytes: buf.length,
+            mime_type: fmt.mime,
+            kind: fmt.kind,
+            deduplicated,
+            created_at: Math.floor(Date.now() / 1000),
+          });
+        }
+
         if (req.method === "POST" && url.pathname === "/v1/images/generations") {
           return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger);
         }
@@ -1272,7 +1447,11 @@ if (cfg.role === "worker") {
           const runCutout: CutoutRunner | null = hub
             ? (opts) => hub.dispatchCutout(opts)
             : currentCutout
-              ? (opts) => currentCutout.cutout(opts)
+              ? (opts) =>
+                  localGpuScheduler!.schedule(
+                    { id: crypto.randomUUID(), kind: "cutout" },
+                    () => currentCutout.cutout(opts)
+                  )
               : null;
           return await handleImageCutout(req, runCutout, effectiveCfg, logger, (entry) => {
             history.recordCutoutUsage(entry);
@@ -1280,13 +1459,21 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/videos/generations") {
+          const currentVideoRunner = localVideoRunner;
           const videoRunner: VideoRunner | null = hub
             ? {
                 available: hub.getClusterStatus().videoAvailable,
                 generate: (opts) => hub.dispatchVideoJob(opts, opts.model ?? "minimax-h3-video"),
               }
-            : localVideoRunner?.available
-              ? localVideoRunner
+            : currentVideoRunner?.available
+              ? {
+                  available: true,
+                  generate: (opts) =>
+                    localGpuScheduler!.schedule(
+                      { id: crypto.randomUUID(), kind: "video", signal: opts.signal },
+                      () => currentVideoRunner.generate(opts)
+                    ),
+                }
               : null;
           return await handleVideoGeneration(req, effectiveCfg, videoRunner, history);
         }
