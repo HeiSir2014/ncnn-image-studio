@@ -3522,6 +3522,19 @@
         transform: translateY(105%);
         transition: transform 220ms var(--ease);
       }
+      .modal-side-handle {
+        display: block;
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--border-strong, rgba(255,255,255,0.28));
+        margin: 8px auto 2px;
+        flex-shrink: 0;
+      }
+      #viewer-video {
+        max-height: calc(100% - 48px) !important;
+        margin-bottom: 40px;
+      }
       .modal.mobile-details-open .modal-side {
         transform: translateY(0);
       }
@@ -3631,6 +3644,11 @@
       white-space: nowrap;
     }
     .viewer-zoom-hud.hidden { display: none; }
+    .viewer-zoom-hud.video-mode #zoom-out-btn,
+    .viewer-zoom-hud.video-mode #zoom-reset-btn,
+    .viewer-zoom-hud.video-mode #zoom-in-btn,
+    .viewer-zoom-hud.video-mode .viewer-hud-sep { display: none; }
+    .modal-side-handle { display: none; }
     .viewer-zoom-hud button {
       background: transparent;
       border: none;
@@ -6046,7 +6064,8 @@
           <button type="button" id="viewer-fullscreen-btn" title="切换沉浸看图 / 作品详情">沉浸看图</button>
         </div>
       </div>
-      <div class="modal-side">
+      <div class="modal-side" id="viewer-side">
+        <div class="modal-side-handle" aria-hidden="true"></div>
         <div class="modal-head" data-tauri-drag-region>
           <div style="display:flex;align-items:center;gap:8px;">
             <button type="button" class="viewer-back-btn" id="viewer-back-btn" data-tauri-drag-region="false" style="-webkit-app-region:no-drag;" title="返回 (Esc)">
@@ -7036,12 +7055,13 @@
           try { vidEl.pause(); } catch {}
           vidEl.classList.add("hidden");
           $("viewer-img").classList.remove("hidden");
-          $("viewer-zoom-hud").classList.remove("hidden");
+          $("viewer-zoom-hud").classList.remove("hidden", "video-mode");
           $("viewer-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
         } else {
           state.viewingOriginal = false;
           $("viewer-img").classList.add("hidden");
-          $("viewer-zoom-hud").classList.add("hidden");
+          $("viewer-zoom-hud").classList.remove("hidden");
+          $("viewer-zoom-hud").classList.add("video-mode");
           vidEl.classList.remove("hidden");
         }
         document.querySelectorAll("#viewer-refs-grid .viewer-ref-thumb").forEach((el, idx) => {
@@ -7136,7 +7156,8 @@
       if (isVid) {
         imgEl.classList.add("hidden");
         imgEl.src = "";
-        $("viewer-zoom-hud").classList.add("hidden");
+        $("viewer-zoom-hud").classList.remove("hidden");
+        $("viewer-zoom-hud").classList.add("video-mode");
         $("viewer-send-edit").classList.add("hidden");
         $("viewer-send-cutout").classList.add("hidden");
         vidEl.classList.remove("hidden");
@@ -7146,7 +7167,7 @@
         try { vidEl.pause(); vidEl.removeAttribute("src"); vidEl.load(); } catch {}
         vidEl.classList.add("hidden");
         imgEl.classList.remove("hidden");
-        $("viewer-zoom-hud").classList.remove("hidden");
+        $("viewer-zoom-hud").classList.remove("hidden", "video-mode");
         $("viewer-send-edit").classList.remove("hidden");
         $("viewer-send-cutout").classList.remove("hidden");
         imgEl.src = imgUrl;
@@ -7231,9 +7252,20 @@
             state.viewingOriginal = !same;
             resetViewerZoom(false);
             updateCompareView();
+            if (isMobileViewport()) {
+              const modal = $("viewer-modal").querySelector(".modal");
+              modal?.classList.remove("mobile-details-open");
+              updateViewerFullscreenBtn();
+            }
           };
           refsGrid.appendChild(btn);
         });
+      } else if (Number(item.refCount || 0) > 0) {
+        refsWrap.classList.remove("hidden");
+        const note = document.createElement("div");
+        note.style.cssText = "font-size:12px;color:var(--text-3);line-height:1.5;";
+        note.textContent = `共输入 ${Number(item.refCount)} 张参考图（历史任务未留存原图缩略图，新生成任务将自动展示全部输入关键帧）`;
+        refsGrid.appendChild(note);
       } else {
         refsWrap.classList.add("hidden");
       }
@@ -7329,7 +7361,8 @@
       } else {
         imgEl.classList.add("hidden");
         imgEl.src = "";
-        $("viewer-zoom-hud").classList.add("hidden");
+        $("viewer-zoom-hud").classList.remove("hidden");
+        $("viewer-zoom-hud").classList.add("video-mode");
         statusStage.classList.remove("hidden");
         $("viewer-status-icon").textContent = isRunning ? "⏳" : "❌";
         $("viewer-status-title").textContent = isRunning ? "任务正在生成中..." : "任务执行失败";
@@ -7414,7 +7447,7 @@
       const modal = $("viewer-modal").querySelector(".modal");
       if (!btn || !modal) return;
       if (isMobileViewport()) {
-        btn.textContent = modal.classList.contains("mobile-details-open") ? "看大图" : "作品详情";
+        btn.textContent = modal.classList.contains("mobile-details-open") ? "↓ 收起详情" : "↑ 作品详情";
       } else {
         btn.textContent = modal.classList.contains("fullscreen-preview") ? "显示详情" : "沉浸看图";
       }
@@ -7782,8 +7815,28 @@
             stepViewer(dx > 0 ? -1 : 1);
             return;
           }
+          if (isMobileViewport() && Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+            const modal = $("viewer-modal").querySelector(".modal");
+            if (modal) {
+              if (dy < 0) {
+                modal.classList.add("mobile-details-open");
+              } else {
+                modal.classList.remove("mobile-details-open");
+              }
+              updateViewerFullscreenBtn();
+            }
+            return;
+          }
         }
         if (!touchG.moved) {
+          if (isMobileViewport()) {
+            const modal = $("viewer-modal").querySelector(".modal");
+            if (modal?.classList.contains("mobile-details-open")) {
+              modal.classList.remove("mobile-details-open");
+              updateViewerFullscreenBtn();
+              return;
+            }
+          }
           const now = Date.now();
           const dt = now - touchG.lastTapTime;
           const dist = Math.hypot(ct.clientX - touchG.lastTapX, ct.clientY - touchG.lastTapY);
@@ -7810,6 +7863,35 @@
       if (viewerZoom.scale <= 1.03) resetViewerZoom(true);
       else applyViewerTransform(false);
     });
+
+    // Mobile bottom-sheet swipe down on .modal-side to dismiss details
+    (() => {
+      const sideEl = $("viewer-side");
+      if (!sideEl) return;
+      let sx = 0, sy = 0, atTop = false, tracking = false;
+      sideEl.addEventListener("touchstart", (e) => {
+        if (!isMobileViewport() || e.touches.length !== 1) { tracking = false; return; }
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        atTop = sideEl.scrollTop <= 2;
+        tracking = true;
+      }, { passive: true });
+      sideEl.addEventListener("touchend", (e) => {
+        if (!tracking || !isMobileViewport()) return;
+        tracking = false;
+        const ct = e.changedTouches?.[0];
+        if (!ct) return;
+        const dx = ct.clientX - sx;
+        const dy = ct.clientY - sy;
+        if (atTop && dy > 55 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+          const modal = $("viewer-modal").querySelector(".modal");
+          if (modal?.classList.contains("mobile-details-open")) {
+            modal.classList.remove("mobile-details-open");
+            updateViewerFullscreenBtn();
+          }
+        }
+      }, { passive: true });
+    })();
 
     $("zoom-in-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale * 1.35, undefined, undefined, true); };
     $("zoom-out-btn").onclick = (e) => { e.stopPropagation(); zoomViewerAt(viewerZoom.scale / 1.35, undefined, undefined, true); };
