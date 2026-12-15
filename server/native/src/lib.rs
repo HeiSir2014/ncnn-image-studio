@@ -935,3 +935,31 @@ impl Task for CutoutTask {
         })
     }
 }
+
+/// Hint the OS to reclaim freed heap / working-set pages back to system RAM after heavy GPU/model unloads.
+#[napi]
+pub fn trim_process_memory() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn SetProcessWorkingSetSize(
+                process: *mut std::ffi::c_void,
+                min_size: usize,
+                max_size: usize,
+            ) -> i32;
+        }
+        unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) != 0 }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        unsafe { malloc_trim(0) != 0 }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        false
+    }
+}

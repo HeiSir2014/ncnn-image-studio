@@ -18,6 +18,7 @@ interface NativeAddonModule {
   encodePcm16ToOpus?: (pcm: Buffer, sampleRate: number, bitrateBps?: number) => Buffer;
   encodePcm16ToMp3?: (pcm: Buffer, sampleRate: number, bitrateKbps?: number) => Buffer;
   decodeOpusToWav?: (oggOpus: Buffer) => Buffer;
+  trimProcessMemory?: () => boolean;
 }
 
 let cachedAddon: NativeAddonModule | null = null;
@@ -93,4 +94,15 @@ export function decodeOpusToWav(oggOpus: Buffer): Buffer {
     throw new Error("Native addon does not export decodeOpusToWav (rebuild server/native)");
   }
   return addon.decodeOpusToWav(oggOpus);
+}
+
+export function trimProcessMemory(): void {
+  try {
+    const addon = loadAddon();
+    if (typeof addon.trimProcessMemory === "function") {
+      addon.trimProcessMemory();
+    }
+  } catch {
+    // non-fatal best-effort OS working-set trim
+  }
 }

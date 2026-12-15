@@ -1,3 +1,4 @@
+import { trimProcessMemory } from "../native";
 import type { EngineDescriptor, EngineDriver, EngineDriverFactory } from "./driver";
 
 function createUninstalledDriver(descriptor: EngineDescriptor, reason?: string): EngineDriver {
@@ -95,12 +96,16 @@ export class EngineRegistry {
       this.activeDriver.unload();
       this.activeDescriptor = descriptor;
       this.activeDriver = this.instantiate(descriptor);
+      Bun.gc(false);
+      trimProcessMemory();
     }
     return this.activeDriver;
   }
 
   unloadActive(): void {
     this.activeDriver.unload();
+    Bun.gc(false);
+    trimProcessMemory();
   }
 
   reloadPresets(descriptors: EngineDescriptor[], modelsInstalled = true): void {

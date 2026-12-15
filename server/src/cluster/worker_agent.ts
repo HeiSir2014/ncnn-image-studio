@@ -427,9 +427,9 @@ export class WorkerAgent {
 
   private storeLanCondition(data: Buffer): string {
     const now = Date.now();
-    const maxAgeMs = 10 * 60_000;
-    const maxBytes = 256 * 1024 * 1024;
-    const maxEntries = 16;
+    const maxAgeMs = 5 * 60_000;
+    const maxBytes = 64 * 1024 * 1024;
+    const maxEntries = 8;
 
     for (const [k, v] of this.lanConditions.entries()) {
       if (now - v.createdAt > maxAgeMs) {
@@ -778,7 +778,10 @@ export class WorkerAgent {
         this.cutoutEngine?.unload();
         this.h3VideoRunner?.unload();
         this.ttsRunner?.unload();
+        this.lanConditions.clear();
+        this.lanConditionBytes = 0;
         this.gpuScheduler.markUnloaded();
+        Bun.gc(false);
         this.logger.info("worker", "unloaded local VRAM models (image + cutout + video + tts) on gateway request");
       };
       if (this.gpuScheduler.depth === 0) {
