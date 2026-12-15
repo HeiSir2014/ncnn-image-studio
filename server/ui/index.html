@@ -3522,7 +3522,7 @@
         transform: translateY(105%);
         transition: transform 220ms var(--ease);
       }
-      .modal-side-handle {
+      .modal-side .modal-side-handle {
         display: block;
         width: 38px;
         height: 4px;
@@ -7048,7 +7048,6 @@
       const vidEl = $("viewer-video");
       if (isVid) {
         state.compareActive = false;
-        $("compare-toolbar").classList.add("hidden");
         $("compare-wrap").classList.add("hidden");
         const refFile = hasRefs ? refs[Math.min(state.compareRefIdx, refs.length - 1)] : null;
         if (state.viewingOriginal && refFile) {
@@ -7057,8 +7056,20 @@
           $("viewer-img").classList.remove("hidden");
           $("viewer-zoom-hud").classList.remove("hidden", "video-mode");
           $("viewer-img").src = `/files/refs/${encodeURIComponent(refFile)}`;
+          // Show a single 1-tap "返回视频" pill in compare-toolbar while inspecting a video keyframe
+          $("compare-toolbar").classList.remove("hidden");
+          $("compare-toggle-btn").classList.add("hidden");
+          $("compare-ref-pills").classList.add("hidden");
+          const origBtn = $("viewer-orig-toggle-btn");
+          if (origBtn) {
+            origBtn.classList.add("active");
+            origBtn.textContent = "🎬 返回视频";
+          }
         } else {
           state.viewingOriginal = false;
+          $("compare-toolbar").classList.add("hidden");
+          $("compare-toggle-btn").classList.remove("hidden");
+          $("compare-ref-pills").classList.remove("hidden");
           $("viewer-img").classList.add("hidden");
           $("viewer-zoom-hud").classList.remove("hidden");
           $("viewer-zoom-hud").classList.add("video-mode");
@@ -7072,6 +7083,8 @@
         });
         return;
       }
+      $("compare-toggle-btn").classList.remove("hidden");
+      $("compare-ref-pills").classList.remove("hidden");
       $("compare-toolbar").classList.toggle("hidden", !hasRefs);
       if (!hasRefs) {
         state.compareActive = false;
@@ -7174,6 +7187,7 @@
       }
       $("viewer-download").href = imgUrl;
       $("viewer-download").download = file;
+      $("viewer-download").textContent = isVid ? "下载视频" : "下载原图";
       $("viewer-counter").textContent = item.files.length > 1
         ? `${index + 1} / ${state.flatGallery.length} · 本批 ${item.files.indexOf(file) + 1}/${item.files.length}`
         : `${index + 1} / ${state.flatGallery.length}`;
@@ -7388,12 +7402,23 @@
           btn.onclick = () => {
             statusStage.classList.add("hidden");
             imgEl.classList.remove("hidden");
-            $("viewer-zoom-hud").classList.remove("hidden");
+            $("viewer-zoom-hud").classList.remove("hidden", "video-mode");
             resetViewerZoom(false);
             imgEl.src = `/files/refs/${encodeURIComponent(rf)}`;
+            if (isMobileViewport()) {
+              const modal = $("viewer-modal").querySelector(".modal");
+              modal?.classList.remove("mobile-details-open");
+              updateViewerFullscreenBtn();
+            }
           };
           refsGrid.appendChild(btn);
         });
+      } else if (Number(item.refCount || 0) > 0) {
+        refsWrap.classList.remove("hidden");
+        const note = document.createElement("div");
+        note.style.cssText = "font-size:12px;color:var(--text-3);line-height:1.5;";
+        note.textContent = `共输入 ${Number(item.refCount)} 张参考图（历史任务未留存原图缩略图，新生成任务将自动展示全部输入关键帧）`;
+        refsGrid.appendChild(note);
       } else {
         refsWrap.classList.add("hidden");
       }
@@ -7707,7 +7732,9 @@
     $("viewer-stage").addEventListener("touchstart", (e) => {
       if (state.compareActive || !$("viewer-modal").classList.contains("open")) return;
       if (isStageControl(e.target)) return;
+      const isVideoVisible = !$("viewer-video").classList.contains("hidden");
       if (e.touches.length === 2) {
+        if (isVideoVisible) return;
         e.preventDefault();
         const t0 = e.touches[0], t1 = e.touches[1];
         touchG.mode = "pinch";
@@ -7836,6 +7863,9 @@
               updateViewerFullscreenBtn();
               return;
             }
+          }
+          if (!$("viewer-video").classList.contains("hidden")) {
+            return;
           }
           const now = Date.now();
           const dt = now - touchG.lastTapTime;
