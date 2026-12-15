@@ -1,5 +1,6 @@
 #![deny(clippy::all)]
 
+mod audio_codec;
 mod c_abi;
 mod cli_backend;
 mod cutout_abi;

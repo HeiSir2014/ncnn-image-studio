@@ -7,9 +7,12 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
+audiopus = "0.2"
 libloading = "0.8"
+mp3lame-encoder = "0.2"
 napi = { version = "2", default-features = false, features = ["napi8", "async"] }
 napi-derive = "2"
+ogg = "0.9"
 uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ServerConfig } from "../config";
 import type { EngineDriver } from "../engines/driver";
 import type { H3VideoRunner } from "../engines/h3video_driver";
+import type { Qwen3TtsRunner } from "../engines/tts_driver";
 import type { EngineRegistry } from "../engines/registry";
 import { GpuScheduler } from "../gpu_scheduler";
 import type { HistoryStore } from "../history";
@@ -36,6 +37,11 @@ import {
   type VideoFrameHeader,
   type VideoProgressHeader,
   type VideoResultHeader,
+  type TtsDispatchHeader,
+  type TtsErrorHeader,
+  type TtsRefAudioHeader,
+  type TtsRefEmbeddingHeader,
+  type TtsResultHeader,
   type WorkerHelloHeader,
   type WorkerWelcomeHeader,
 } from "./protocol";
@@ -60,7 +66,9 @@ export class WorkerAgent {
   private readonly registry: EngineRegistry;
   private readonly cutoutEngine: NativeCutoutEngine | null;
   private readonly h3VideoRunner: H3VideoRunner | null;
+  private readonly ttsRunner: Qwen3TtsRunner | null;
   private readonly stagedVideoFrames = new Map<string, { first?: Buffer; last?: Buffer; refs: Buffer[]; audio?: Buffer }>();
+  private readonly stagedTtsInputs = new Map<string, { refAudio?: Buffer; refAudioExt?: string; embedding?: Buffer }>();
   private readonly activeVideoAborts = new Map<string, AbortController>();
   private readonly history: HistoryStore;
   private readonly logger: RotatingLogger;
@@ -226,6 +234,7 @@ export class WorkerAgent {
     registry: EngineRegistry;
     cutoutEngine?: NativeCutoutEngine | null;
     h3VideoRunner?: H3VideoRunner | null;
+    ttsRunner?: Qwen3TtsRunner | null;
     history: HistoryStore;
     logger: RotatingLogger;
   }) {
@@ -233,24 +242,40 @@ export class WorkerAgent {
     this.registry = opts.registry;
     this.cutoutEngine = opts.cutoutEngine ?? null;
     this.h3VideoRunner = opts.h3VideoRunner ?? null;
+    this.ttsRunner = opts.ttsRunner ?? null;
     this.history = opts.history;
     this.logger = opts.logger;
     this.sysMetrics = new SystemMetricsSampler(opts.cfg.staticDir);
     this.gpuScheduler = new GpuScheduler({
       onBeforeWorkloadSwitch: (prevKind, nextKind) => {
         if (nextKind === "video" && prevKind !== "video") {
-          this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout engines before H3-Video", {
+          this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout/tts engines before H3-Video", {
             prevKind,
             nextKind,
           });
           this.registry.unloadActive();
           this.cutoutEngine?.unload();
+          this.ttsRunner?.unload();
+        } else if (nextKind === "tts" && prevKind !== "tts") {
+          this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout/video engines before Qwen3-TTS", {
+            prevKind,
+            nextKind,
+          });
+          this.registry.unloadActive();
+          this.cutoutEngine?.unload();
+          this.h3VideoRunner?.unload();
         } else if (prevKind === "video" && nextKind !== "video") {
           this.logger.info("worker", "GPU VRAM handoff: unloading H3-Video --serve before image/cutout", {
             prevKind,
             nextKind,
           });
           this.h3VideoRunner?.unload();
+        } else if (prevKind === "tts" && nextKind !== "tts") {
+          this.logger.info("worker", "GPU VRAM handoff: unloading Qwen3-TTS before image/cutout", {
+            prevKind,
+            nextKind,
+          });
+          this.ttsRunner?.unload();
         }
       },
       onLog: (level, msg, meta) => this.logger[level]("worker", msg, meta),
@@ -309,6 +334,8 @@ export class WorkerAgent {
           outboxSize: this.outbox.size,
           controlnetAvailable: extras.controlnetAvailable,
           cutoutAvailable: Boolean(this.cutoutEngine),
+          ttsAvailable: Boolean(this.ttsRunner?.available),
+          ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
           availableLoras: extras.availableLoras,
           workerRoles: this.cfg.workerRoles,
           lanGroup: this.cfg.workerLanGroup || undefined,
@@ -320,6 +347,7 @@ export class WorkerAgent {
 
   stop(): void {
     this.stopped = true;
+    this.ttsRunner?.unload();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -541,6 +569,8 @@ export class WorkerAgent {
         activeJobId: this.gpuScheduler.activeJobId,
         controlnetAvailable: extras.controlnetAvailable,
         cutoutAvailable: Boolean(this.cutoutEngine),
+        ttsAvailable: Boolean(this.ttsRunner?.available),
+        ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
         availableLoras: extras.availableLoras,
         workerRoles: this.cfg.workerRoles,
         lanGroup: this.cfg.workerLanGroup || undefined,
@@ -747,8 +777,9 @@ export class WorkerAgent {
         this.registry.unloadActive();
         this.cutoutEngine?.unload();
         this.h3VideoRunner?.unload();
+        this.ttsRunner?.unload();
         this.gpuScheduler.markUnloaded();
-        this.logger.info("worker", "unloaded local VRAM models (image + cutout + video) on gateway request");
+        this.logger.info("worker", "unloaded local VRAM models (image + cutout + video + tts) on gateway request");
       };
       if (this.gpuScheduler.depth === 0) {
         doUnload();
@@ -771,6 +802,40 @@ export class WorkerAgent {
       const imgCopy = Buffer.from(payload);
       void this.gpuScheduler
         .schedule({ id: reqHdr.jobId, kind: "cutout" }, () => this.executeCutout(reqHdr, imgCopy))
+        .catch(() => {});
+      return;
+    }
+
+    if (header.type === "tts.ref_audio") {
+      const rh = header as TtsRefAudioHeader;
+      const staged = this.stagedTtsInputs.get(rh.jobId) ?? {};
+      staged.refAudio = Buffer.from(payload);
+      staged.refAudioExt = rh.ext;
+      this.stagedTtsInputs.set(rh.jobId, staged);
+      return;
+    }
+
+    if (header.type === "tts.ref_embedding") {
+      const eh = header as TtsRefEmbeddingHeader;
+      const staged = this.stagedTtsInputs.get(eh.jobId) ?? {};
+      staged.embedding = Buffer.from(payload);
+      this.stagedTtsInputs.set(eh.jobId, staged);
+      return;
+    }
+
+    if (header.type === "tts.dispatch") {
+      const th = header as TtsDispatchHeader;
+      void this.gpuScheduler
+        .schedule(
+          {
+            id: th.jobId,
+            kind: "tts",
+            onCancelQueued: () => {
+              this.stagedTtsInputs.delete(th.jobId);
+            },
+          },
+          () => this.executeTts(th)
+        )
         .catch(() => {});
       return;
     }
@@ -1377,6 +1442,78 @@ export class WorkerAgent {
     } finally {
       this.cancelledJobs.delete(job.jobId);
       this.activeVideoAborts.delete(job.jobId);
+    }
+  }
+
+  private async executeTts(job: TtsDispatchHeader): Promise<void> {
+    const staged = this.stagedTtsInputs.get(job.jobId);
+    this.stagedTtsInputs.delete(job.jobId);
+
+    if (!this.ttsRunner || !this.ttsRunner.available) {
+      this.sendReliable({
+        type: "tts.error",
+        jobId: job.jobId,
+        message: "Qwen3-TTS engine is not available on this worker",
+      } as TtsErrorHeader);
+      return;
+    }
+
+    this.logger.info("worker", "executing remote TTS job", {
+      jobId: job.jobId,
+      action: job.action,
+      voice: job.voice,
+      language: job.language,
+      textLen: job.text?.length ?? 0,
+      hasRefAudio: Boolean(staged?.refAudio),
+      hasEmbedding: Boolean(staged?.embedding),
+    });
+
+    try {
+      const result = await this.ttsRunner.run({
+        action: job.action,
+        modelSize: job.modelSize,
+        text: job.text,
+        voice: job.voice,
+        instruct: job.instruct,
+        language: job.language,
+        seed: job.seed,
+        chunkFrames: job.chunkFrames,
+        pronunciations: job.pronunciations,
+        refAudioBuffer: staged?.refAudio,
+        refAudioExt: staged?.refAudioExt,
+        refText: job.refText,
+        embeddingBuffer: staged?.embedding,
+        responseFormat: job.responseFormat,
+      });
+
+      const resHdr: TtsResultHeader = {
+        type: "tts.result",
+        jobId: job.jobId,
+        action: result.action,
+        contentType: result.contentType,
+        sampleRate: result.sampleRate,
+        durationMs: result.durationMs,
+        inferMs: result.inferMs,
+        backend: result.backend,
+        speakers: result.speakers,
+        customVoiceInstruct: result.customVoiceInstruct,
+      };
+      this.logger.info("worker", "remote TTS job completed", {
+        jobId: job.jobId,
+        action: result.action,
+        durationMs: result.durationMs,
+        inferMs: result.inferMs,
+        bytes: result.data.length,
+      });
+      this.sendReliable(resHdr, undefined, result.data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error("worker", "remote TTS job failed", { jobId: job.jobId, action: job.action, error: msg });
+      this.sendReliable({
+        type: "tts.error",
+        jobId: job.jobId,
+        message: msg,
+      } as TtsErrorHeader);
     }
   }
 }

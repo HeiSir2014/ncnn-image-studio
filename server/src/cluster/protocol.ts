@@ -1,5 +1,6 @@
 import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor } from "../engines/driver";
+import type { TtsAction, TtsAudioFormat, TtsCapabilities, TtsModelSize, TtsSpeakerInfo } from "../engines/tts_driver";
 import type { CutoutTimings, StageTimings } from "../types";
 
 export interface WorkerPresetInfo {
@@ -36,7 +37,12 @@ export type ClusterMessageType =
   | "video.progress"
   | "video.result"
   | "video.error"
-  | "video.cancel";
+  | "video.cancel"
+  | "tts.ref_audio"
+  | "tts.ref_embedding"
+  | "tts.dispatch"
+  | "tts.result"
+  | "tts.error";
 
 export interface EnvelopeHeader {
   type: ClusterMessageType;
@@ -100,6 +106,8 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   activeJobId?: string | null;
   controlnetAvailable?: boolean;
   cutoutAvailable?: boolean;
+  ttsAvailable?: boolean;
+  ttsCapabilities?: TtsCapabilities;
   availableLoras?: string[];
   workerRoles?: WorkerPipelineRole[];
   lanGroup?: string;
@@ -311,6 +319,54 @@ export interface VideoErrorHeader extends EnvelopeHeader {
 export interface VideoCancelHeader extends EnvelopeHeader {
   type: "video.cancel";
   jobId: string;
+}
+
+export interface TtsRefAudioHeader extends EnvelopeHeader {
+  type: "tts.ref_audio";
+  jobId: string;
+  ext?: string;
+}
+
+export interface TtsRefEmbeddingHeader extends EnvelopeHeader {
+  type: "tts.ref_embedding";
+  jobId: string;
+}
+
+export interface TtsDispatchHeader extends EnvelopeHeader {
+  type: "tts.dispatch";
+  jobId: string;
+  action: TtsAction;
+  modelSize?: TtsModelSize;
+  text?: string;
+  voice?: string;
+  instruct?: string;
+  language?: string;
+  seed?: number;
+  chunkFrames?: number;
+  pronunciations?: Record<string, string>;
+  refText?: string;
+  responseFormat?: TtsAudioFormat;
+  hasRefAudio?: boolean;
+  hasEmbedding?: boolean;
+}
+
+export interface TtsResultHeader extends EnvelopeHeader {
+  type: "tts.result";
+  jobId: string;
+  action: TtsAction;
+  contentType: string;
+  sampleRate: number;
+  durationMs: number;
+  inferMs: number;
+  backend: string;
+  speakers?: TtsSpeakerInfo[];
+  customVoiceInstruct?: boolean;
+}
+
+export interface TtsErrorHeader extends EnvelopeHeader {
+  type: "tts.error";
+  jobId: string;
+  message: string;
 }
 
 export interface DecodedEnvelope {

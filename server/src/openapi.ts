@@ -592,6 +592,193 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
           },
         },
       },
+      "/v1/audio/voices": {
+        get: {
+          tags: ["Audio & TTS"],
+          summary: "List Qwen3-TTS preset speakers, custom registered voices, and TTS worker capabilities",
+          responses: {
+            "200": {
+              description: "Available preset CustomVoice speakers (with instruct support) and saved custom voice_ids",
+            },
+          },
+        },
+      },
+      "/v1/audio/voices/{voiceId}": {
+        delete: {
+          tags: ["Audio & TTS"],
+          summary: "Delete a saved custom voice embedding by voice_id",
+          parameters: [{ name: "voiceId", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "Voice deleted" },
+            "404": { description: "Voice not found" },
+          },
+        },
+      },
+      "/v1/audio/speech": {
+        post: {
+          tags: ["Audio & TTS"],
+          summary: "OpenAI-compatible TTS synthesis powered by pure-Rust Qwen3-TTS (CustomVoice / VoiceDesign / VoiceClone)",
+          description: [
+            "Synthesizes 24 kHz speech via GPU-scheduled pure-Rust `qwen3-tts-candle` (zero Python).",
+            "Supports inline Chinese polyphone overrides `{display|spoken}` (e.g. `{重|崇}铸`) and `pronunciations` map.",
+            "Pass `return_url: true` (or `Accept: application/json`) to persist the audio under `/files/<name>.wav` and return its reusable URL (which can be fed directly into `POST /v1/videos/generations` `ref_audio`).",
+          ].join("\n"),
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["input"],
+                  properties: {
+                    model: {
+                      type: "string",
+                      default: "qwen3-tts",
+                      description: "`qwen3-tts` (CustomVoice or auto-clone if voice matches saved voice_id), `qwen3-tts-design`, or `qwen3-tts-clone`",
+                    },
+                    model_size: {
+                      type: "string",
+                      enum: ["0.6b", "1.7b"],
+                      description: "Model size: `0.6b` (faster, ~2.5 GB) or `1.7b` (higher fidelity + CustomVoice `instruct`, ~4.5 GB). VoiceDesign always uses 1.7B.",
+                    },
+                    input: { type: "string", description: "Text to synthesize (supports `{display|spoken}` inline homophone overrides)" },
+                    voice: { type: "string", default: "serena", description: "Preset speaker (`serena`, `vivian`, `uncle_fu`, `ryan`, `aiden`, `ono_anna`, `sohee`, `eric`, `dylan`) or saved `voice_id`" },
+                    instruct: { type: "string", description: "Natural-language style/emotion instruction (1.7B CustomVoice or VoiceDesign)" },
+                    language: { type: "string", default: "zh", description: "Target language (`zh`, `en`, `ja`, `ko`, etc.)" },
+                    response_format: { type: "string", enum: ["opus", "mp3", "wav", "pcm"], default: "opus", description: "Native Rust zero-FFmpeg codec: `opus` (~12x smaller 32kbps Ogg Opus, default), `mp3` (~6x smaller 64kbps), `wav` (uncompressed 24kHz), or `pcm`" },
+                    pronunciations: { type: "object", additionalProperties: { type: "string" }, description: "Optional dictionary overrides (`{\"阿房宫\": \"阿旁宫\"}`)" },
+                    seed: { type: "integer", description: "Optional RNG seed for VoiceDesign" },
+                    ref_audio: { type: "string", description: "Optional reference audio (`/files/...`, `asset:<id>`, URL, or data URI) for inline cloning" },
+                    ref_text: { type: "string", description: "Optional transcript of reference audio for ICL cloning" },
+                    embedding_url: { type: "string", description: "Optional `/files/<name>.bin` pre-extracted speaker embedding URL" },
+                    return_url: { type: "boolean", default: false, description: "If true, saves output under `/files/` and returns JSON `{ url, duration_ms, sample_rate, ... }`" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Raw audio (`audio/wav`, `audio/mpeg`, or `audio/pcm`) or JSON envelope when `return_url=true`" },
+            "503": { description: "No TTS-capable worker online" },
+          },
+        },
+      },
+      "/v1/audio/voice-design": {
+        post: {
+          tags: ["Audio & TTS"],
+          summary: "Create a novel voice & emotion from natural-language description (Qwen3-TTS 1.7B-VoiceDesign)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["text", "instruct"],
+                  properties: {
+                    text: { type: "string" },
+                    instruct: { type: "string", description: "Detailed voice timbre, age, gender, emotion, and pacing description" },
+                    language: { type: "string", default: "zh" },
+                    seed: { type: "integer" },
+                    pronunciations: { type: "object", additionalProperties: { type: "string" } },
+                    response_format: { type: "string", enum: ["opus", "mp3", "wav", "pcm"], default: "opus", description: "Native Rust zero-FFmpeg codec: `opus` (~12x smaller 32kbps Ogg Opus, default), `mp3` (~6x smaller 64kbps), `wav` (uncompressed 24kHz), or `pcm`" },
+                    return_url: { type: "boolean", default: false },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Audio binary or JSON URL envelope" },
+          },
+        },
+      },
+      "/v1/audio/voice-clone": {
+        post: {
+          tags: ["Audio & TTS"],
+          summary: "Zero-shot / Emotion-Bank voice cloning via reference audio, saved voice_id, or .bin embedding",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["text"],
+                  properties: {
+                    text: { type: "string" },
+                    language: { type: "string", default: "zh" },
+                    voice_id: { type: "string", description: "Saved voice_id registered via `/v1/audio/extract-embedding`" },
+                    embedding_url: { type: "string", description: "Reusable `/files/<name>.bin` embedding URL" },
+                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `asset:<id>`, URL, or data URI)" },
+                    ref_text: { type: "string", description: "Transcript of `ref_audio` for higher ICL fidelity" },
+                    pronunciations: { type: "object", additionalProperties: { type: "string" } },
+                    response_format: { type: "string", enum: ["opus", "mp3", "wav", "pcm"], default: "opus", description: "Native Rust zero-FFmpeg codec: `opus` (~12x smaller 32kbps Ogg Opus, default), `mp3` (~6x smaller 64kbps), `wav` (uncompressed 24kHz), or `pcm`" },
+                    return_url: { type: "boolean", default: false },
+                  },
+                },
+              },
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["text"],
+                  properties: {
+                    text: { type: "string" },
+                    language: { type: "string", default: "zh" },
+                    voice_id: { type: "string" },
+                    ref_audio: { type: "string", format: "binary" },
+                    ref_text: { type: "string" },
+                    embedding: { type: "string", format: "binary" },
+                    return_url: { type: "boolean" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Cloned audio binary or JSON URL envelope" },
+          },
+        },
+      },
+      "/v1/audio/extract-embedding": {
+        post: {
+          tags: ["Audio & TTS"],
+          summary: "Extract reusable .bin speaker embedding and optionally register it as a named voice_id",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["ref_audio"],
+                  properties: {
+                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `asset:<id>`, URL, or data URI)" },
+                    ref_text: { type: "string", description: "Transcript of the reference clip" },
+                    voice_id: { type: "string", description: "Optional unique ID (e.g. `xiaowei`) to register permanently on Gateway" },
+                    name: { type: "string", description: "Human-readable display name" },
+                    description: { type: "string" },
+                    language: { type: "string", default: "zh" },
+                  },
+                },
+              },
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["ref_audio"],
+                  properties: {
+                    ref_audio: { type: "string", format: "binary" },
+                    ref_text: { type: "string" },
+                    voice_id: { type: "string" },
+                    name: { type: "string" },
+                    description: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "JSON with `embedding_url`, `voice_id`, `bytes`, and `inference_ms`" },
+          },
+        },
+      },
       "/v1/files": {
         post: {
           tags: ["Files & Assets"],

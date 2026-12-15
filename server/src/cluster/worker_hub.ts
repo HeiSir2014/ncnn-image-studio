@@ -7,6 +7,7 @@ import type {
   VideoGenerateResult,
   VideoProgressEvent,
 } from "../engines/h3video_driver";
+import type { TtsCapabilities, TtsRequestOptions, TtsResult } from "../engines/tts_driver";
 import type { RotatingLogger } from "../logger";
 import type {
   CutoutOptions,
@@ -41,6 +42,11 @@ import {
   type VideoFrameHeader,
   type VideoProgressHeader,
   type VideoResultHeader,
+  type TtsDispatchHeader,
+  type TtsErrorHeader,
+  type TtsRefAudioHeader,
+  type TtsRefEmbeddingHeader,
+  type TtsResultHeader,
   type WorkerHelloHeader,
   type WorkerPresetInfo,
   type WorkerWelcomeHeader,
@@ -113,6 +119,15 @@ interface PendingVideo {
   createdAt: number;
 }
 
+interface PendingTts {
+  jobId: string;
+  resolve: (result: TtsResult) => void;
+  reject: (err: Error) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  createdAt: number;
+}
+
 interface WorkerSession {
   workerId: string;
   sessionId: string;
@@ -144,6 +159,8 @@ interface WorkerSession {
   activeJobId?: string | null;
   controlnetAvailable: boolean;
   cutoutAvailable: boolean;
+  ttsAvailable: boolean;
+  ttsCapabilities?: TtsCapabilities;
   availableLoras: string[];
   workerRoles: WorkerPipelineRole[];
   lanGroup: string;
@@ -169,6 +186,7 @@ interface WorkerSession {
   pendingEncodes: Map<string, PendingEncode>;
   pendingCutouts: Map<string, PendingCutout>;
   pendingVideos: Map<string, PendingVideo>;
+  pendingTts: Map<string, PendingTts>;
   cachedConditionKeys: Set<string>;
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -363,6 +381,13 @@ export class WorkerHub {
       vj.reject(new Error(reason));
     }
     session.pendingVideos.clear();
+    for (const tj of session.pendingTts.values()) {
+      if (tj.signal && tj.onAbort) {
+        tj.signal.removeEventListener("abort", tj.onAbort);
+      }
+      tj.reject(new Error(reason));
+    }
+    session.pendingTts.clear();
   }
 
   handleOpen(_ws: ServerWebSocket<WorkerSocketData>): void {
@@ -442,6 +467,10 @@ export class WorkerHub {
       if (header.activeJobId !== undefined) session.activeJobId = header.activeJobId ? String(header.activeJobId) : null;
       if (typeof header.controlnetAvailable === "boolean") session.controlnetAvailable = header.controlnetAvailable;
       if (typeof header.cutoutAvailable === "boolean") session.cutoutAvailable = header.cutoutAvailable;
+      if (typeof header.ttsAvailable === "boolean") session.ttsAvailable = header.ttsAvailable;
+      if (header.ttsCapabilities && typeof header.ttsCapabilities === "object") {
+        session.ttsCapabilities = header.ttsCapabilities as TtsCapabilities;
+      }
       if (Array.isArray(header.availableLoras)) session.availableLoras = header.availableLoras.map(String);
       if (Array.isArray(header.workerRoles) && header.workerRoles.length > 0) {
         session.workerRoles = header.workerRoles as WorkerPipelineRole[];
@@ -496,6 +525,10 @@ export class WorkerHub {
       this.onVideoResult(session, header as VideoResultHeader, payload);
     } else if (header.type === "video.error") {
       this.onVideoError(session, header as VideoErrorHeader);
+    } else if (header.type === "tts.result") {
+      this.onTtsResult(session, header as TtsResultHeader, payload);
+    } else if (header.type === "tts.error") {
+      this.onTtsError(session, header as TtsErrorHeader);
     }
   }
 
@@ -554,6 +587,8 @@ export class WorkerHub {
       existing.activeJobId = hello.activeJobId ?? existing.activeJobId;
       existing.controlnetAvailable = Boolean(hello.controlnetAvailable);
       existing.cutoutAvailable = Boolean(hello.cutoutAvailable);
+      existing.ttsAvailable = Boolean(hello.ttsAvailable);
+      if (hello.ttsCapabilities) existing.ttsCapabilities = hello.ttsCapabilities;
       existing.availableLoras = Array.isArray(hello.availableLoras) ? hello.availableLoras : existing.availableLoras;
       existing.workerRoles =
         Array.isArray(hello.workerRoles) && hello.workerRoles.length > 0
@@ -610,6 +645,8 @@ export class WorkerHub {
         activeJobId: hello.activeJobId ?? null,
         controlnetAvailable: Boolean(hello.controlnetAvailable),
         cutoutAvailable: Boolean(hello.cutoutAvailable),
+        ttsAvailable: Boolean(hello.ttsAvailable),
+        ttsCapabilities: hello.ttsCapabilities,
         availableLoras: Array.isArray(hello.availableLoras) ? hello.availableLoras : [],
         workerRoles:
           Array.isArray(hello.workerRoles) && hello.workerRoles.length > 0
@@ -637,6 +674,7 @@ export class WorkerHub {
         pendingEncodes: new Map(),
         pendingCutouts: new Map(),
         pendingVideos: new Map(),
+        pendingTts: new Map(),
         cachedConditionKeys: new Set(),
         graceTimer: null,
       };
@@ -1188,10 +1226,11 @@ export class WorkerHub {
       activeModelId: s.activeModelId ?? null,
       activeJobId: s.activeJobId ?? null,
       queuedJobs: Math.max(
-        s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size,
+        s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size + s.pendingTts.size,
         s.queuedJobs
       ),
-      pendingJobs: s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size,
+      pendingJobs:
+        s.pendingJobs.size + s.pendingVideos.size + s.pendingCutouts.size + s.pendingEncodes.size + s.pendingTts.size,
       rttMs: s.rttMs ?? null,
       connectedAt: s.connectedAt,
       uptimeSec: Math.max(0, Math.floor((now - s.connectedAt) / 1000)),
@@ -1207,6 +1246,8 @@ export class WorkerHub {
       outboxSize: s.outbox.size,
       controlnetAvailable: s.controlnetAvailable,
       cutoutAvailable: s.cutoutAvailable,
+      ttsAvailable: s.ttsAvailable,
+      ttsCapabilities: s.ttsCapabilities ?? null,
       availableLoras: s.availableLoras,
       workerRoles: s.workerRoles,
       lanGroup: s.lanGroup || null,
@@ -1225,6 +1266,9 @@ export class WorkerHub {
     const avgRttMs = rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : null;
     const controlnetAvailable = workers.some((w) => w.state === "online" && w.controlnetAvailable);
     const cutoutAvailable = workers.some((w) => w.state === "online" && w.cutoutAvailable);
+    const ttsAvailable = workers.some((w) => w.state === "online" && w.ttsAvailable);
+    const ttsCapabilities =
+      workers.find((w) => w.state === "online" && w.ttsAvailable && w.ttsCapabilities)?.ttsCapabilities ?? null;
     const availableLoras = [...new Set(workers.flatMap((w) => w.availableLoras || []))];
     const modelAvailability: Record<string, number> = {};
     for (const s of this.sessions.values()) {
@@ -1246,6 +1290,8 @@ export class WorkerHub {
       controlnetAvailable,
       cutoutAvailable,
       videoAvailable,
+      ttsAvailable,
+      ttsCapabilities,
       availableLoras,
       modelAvailability,
       workers,
@@ -2001,6 +2047,149 @@ export class WorkerHub {
         refCount: refs.length,
         hasFirstFrame: Boolean(options.firstFrameBuffer && options.firstFrameBuffer.length > 0),
         hasLastFrame: Boolean(options.lastFrameBuffer && options.lastFrameBuffer.length > 0),
+      };
+      this.sendReliable(session, dispatchHdr);
+    });
+  }
+
+  hasTtsWorker(): boolean {
+    for (const s of this.sessions.values()) {
+      if (s.state === "online" && !s.draining && s.ttsAvailable) return true;
+    }
+    return false;
+  }
+
+  getTtsCapabilities(): TtsCapabilities | null {
+    for (const s of this.sessions.values()) {
+      if (s.state === "online" && !s.draining && s.ttsAvailable && s.ttsCapabilities) {
+        return s.ttsCapabilities;
+      }
+    }
+    return null;
+  }
+
+  private onTtsResult(session: WorkerSession, header: TtsResultHeader, payload: Buffer): void {
+    const pending = session.pendingTts.get(header.jobId);
+    if (!pending) return;
+    session.pendingTts.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    session.completedJobs += 1;
+    pending.resolve({
+      action: header.action,
+      data: Buffer.from(payload),
+      contentType: header.contentType,
+      sampleRate: header.sampleRate,
+      durationMs: header.durationMs,
+      inferMs: header.inferMs,
+      backend: `${header.backend}@${session.workerId}`,
+      speakers: header.speakers,
+      customVoiceInstruct: header.customVoiceInstruct,
+      workerId: session.workerId,
+    });
+  }
+
+  private onTtsError(session: WorkerSession, header: TtsErrorHeader): void {
+    const pending = session.pendingTts.get(header.jobId);
+    if (!pending) return;
+    session.pendingTts.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    session.failedJobs += 1;
+    this.logger?.error("cluster", "tts job failed", {
+      jobId: header.jobId,
+      workerId: session.workerId,
+      error: header.message,
+    });
+    pending.reject(new Error(header.message || "Worker TTS synthesis failed"));
+  }
+
+  async dispatchTtsJob(options: TtsRequestOptions): Promise<TtsResult> {
+    if (options.signal?.aborted) {
+      throw new Error("cancelled");
+    }
+    const candidates = [...this.sessions.values()].filter(
+      (s) => s.state === "online" && !s.draining && s.ttsAvailable
+    );
+    if (candidates.length === 0) {
+      throw new Error("No online GPU worker with Qwen3-TTS available");
+    }
+    candidates.sort((a, b) => {
+      const loadA =
+        a.pendingVideos.size * 90_000 +
+        (a.pendingJobs.size + a.pendingEncodes.size) * 15_000 +
+        a.pendingTts.size * 2_000 +
+        a.pendingCutouts.size * 500;
+      const loadB =
+        b.pendingVideos.size * 90_000 +
+        (b.pendingJobs.size + b.pendingEncodes.size) * 15_000 +
+        b.pendingTts.size * 2_000 +
+        b.pendingCutouts.size * 500;
+      return loadA - loadB || (a.rttMs ?? 20) - (b.rttMs ?? 20);
+    });
+
+    const session = candidates[0];
+    const jobId = crypto.randomUUID();
+    this.logger?.info("cluster", "scheduled tts job", {
+      jobId,
+      action: options.action,
+      voice: options.voice,
+      workerId: session.workerId,
+    });
+
+    return await new Promise<TtsResult>((resolve, reject) => {
+      const pending: PendingTts = {
+        jobId,
+        resolve,
+        reject,
+        signal: options.signal,
+        createdAt: Date.now(),
+      };
+      if (options.signal) {
+        const onAbort = () => {
+          if (session.pendingTts.delete(jobId)) {
+            reject(new Error("cancelled"));
+          }
+        };
+        pending.onAbort = onAbort;
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      session.pendingTts.set(jobId, pending);
+
+      if (options.refAudioBuffer && options.refAudioBuffer.length > 0) {
+        const rh: TtsRefAudioHeader = {
+          type: "tts.ref_audio",
+          jobId,
+          ext: options.refAudioExt,
+        };
+        this.sendReliable(session, rh, options.refAudioBuffer);
+      }
+      if (options.embeddingBuffer && options.embeddingBuffer.length > 0) {
+        const eh: TtsRefEmbeddingHeader = {
+          type: "tts.ref_embedding",
+          jobId,
+        };
+        this.sendReliable(session, eh, options.embeddingBuffer);
+      }
+
+      const dispatchHdr: TtsDispatchHeader = {
+        type: "tts.dispatch",
+        jobId,
+        action: options.action,
+        modelSize: options.modelSize,
+        text: options.text,
+        voice: options.voice,
+        instruct: options.instruct,
+        language: options.language,
+        seed: options.seed,
+        chunkFrames: options.chunkFrames,
+        pronunciations: options.pronunciations,
+        refText: options.refText,
+        responseFormat: options.responseFormat,
+        hasRefAudio: Boolean(options.refAudioBuffer && options.refAudioBuffer.length > 0),
+        hasEmbedding: Boolean(options.embeddingBuffer && options.embeddingBuffer.length > 0),
       };
       this.sendReliable(session, dispatchHdr);
     });

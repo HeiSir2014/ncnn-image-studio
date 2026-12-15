@@ -17,7 +17,7 @@
  *  - Queued tasks can be cancelled instantaneously (via `cancel(id)` or `AbortSignal`).
  */
 
-export type GpuWorkloadKind = "image" | "encode" | "cutout" | "video";
+export type GpuWorkloadKind = "image" | "encode" | "cutout" | "video" | "tts";
 
 export interface GpuTaskOptions {
   id: string;
@@ -110,7 +110,7 @@ export class GpuScheduler {
       return Promise.reject(new Error("cancelled"));
     }
 
-    const defaultPriority = opts.kind === "cutout" || opts.kind === "encode" ? 10 : 0;
+    const defaultPriority = opts.kind === "cutout" || opts.kind === "encode" || opts.kind === "tts" ? 10 : 0;
     const priority = opts.priority ?? defaultPriority;
 
     return new Promise<T>((resolve, reject) => {

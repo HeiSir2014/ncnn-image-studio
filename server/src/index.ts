@@ -9,6 +9,7 @@ import { capabilitiesForFamily, WorkerHub, type WorkerSocketData } from "./clust
 import { hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
+import { Qwen3TtsRunner } from "./engines/tts_driver";
 import { EngineRegistry } from "./engines/registry";
 import { GpuScheduler } from "./gpu_scheduler";
 import { HistoryStore } from "./history";
@@ -25,6 +26,15 @@ import {
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
+import {
+  handleAudioSpeech,
+  handleDeleteTtsVoice,
+  handleExtractEmbedding,
+  handleTtsVoices,
+  handleVoiceClone,
+  handleVoiceDesign,
+  type TtsExecutor,
+} from "./routes/tts";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
 import type { NativeCutoutEngine } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
@@ -39,9 +49,9 @@ if (cfg.desktopMode && process.platform === "win32") {
   }
 }
 
-const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm)$/i;
+const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm|opus|ogg|wav|mp3|pcm|bin)$/i;
 const SAFE_STATIC_VIDEO_THUMB_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
-const SAFE_STATIC_REF_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp|wav|mp3|webm|ogg|flac|m4a)$/i;
+const SAFE_STATIC_REF_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp|wav|mp3|opus|webm|ogg|flac|m4a)$/i;
 const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024;
 const inflightThumbs = new Map<string, Promise<boolean>>();
 const hasExplicitDataDir = Boolean(process.env.QI_DATA_DIR?.trim());
@@ -154,11 +164,28 @@ if (cfg.role === "worker") {
     },
     onLog: (level, msg) => logger[level]("h3video", msg),
   });
+  const ttsRunner = new Qwen3TtsRunner({
+    binPath: cfg.ttsBinPath,
+    baseModelDir: cfg.ttsBaseModelDir,
+    base06bDir: cfg.ttsBase06bDir,
+    base17bDir: cfg.ttsBase17bDir,
+    customVoiceModelDir: cfg.ttsCustomVoiceModelDir,
+    customVoice06bDir: cfg.ttsCustomVoice06bDir,
+    customVoice17bDir: cfg.ttsCustomVoice17bDir,
+    voiceDesignModelDir: cfg.ttsVoiceDesignModelDir,
+    pronunciationsFile: cfg.ttsPronunciationsFile,
+    device: cfg.ttsDevice,
+    port: cfg.ttsPort,
+    idleUnloadSec: cfg.ttsIdleUnloadSec,
+    externalUrl: cfg.ttsExternalUrl,
+    onLog: (level, msg) => logger[level]("tts", msg),
+  });
   const agent = new WorkerAgent({
     cfg,
     registry,
     cutoutEngine,
     h3VideoRunner: h3VideoRunner.available ? h3VideoRunner : null,
+    ttsRunner: ttsRunner.available ? ttsRunner : null,
     history,
     logger,
   });
@@ -168,6 +195,7 @@ if (cfg.role === "worker") {
     logger.info("worker", "shutting down worker agent");
     agent.stop();
     h3VideoRunner.unload();
+    ttsRunner.unload();
     registry.unloadActive();
     cutoutEngine?.unload();
     process.exit(0);
@@ -180,6 +208,7 @@ if (cfg.role === "worker") {
     gatewayUrl: cfg.gatewayUrl,
     presets: registry.listPresets().map((p) => p.id),
     cutoutAvailable: Boolean(cutoutEngine),
+    ttsAvailable: ttsRunner.available,
     dbPath,
     staticDir: cfg.staticDir,
     logDir,
@@ -289,23 +318,58 @@ if (cfg.role === "worker") {
         })
       : null;
 
+  const localTtsRunner =
+    cfg.role === "standalone"
+      ? new Qwen3TtsRunner({
+          binPath: cfg.ttsBinPath,
+          baseModelDir: cfg.ttsBaseModelDir,
+          base06bDir: cfg.ttsBase06bDir,
+          base17bDir: cfg.ttsBase17bDir,
+          customVoiceModelDir: cfg.ttsCustomVoiceModelDir,
+          customVoice06bDir: cfg.ttsCustomVoice06bDir,
+          customVoice17bDir: cfg.ttsCustomVoice17bDir,
+          voiceDesignModelDir: cfg.ttsVoiceDesignModelDir,
+          pronunciationsFile: cfg.ttsPronunciationsFile,
+          device: cfg.ttsDevice,
+          port: cfg.ttsPort,
+          idleUnloadSec: cfg.ttsIdleUnloadSec,
+          externalUrl: cfg.ttsExternalUrl,
+          onLog: (level, msg) => logger[level]("tts", msg),
+        })
+      : null;
+
   const localGpuScheduler =
     cfg.role === "standalone"
       ? new GpuScheduler({
           onBeforeWorkloadSwitch: (prevKind, nextKind) => {
             if (nextKind === "video" && prevKind !== "video") {
-              logger.info("gpu", "Standalone VRAM handoff: unloading image/cutout engines before H3-Video", {
+              logger.info("gpu", "Standalone VRAM handoff: unloading image/cutout/tts engines before H3-Video", {
                 prevKind,
                 nextKind,
               });
               localRegistry?.unloadActive();
               localCutout?.unload();
+              localTtsRunner?.unload();
+            } else if (nextKind === "tts" && prevKind !== "tts") {
+              logger.info("gpu", "Standalone VRAM handoff: unloading image/cutout/video engines before Qwen3-TTS", {
+                prevKind,
+                nextKind,
+              });
+              localRegistry?.unloadActive();
+              localCutout?.unload();
+              localVideoRunner?.unload();
             } else if (prevKind === "video" && nextKind !== "video") {
               logger.info("gpu", "Standalone VRAM handoff: unloading H3-Video --serve before image/cutout", {
                 prevKind,
                 nextKind,
               });
               localVideoRunner?.unload();
+            } else if (prevKind === "tts" && nextKind !== "tts") {
+              logger.info("gpu", "Standalone VRAM handoff: unloading Qwen3-TTS before image/cutout", {
+                prevKind,
+                nextKind,
+              });
+              localTtsRunner?.unload();
             }
           },
           onLog: (level, msg, meta) => logger[level]("gpu", msg, meta),
@@ -447,7 +511,7 @@ if (cfg.role === "worker") {
         }
 
         // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/cutout", "/works", "/tasks", "/assets", "/models", "/settings", "/dashboard", "/nodes", "/docs"]);
+        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/tts", "/cutout", "/works", "/tasks", "/assets", "/models", "/settings", "/dashboard", "/nodes", "/docs"]);
         if (req.method === "GET" && url.pathname === "/ui/3dbox.js") {
           const jsFile = Bun.file(path.join(uiDir, "3dbox.js"));
           if (await jsFile.exists()) {
@@ -1377,6 +1441,16 @@ if (cfg.role === "worker") {
           }
           if (/\.(mp4|webm)$/i.test(filename)) {
             baseHeaders["Accept-Ranges"] = "bytes";
+          } else if (filename.toLowerCase().endsWith(".opus")) {
+            baseHeaders["Content-Type"] = "audio/ogg; codecs=opus";
+          } else if (filename.toLowerCase().endsWith(".ogg")) {
+            baseHeaders["Content-Type"] = "audio/ogg";
+          } else if (filename.toLowerCase().endsWith(".mp3")) {
+            baseHeaders["Content-Type"] = "audio/mpeg";
+          } else if (filename.toLowerCase().endsWith(".wav")) {
+            baseHeaders["Content-Type"] = "audio/wav";
+          } else if (filename.toLowerCase().endsWith(".bin")) {
+            baseHeaders["Content-Type"] = "application/octet-stream";
           }
           return new Response(file, { headers: baseHeaders });
         }
@@ -1486,6 +1560,47 @@ if (cfg.role === "worker") {
           return await handleVideoLastFrame(req, effectiveCfg);
         }
 
+        const getTtsExecutor = (): TtsExecutor | null => {
+          if (hub) {
+            return hub.hasTtsWorker() ? (opts) => hub.dispatchTtsJob(opts) : null;
+          }
+          if (localTtsRunner?.available) {
+            return (opts) =>
+              localGpuScheduler!.schedule(
+                { id: crypto.randomUUID(), kind: "tts", signal: opts.signal },
+                () => localTtsRunner.run(opts)
+              );
+          }
+          return null;
+        };
+
+        if (req.method === "GET" && url.pathname === "/v1/audio/voices") {
+          return await handleTtsVoices(req, effectiveCfg, () =>
+            hub ? hub.getTtsCapabilities() : localTtsRunner?.available ? localTtsRunner.capabilities : null
+          );
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/v1/audio/voices/")) {
+          const voiceId = url.pathname.slice("/v1/audio/voices/".length);
+          return await handleDeleteTtsVoice(voiceId, effectiveCfg);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/audio/speech") {
+          return await handleAudioSpeech(req, getTtsExecutor(), effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/audio/voice-design") {
+          return await handleVoiceDesign(req, getTtsExecutor(), effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/audio/voice-clone") {
+          return await handleVoiceClone(req, getTtsExecutor(), effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/audio/extract-embedding") {
+          return await handleExtractEmbedding(req, getTtsExecutor(), effectiveCfg, logger);
+        }
+
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -1502,6 +1617,7 @@ if (cfg.role === "worker") {
 
   const shutdownStandalone = () => {
     localVideoRunner?.unload();
+    localTtsRunner?.unload();
     localRegistry?.unloadActive();
     localCutout?.unload();
     process.exit(0);

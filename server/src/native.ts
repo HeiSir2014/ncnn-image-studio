@@ -15,6 +15,9 @@ interface NativeAddonModule {
   QwenEngine: new (config: EngineConfig) => NativeQwenEngine;
   CutoutEngine?: new (config: CutoutEngineConfig) => NativeCutoutEngine;
   setLogHandler?: (cb: ((entry: NativeLogEntry) => void) | null) => void;
+  encodePcm16ToOpus?: (pcm: Buffer, sampleRate: number, bitrateBps?: number) => Buffer;
+  encodePcm16ToMp3?: (pcm: Buffer, sampleRate: number, bitrateKbps?: number) => Buffer;
+  decodeOpusToWav?: (oggOpus: Buffer) => Buffer;
 }
 
 let cachedAddon: NativeAddonModule | null = null;
@@ -66,4 +69,28 @@ export function createNativeCutoutEngine(config: CutoutEngineConfig): NativeCuto
     throw new Error("Native addon does not export CutoutEngine (rebuild server/native)");
   }
   return new addon.CutoutEngine(config);
+}
+
+export function encodePcm16ToOpus(pcm: Buffer, sampleRate = 24000, bitrateBps = 32000): Buffer {
+  const addon = loadAddon();
+  if (typeof addon.encodePcm16ToOpus !== "function") {
+    throw new Error("Native addon does not export encodePcm16ToOpus (rebuild server/native)");
+  }
+  return addon.encodePcm16ToOpus(pcm, sampleRate, bitrateBps);
+}
+
+export function encodePcm16ToMp3(pcm: Buffer, sampleRate = 24000, bitrateKbps = 64): Buffer {
+  const addon = loadAddon();
+  if (typeof addon.encodePcm16ToMp3 !== "function") {
+    throw new Error("Native addon does not export encodePcm16ToMp3 (rebuild server/native)");
+  }
+  return addon.encodePcm16ToMp3(pcm, sampleRate, bitrateKbps);
+}
+
+export function decodeOpusToWav(oggOpus: Buffer): Buffer {
+  const addon = loadAddon();
+  if (typeof addon.decodeOpusToWav !== "function") {
+    throw new Error("Native addon does not export decodeOpusToWav (rebuild server/native)");
+  }
+  return addon.decodeOpusToWav(oggOpus);
 }

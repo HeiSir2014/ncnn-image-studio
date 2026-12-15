@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <script>
     (function () {
-      var valid = ["create", "cutout", "works", "tasks", "dashboard", "nodes", "docs"];
+      var valid = ["create", "3dbox", "video", "tts", "cutout", "works", "tasks", "assets", "dashboard", "nodes", "docs"];
       var clean = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
         .replace(/^\/+|\/+$/g, "")
@@ -360,6 +360,7 @@
     html[data-view="create"] .nav-btn[data-view="create"],
     html[data-view="3dbox"] .nav-btn[data-view="3dbox"],
     html[data-view="video"] .nav-btn[data-view="video"],
+    html[data-view="tts"] .nav-btn[data-view="tts"],
     html[data-view="cutout"] .nav-btn[data-view="cutout"],
     html[data-view="works"] .nav-btn[data-view="works"],
     html[data-view="tasks"] .nav-btn[data-view="tasks"],
@@ -377,6 +378,7 @@
     html[data-view]:not([data-view="create"]) #view-create,
     html[data-view]:not([data-view="3dbox"]) #view-3dbox,
     html[data-view]:not([data-view="video"]) #view-video,
+    html[data-view]:not([data-view="tts"]) #view-tts,
     html[data-view]:not([data-view="cutout"]) #view-cutout,
     html[data-view]:not([data-view="works"]) #view-works,
     html[data-view]:not([data-view="tasks"]) #view-tasks,
@@ -387,6 +389,42 @@
     html[data-view]:not([data-view="nodes"]) #view-nodes,
     html[data-view]:not([data-view="docs"]) #view-docs {
       display: none !important;
+    }
+
+    /* TTS Studio */
+    #view-tts .container { padding-bottom: 40px; }
+    .tts-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr); gap: 18px; align-items: start; }
+    .tts-card { min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .tts-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+    .tts-tab { min-width: 0; border: 0; background: transparent; color: var(--text-2); padding: 8px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tts-tab.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(99,102,241,.28); }
+    .tts-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .tts-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .tts-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .tts-field label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+    .tts-field input, .tts-field select, .tts-field textarea { width: 100%; min-width: 0; box-sizing: border-box; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; font-size: 13px; font-family: inherit; }
+    .tts-field textarea { resize: vertical; min-height: 82px; line-height: 1.5; }
+    .tts-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tts-chip { font-size: 11px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
+    .tts-chip:hover { border-color: var(--accent); color: var(--text); }
+    .tts-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--text-2); }
+    .tts-meta span { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 3px 8px; }
+    .tts-voice-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .tts-voice-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+    .tts-voice-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .tts-voice-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tts-voice-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tts-history-item { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+    .tts-history-item audio { width: 100%; height: 34px; }
+    @media (max-width: 900px) {
+      #view-tts { max-width: 100vw; overflow-x: hidden; }
+      #view-tts .container { max-width: 100%; box-sizing: border-box; padding: 14px 12px 92px; overflow-x: hidden; }
+      #view-tts .page-head { flex-wrap: wrap; gap: 6px; }
+      #view-tts .sub-count { white-space: normal; word-break: break-word; }
+      #tts-nav-badge { display: none !important; }
+      .tts-grid, .tts-row, .tts-row-3 { grid-template-columns: minmax(0, 1fr); }
+      .tts-card { padding: 12px; }
+      .tts-tab { font-size: 12px; padding: 7px 4px; }
     }
 
     /* 3D Box Stage & Desktop Shell */
@@ -4692,6 +4730,7 @@
       <button class="nav-btn" data-view="create"><span class="nav-btn-main"><span class="nav-ic">✨</span><span class="nav-lb">创作</span></span></button>
       <button class="nav-btn" data-view="3dbox"><span class="nav-btn-main"><span class="nav-ic">🧊</span><span class="nav-lb">3D 舞台</span></span><span class="badge">Box</span></button>
       <button class="nav-btn" data-view="video"><span class="nav-btn-main"><span class="nav-ic">🎬</span><span class="nav-lb">视频工坊</span></span><span class="badge hidden" id="video-nav-badge">H3</span></button>
+      <button class="nav-btn" data-view="tts"><span class="nav-btn-main"><span class="nav-ic">🎙️</span><span class="nav-lb">语音工坊</span></span><span class="badge" id="tts-nav-badge">TTS</span></button>
       <button class="nav-btn" data-view="cutout"><span class="nav-btn-main"><span class="nav-ic">✂️</span><span class="nav-lb">抠图</span></span></button>
       <div class="sidebar-divider"></div>
       <button class="nav-btn" data-view="works"><span class="nav-btn-main"><span class="nav-ic">🖼️</span><span class="nav-lb">作品库</span></span><span class="badge" id="works-count">0</span></button>
@@ -5072,6 +5111,171 @@
                 <a id="vid-movie-dl" class="btn ghost sm" download>⬇️ 下载成片 MP4</a>
               </div>
               <video id="vid-movie-player" class="vid-player" controls playsinline preload="metadata"></video>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TTS STUDIO VIEW -->
+      <section id="view-tts" class="view-scroll">
+        <div class="container">
+          <div class="page-head">
+            <h1>🎙️ 语音工坊</h1>
+            <span class="sub-count">Qwen3-TTS · 纯 Rust 零 Python · Ogg Opus 12× 压缩</span>
+            <span class="badge" id="tts-status-badge" style="margin-left:4px;">检测中...</span>
+          </div>
+          <div class="tts-grid">
+            <div class="tts-card">
+              <div class="tts-tabs" role="tablist">
+                <button type="button" class="tts-tab active" data-tts-mode="design">🎭 声音设计</button>
+                <button type="button" class="tts-tab" data-tts-mode="clone">🧬 声音克隆</button>
+                <button type="button" class="tts-tab" data-tts-mode="custom">🗣️ 预设音色</button>
+              </div>
+
+              <div class="tts-row-3">
+                <div class="tts-field">
+                  <label for="tts-model-size">模型尺寸</label>
+                  <select id="tts-model-size">
+                    <option value="1.7b" selected>1.7B（高保真 / 指令）</option>
+                    <option value="0.6b">0.6B（极速 / 低显存）</option>
+                  </select>
+                </div>
+                <div class="tts-field">
+                  <label for="tts-lang">语种</label>
+                  <select id="tts-lang">
+                    <option value="zh" selected>中文 (zh)</option>
+                    <option value="en">English (en)</option>
+                    <option value="ja">日本語 (ja)</option>
+                    <option value="ko">한국어 (ko)</option>
+                  </select>
+                </div>
+                <div class="tts-field">
+                  <label for="tts-format">输出格式</label>
+                  <select id="tts-format">
+                    <option value="opus" selected>Opus（32k · 12×省流）</option>
+                    <option value="mp3">MP3（64k · 全平台）</option>
+                    <option value="wav">WAV（24kHz 无损）</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Mode 1: VoiceDesign -->
+              <div id="tts-panel-design" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="tts-field">
+                  <label for="tts-design-instruct">声音与情绪描述（VoiceDesign 1.7B）</label>
+                  <textarea id="tts-design-instruct" placeholder="例如：温润沉稳的年轻女教师，语速克制舒缓，带着坚定与力量感。">温润沉稳的年轻女教师，语速克制舒缓，带着坚定与力量感。</textarea>
+                  <div class="tts-chips">
+                    <button type="button" class="tts-chip" data-tts-preset="温润沉稳的年轻女教师，语速克制舒缓，带着坚定与力量感。">温柔女教师</button>
+                    <button type="button" class="tts-chip" data-tts-preset="低沉浑厚的中年男性纪录片旁白，吐字清晰，富有历史沧桑感。">纪录片旁白</button>
+                    <button type="button" class="tts-chip" data-tts-preset="低沉沙哑的中年男性，压抑着愤怒，语速缓慢沉稳。">沉郁武侠大侠</button>
+                    <button type="button" class="tts-chip" data-tts-preset="清脆活泼的年轻少女，语气轻快自然，带着真诚的笑意。">元气少女</button>
+                  </div>
+                </div>
+                <div class="tts-row">
+                  <div class="tts-field">
+                    <label for="tts-design-seed">随机种子（可选）</label>
+                    <input type="number" id="tts-design-seed" placeholder="留空随机，固定种子可复现音色" />
+                  </div>
+                  <div class="tts-field" style="justify-content:flex-end;">
+                    <span style="font-size:11px;color:var(--text-3);">💡 VoiceDesign 固定使用 1.7B 权重，生成的音频可直接拖入克隆音色库。</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mode 2: VoiceClone -->
+              <div id="tts-panel-clone" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="tts-row">
+                  <div class="tts-field">
+                    <label for="tts-clone-voice-id">从已存音色库选择（零上传秒切）</label>
+                    <select id="tts-clone-voice-id">
+                      <option value="">-- 使用下方上传的参考音频 --</option>
+                    </select>
+                  </div>
+                  <div class="tts-field">
+                    <label for="tts-clone-file">或上传参考音频（WAV / Opus / MP3）</label>
+                    <input type="file" id="tts-clone-file" accept="audio/*,.wav,.opus,.ogg,.mp3,.m4a" />
+                  </div>
+                </div>
+                <div class="tts-field">
+                  <label for="tts-clone-reftext">参考音频对应的台词文本（ICL 克隆填写可显著提升还原度）</label>
+                  <input type="text" id="tts-clone-reftext" placeholder="可选：输入参考音频里说的原话..." />
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;">
+                  <input type="text" id="tts-save-voice-id" placeholder="音色 ID（如 xiaowei）" style="flex:1;min-width:120px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;" />
+                  <input type="text" id="tts-save-voice-name" placeholder="显示名称（如 小薇）" style="flex:1;min-width:120px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;" />
+                  <button type="button" class="btn ghost sm" id="tts-extract-save-btn">💾 提取并保存到音色库</button>
+                </div>
+              </div>
+
+              <!-- Mode 3: CustomVoice -->
+              <div id="tts-panel-custom" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="tts-row">
+                  <div class="tts-field">
+                    <label for="tts-custom-speaker">预设发言人（9 位）</label>
+                    <select id="tts-custom-speaker">
+                      <option value="serena">serena（温柔女声）</option>
+                      <option value="vivian">vivian（知性女声）</option>
+                      <option value="uncle_fu">uncle_fu（沉稳大叔）</option>
+                      <option value="ryan">ryan（磁性男声）</option>
+                      <option value="aiden">aiden（青年男声）</option>
+                      <option value="ono_anna">ono_anna（日语女声）</option>
+                      <option value="sohee">sohee（韩语女声）</option>
+                      <option value="eric">eric（清晰男声）</option>
+                      <option value="dylan">dylan（播音男声）</option>
+                    </select>
+                  </div>
+                  <div class="tts-field">
+                    <label for="tts-custom-instruct">情绪 / 风格指令（仅 1.7B 生效）</label>
+                    <input type="text" id="tts-custom-instruct" placeholder="可选：如 温柔轻声、激动振奋、沉稳缓慢" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="tts-field">
+                <label for="tts-text">合成台词文本（支持多音字内联注音 <code>{重|崇}铸</code>、<code>{单于|善玉}</code>）</label>
+                <textarea id="tts-text" placeholder="输入需要配音的台词...">天下兴亡，匹夫有责。今天我们一起见证纯本地零 Python 的语音合成。</textarea>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <span id="tts-run-hint" style="font-size:12px;color:var(--text-3);">Worker 自动调度单卡显存（Image / Video / TTS 互斥零冲突）</span>
+                <button type="button" class="btn primary" id="tts-generate-btn">🎙️ 生成语音</button>
+              </div>
+            </div>
+
+            <!-- Right column: Result Player & Voice Bank -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div class="tts-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <strong style="font-size:14px;">🔊 试听与导出</strong>
+                  <span id="tts-latest-badge" class="badge">等待生成</span>
+                </div>
+                <div id="tts-latest-empty" style="font-size:12px;color:var(--text-3);padding:18px 0;text-align:center;">
+                  在左侧输入台词并点击「生成语音」，结果将在此实时试听
+                </div>
+                <div id="tts-latest-box" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+                  <audio id="tts-latest-audio" controls style="width:100%;"></audio>
+                  <div class="tts-meta" id="tts-latest-meta"></div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <a id="tts-latest-dl" class="btn ghost sm" download>⬇️ 下载音频</a>
+                    <button type="button" class="btn ghost sm" id="tts-copy-url-btn">📋 复制 /files/ 链接</button>
+                    <button type="button" class="btn ghost sm" id="tts-use-as-clone-btn">🧬 用作克隆参考</button>
+                  </div>
+                </div>
+                <div id="tts-history-wrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;border-top:1px solid var(--border);padding-top:10px;">
+                  <span style="font-size:12px;font-weight:600;color:var(--text-2);">本次会话历史</span>
+                  <div id="tts-history-list" style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;"></div>
+                </div>
+              </div>
+
+              <div class="tts-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <strong style="font-size:14px;">📚 自定义音色库（Voice Bank）</strong>
+                  <button type="button" class="btn ghost sm" id="tts-refresh-voices-btn">🔄 刷新</button>
+                </div>
+                <div id="tts-voice-list" class="tts-voice-list">
+                  <div style="font-size:12px;color:var(--text-3);">加载中...</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -6233,7 +6437,7 @@
       setTimeout(() => el.remove(), 3200);
     }
 
-    const VALID_VIEWS = ["create", "3dbox", "video", "cutout", "works", "tasks", "assets", "models", "settings", "dashboard", "nodes", "docs"];
+    const VALID_VIEWS = ["create", "3dbox", "video", "tts", "cutout", "works", "tasks", "assets", "models", "settings", "dashboard", "nodes", "docs"];
     function viewFromLocation() {
       const cleanPath = (location.pathname || "/")
         .replace(/^\/studio(?:\/|$)/, "/")
@@ -6272,6 +6476,8 @@
         renderVideoShots();
       } else if (target === "cutout") {
         refreshCutoutHealth();
+      } else if (target === "tts") {
+        window.__refreshTtsVoices?.();
       } else if (target === "docs") {
         renderApiDocs(currentDocsLang);
       } else if (target === "works" || target === "tasks") {
@@ -13516,6 +13722,329 @@ console.log(vid.url);`,
       pollGpu();
       setInterval(pollGpu, 4000);
     }
+    // ── Qwen3-TTS Studio UI (VoiceDesign / VoiceClone / CustomVoice + 0.6B/1.7B) ──
+    (() => {
+      let ttsMode = "design";
+      let ttsBusy = false;
+      let latestUrl = "";
+      let ttsRefUrlOverride = "";
+      const ttsHistory = [];
+
+      const updateModeUI = () => {
+        document.querySelectorAll(".tts-tab").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.ttsMode === ttsMode);
+        });
+        $("tts-panel-design")?.classList.toggle("hidden", ttsMode !== "design");
+        $("tts-panel-clone")?.classList.toggle("hidden", ttsMode !== "clone");
+        $("tts-panel-custom")?.classList.toggle("hidden", ttsMode !== "custom");
+        const sizeSel = $("tts-model-size");
+        if (sizeSel) {
+          if (ttsMode === "design") {
+            sizeSel.value = "1.7b";
+            sizeSel.disabled = true;
+          } else {
+            sizeSel.disabled = false;
+          }
+        }
+      };
+
+      document.querySelectorAll(".tts-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          ttsMode = btn.dataset.ttsMode || "design";
+          updateModeUI();
+        });
+      });
+
+      document.querySelectorAll(".tts-chip[data-tts-preset]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const el = $("tts-design-instruct");
+          if (el) el.value = chip.dataset.ttsPreset || "";
+        });
+      });
+
+      const refreshTtsVoices = async () => {
+        const badge = $("tts-status-badge");
+        const listEl = $("tts-voice-list");
+        const selEl = $("tts-clone-voice-id");
+        try {
+          const res = await fetch("/v1/audio/voices", { credentials: "same-origin" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (badge) {
+            if (data.available) {
+              const sizes = (data.capabilities?.availableSizes || []).join(" / ") || "1.7b";
+              badge.textContent = `在线 · ${sizes}`;
+              badge.style.color = "var(--ok, #22c55e)";
+            } else {
+              badge.textContent = "离线（无 TTS Worker）";
+              badge.style.color = "var(--err, #ef4444)";
+            }
+          }
+          const voices = Array.isArray(data.custom_voices) ? data.custom_voices : [];
+          if (selEl) {
+            const prev = selEl.value;
+            selEl.innerHTML = `<option value="">-- 使用下方上传的参考音频 --</option>` +
+              voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.id)} · ${esc(v.model_size || "0.6b")})</option>`).join("");
+            if (prev && voices.some((v) => v.id === prev)) selEl.value = prev;
+          }
+          if (listEl) {
+            if (voices.length === 0) {
+              listEl.innerHTML = `<div style="font-size:12px;color:var(--text-3);padding:8px 0;">暂无已保存音色。可在「声音克隆」中上传参考音频并点击「提取并保存到音色库」。</div>`;
+            } else {
+              listEl.innerHTML = voices.map((v) => `
+                <div class="tts-voice-item">
+                  <div class="tts-voice-info">
+                    <div class="tts-voice-name">${esc(v.name)} <span class="badge">${esc(v.model_size || "0.6b")}</span></div>
+                    <div class="tts-voice-sub">ID: ${esc(v.id)}${v.ref_text ? " · " + esc(v.ref_text) : ""}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-shrink:0;">
+                    <button type="button" class="btn ghost sm" data-tts-pick="${esc(v.id)}">选用</button>
+                    <button type="button" class="btn ghost sm" data-tts-del="${esc(v.id)}">删</button>
+                  </div>
+                </div>
+              `).join("");
+              listEl.querySelectorAll("[data-tts-pick]").forEach((b) => {
+                b.addEventListener("click", () => {
+                  ttsMode = "clone";
+                  updateModeUI();
+                  if ($("tts-clone-voice-id")) $("tts-clone-voice-id").value = b.dataset.ttsPick || "";
+                  toast(`已选用音色：${b.dataset.ttsPick}`);
+                });
+              });
+              listEl.querySelectorAll("[data-tts-del]").forEach((b) => {
+                b.addEventListener("click", async () => {
+                  const id = b.dataset.ttsDel;
+                  if (!id || !confirm(`确定删除已保存音色 "${id}"？`)) return;
+                  const r = await fetch(`/v1/audio/voices/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
+                  if (r.ok) {
+                    toast(`已删除音色 ${id}`);
+                    refreshTtsVoices();
+                  } else {
+                    toast("删除失败", "err");
+                  }
+                });
+              });
+            }
+          }
+        } catch (err) {
+          if (badge) badge.textContent = "检测失败";
+        }
+      };
+      window.__refreshTtsVoices = refreshTtsVoices;
+      $("tts-refresh-voices-btn")?.addEventListener("click", refreshTtsVoices);
+
+      const renderLatest = (data, label) => {
+        latestUrl = data.url || "";
+        $("tts-latest-empty")?.classList.add("hidden");
+        $("tts-latest-box")?.classList.remove("hidden");
+        const audio = $("tts-latest-audio");
+        if (audio) {
+          audio.src = latestUrl;
+          audio.play().catch(() => {});
+        }
+        const dl = $("tts-latest-dl");
+        if (dl) {
+          dl.href = latestUrl;
+          dl.download = data.file || "tts_output.opus";
+        }
+        if ($("tts-latest-badge")) $("tts-latest-badge").textContent = label;
+        const kb = ((data.bytes || 0) / 1024).toFixed(1);
+        const dur = ((data.duration_ms || 0) / 1000).toFixed(2);
+        const inf = ((data.inference_ms || 0) / 1000).toFixed(2);
+        if ($("tts-latest-meta")) {
+          $("tts-latest-meta").innerHTML = [
+            `<span>时长 ${dur}s</span>`,
+            `<span>耗时 ${inf}s</span>`,
+            `<span>体积 ${kb} KB</span>`,
+            `<span>${esc(data.content_type || "audio")}</span>`,
+            `<span>${esc(data.worker_id || "local")}</span>`,
+          ].join("");
+        }
+        ttsHistory.unshift({ url: latestUrl, label, dur, kb, file: data.file });
+        if (ttsHistory.length > 10) ttsHistory.pop();
+        $("tts-history-wrap")?.classList.remove("hidden");
+        if ($("tts-history-list")) {
+          $("tts-history-list").innerHTML = ttsHistory.map((item) => `
+            <div class="tts-history-item">
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-2);">
+                <span>${esc(item.label)}</span>
+                <span>${item.dur}s · ${item.kb} KB</span>
+              </div>
+              <audio controls src="${esc(item.url)}"></audio>
+            </div>
+          `).join("");
+        }
+      };
+
+      $("tts-copy-url-btn")?.addEventListener("click", () => {
+        if (!latestUrl) return;
+        navigator.clipboard?.writeText(latestUrl).then(() => toast(`已复制 ${latestUrl}`)).catch(() => toast(latestUrl));
+      });
+
+      $("tts-use-as-clone-btn")?.addEventListener("click", () => {
+        if (!latestUrl) return;
+        ttsRefUrlOverride = latestUrl;
+        ttsMode = "clone";
+        updateModeUI();
+        if ($("tts-clone-voice-id")) $("tts-clone-voice-id").value = "";
+        toast("已将刚生成的音频设为克隆参考（可直接点保存或克隆）");
+      });
+
+      $("tts-extract-save-btn")?.addEventListener("click", async () => {
+        if (ttsBusy) return;
+        const voiceId = ($("tts-save-voice-id")?.value || "").trim();
+        const name = ($("tts-save-voice-name")?.value || voiceId).trim();
+        const fileInput = $("tts-clone-file");
+        const file = fileInput?.files?.[0];
+        const refText = ($("tts-clone-reftext")?.value || "").trim();
+        const modelSize = $("tts-model-size")?.value || "0.6b";
+        const language = $("tts-lang")?.value || "zh";
+
+        if (!voiceId) return toast("请填写音色 ID（仅字母/数字/下划线/短横线）", "err");
+        if (!file && !ttsRefUrlOverride) return toast("请先上传参考音频（或用声音设计生成一条后点「用作克隆参考」）", "err");
+
+        ttsBusy = true;
+        const btn = $("tts-extract-save-btn");
+        if (btn) btn.textContent = "⏳ 提取中...";
+        try {
+          let res;
+          if (file) {
+            const fd = new FormData();
+            fd.append("ref_audio", file);
+            fd.append("voice_id", voiceId);
+            fd.append("name", name);
+            fd.append("language", language);
+            fd.append("model_size", modelSize);
+            if (refText) fd.append("ref_text", refText);
+            res = await fetch("/v1/audio/extract-embedding", { method: "POST", body: fd, credentials: "same-origin" });
+          } else {
+            res = await fetch("/v1/audio/extract-embedding", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({ ref_audio: ttsRefUrlOverride, ref_text: refText || undefined, voice_id: voiceId, name, language, model_size: modelSize }),
+            });
+          }
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || data.error || `HTTP ${res.status}`);
+          toast(`音色 "${name}" (${voiceId}) 已保存到音色库！`);
+          ttsRefUrlOverride = "";
+          await refreshTtsVoices();
+          if ($("tts-clone-voice-id")) $("tts-clone-voice-id").value = voiceId;
+        } catch (err) {
+          toast(`提取失败：${err.message || err}`, "err");
+        } finally {
+          ttsBusy = false;
+          if (btn) btn.textContent = "💾 提取并保存到音色库";
+        }
+      });
+
+      $("tts-generate-btn")?.addEventListener("click", async () => {
+        if (ttsBusy) return;
+        const text = ($("tts-text")?.value || "").trim();
+        if (!text) return toast("请输入要合成的台词文本", "err");
+        const language = $("tts-lang")?.value || "zh";
+        const responseFormat = $("tts-format")?.value || "opus";
+        const modelSize = $("tts-model-size")?.value || "1.7b";
+
+        ttsBusy = true;
+        const btn = $("tts-generate-btn");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "⏳ 合成中（首次切模约 15~25s）...";
+        }
+        try {
+          let res;
+          let label = "";
+          if (ttsMode === "design") {
+            const instruct = ($("tts-design-instruct")?.value || "").trim();
+            if (!instruct) throw new Error("请填写声音与情绪描述");
+            const seedRaw = ($("tts-design-seed")?.value || "").trim();
+            label = "VoiceDesign · 1.7B";
+            res = await fetch("/v1/audio/voice-design", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({
+                text,
+                instruct,
+                language,
+                seed: seedRaw ? Number(seedRaw) : undefined,
+                response_format: responseFormat,
+                return_url: true,
+              }),
+            });
+          } else if (ttsMode === "clone") {
+            const voiceId = ($("tts-clone-voice-id")?.value || "").trim();
+            const file = $("tts-clone-file")?.files?.[0];
+            const refText = ($("tts-clone-reftext")?.value || "").trim();
+            if (!voiceId && !file && !ttsRefUrlOverride) {
+              throw new Error("请选择已存音色或上传参考音频");
+            }
+            label = voiceId ? `VoiceClone · ${voiceId}` : `VoiceClone · ${modelSize}`;
+            if (file && !voiceId) {
+              const fd = new FormData();
+              fd.append("text", text);
+              fd.append("language", language);
+              fd.append("model_size", modelSize);
+              fd.append("response_format", responseFormat);
+              fd.append("return_url", "true");
+              fd.append("ref_audio", file);
+              if (refText) fd.append("ref_text", refText);
+              res = await fetch("/v1/audio/voice-clone", { method: "POST", body: fd, credentials: "same-origin" });
+            } else {
+              res = await fetch("/v1/audio/voice-clone", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({
+                  text,
+                  language,
+                  model_size: modelSize,
+                  voice_id: voiceId || undefined,
+                  ref_audio: !voiceId ? ttsRefUrlOverride : undefined,
+                  ref_text: refText || undefined,
+                  response_format: responseFormat,
+                  return_url: true,
+                }),
+              });
+            }
+          } else {
+            const speaker = $("tts-custom-speaker")?.value || "serena";
+            const instruct = ($("tts-custom-instruct")?.value || "").trim();
+            label = `CustomVoice · ${speaker} (${modelSize})`;
+            res = await fetch("/v1/audio/speech", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({
+                input: text,
+                voice: speaker,
+                instruct: instruct || undefined,
+                language,
+                model_size: modelSize,
+                response_format: responseFormat,
+                return_url: true,
+              }),
+            });
+          }
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || data.error || `HTTP ${res.status}`);
+          renderLatest(data, label);
+          toast("语音生成完成！");
+        } catch (err) {
+          toast(`合成失败：${err.message || err}`, "err");
+        } finally {
+          ttsBusy = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = "🎙️ 生成语音";
+          }
+        }
+      });
+
+      updateModeUI();
+    })();
   </script>
 
   <div class="desktop-boot-banner" id="desktop-boot-banner" style="position:fixed;inset-block-start:0;inset-inline:0;z-index:9999;">

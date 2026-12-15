@@ -36,6 +36,20 @@ export interface ServerConfig {
   h3LatentUpscalerDir?: string;
   h3RelayVsrWanPath?: string;
   h3RelayVsrVaePath?: string;
+  ttsBinPath: string;
+  ttsModelsDir?: string;
+  ttsBaseModelDir?: string;
+  ttsBase06bDir?: string;
+  ttsBase17bDir?: string;
+  ttsCustomVoiceModelDir?: string;
+  ttsCustomVoice06bDir?: string;
+  ttsCustomVoice17bDir?: string;
+  ttsVoiceDesignModelDir?: string;
+  ttsPronunciationsFile?: string;
+  ttsDevice: string;
+  ttsPort: number;
+  ttsIdleUnloadSec: number;
+  ttsExternalUrl?: string;
   cutoutModelDir: string;
   gpuId?: number;
   loraDir: string;
@@ -413,6 +427,67 @@ export function loadConfig(): ServerConfig {
   ]
     .filter(Boolean)
     .find((p) => fs.existsSync(p));
+
+  // Pure-Rust Qwen3-TTS (qwen3-tts-candle) binary & local model discovery
+  const ttsExeName = isWin ? "tts-server.exe" : "tts-server";
+  const ttsBinCandidates = [
+    process.env.TTS_BIN_PATH ?? "",
+    path.join(resourceDir, "bin", ttsExeName),
+    path.join(REPO_ROOT_DIR, "bin", ttsExeName),
+    path.join(REPO_ROOT_DIR, "qwen3-tts-candle", "target", "release", ttsExeName),
+    path.join(path.dirname(REPO_ROOT_DIR), "qwen3-tts-candle", "target", "release", ttsExeName),
+  ].filter(Boolean);
+  const ttsBinPath =
+    ttsBinCandidates.find((p) => fs.existsSync(p)) ?? path.join(resourceDir, "bin", ttsExeName);
+  const ttsModelsDirCandidates = [
+    process.env.TTS_MODELS_DIR ?? "",
+    path.join(modelsDir, "qwen3-tts"),
+    path.join(REPO_ROOT_DIR, "qwen3-tts-candle", "models"),
+    path.join(path.dirname(REPO_ROOT_DIR), "qwen3-tts-candle", "models"),
+  ].filter(Boolean);
+  const hasTtsModel = (dir: string) => fs.existsSync(path.join(dir, "model.safetensors"));
+  const ttsModelsDir = ttsModelsDirCandidates.find((d) => fs.existsSync(d));
+  const pickTtsModel = (envVal: string | undefined, names: string[]): string | undefined => {
+    if (envVal !== undefined) {
+      const trimmed = envVal.trim();
+      if (!trimmed || trimmed === "none" || trimmed === "off") return undefined;
+      return fs.existsSync(trimmed) ? trimmed : undefined;
+    }
+    if (!ttsModelsDir) return undefined;
+    for (const name of names) {
+      const full = path.join(ttsModelsDir, name);
+      if (hasTtsModel(full)) return full;
+    }
+    return undefined;
+  };
+  const ttsBase06bDir = ttsModelsDir && hasTtsModel(path.join(ttsModelsDir, "Qwen3-TTS-12Hz-0.6B-Base"))
+    ? path.join(ttsModelsDir, "Qwen3-TTS-12Hz-0.6B-Base")
+    : undefined;
+  const ttsBase17bDir = ttsModelsDir && hasTtsModel(path.join(ttsModelsDir, "Qwen3-TTS-12Hz-1.7B-Base"))
+    ? path.join(ttsModelsDir, "Qwen3-TTS-12Hz-1.7B-Base")
+    : undefined;
+  const ttsCustomVoice06bDir = ttsModelsDir && hasTtsModel(path.join(ttsModelsDir, "Qwen3-TTS-12Hz-0.6B-CustomVoice"))
+    ? path.join(ttsModelsDir, "Qwen3-TTS-12Hz-0.6B-CustomVoice")
+    : undefined;
+  const ttsCustomVoice17bDir = ttsModelsDir && hasTtsModel(path.join(ttsModelsDir, "Qwen3-TTS-12Hz-1.7B-CustomVoice"))
+    ? path.join(ttsModelsDir, "Qwen3-TTS-12Hz-1.7B-CustomVoice")
+    : undefined;
+  const ttsBaseModelDir = pickTtsModel(process.env.TTS_BASE_MODEL, [
+    "Qwen3-TTS-12Hz-0.6B-Base",
+    "Qwen3-TTS-12Hz-1.7B-Base",
+  ]);
+  const ttsCustomVoiceModelDir = pickTtsModel(process.env.TTS_CUSTOM_VOICE_MODEL, [
+    "Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  ]);
+  const ttsVoiceDesignModelDir = pickTtsModel(process.env.TTS_VOICE_DESIGN_MODEL, [
+    "Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  ]);
+  const ttsPronunciationsFile = process.env.TTS_PRONUNCIATIONS_FILE?.trim() || undefined;
+  const ttsDevice = process.env.TTS_DEVICE?.trim() || (isWin ? "cuda" : "auto");
+  const ttsPort = Math.max(1024, Number(process.env.TTS_PORT ?? 5001));
+  const ttsIdleUnloadSec = Math.max(0, Number(process.env.QI_TTS_IDLE_UNLOAD_SEC ?? 180));
+  const ttsExternalUrl = process.env.TTS_SERVER_URL?.trim().replace(/\/+$/, "") || undefined;
   const hasH3VideoModel = hasH3VideoInDir(h3VideoDir);
   const hasRelayVsr = Boolean(h3RelayVsrWanPath && h3RelayVsrVaePath);
   const vsrSuffix = hasRelayVsr ? " + RelayVSR 2x 1080P" : "";
@@ -564,6 +639,20 @@ export function loadConfig(): ServerConfig {
     h3LatentUpscalerDir,
     h3RelayVsrWanPath,
     h3RelayVsrVaePath,
+    ttsBinPath,
+    ttsModelsDir,
+    ttsBaseModelDir,
+    ttsBase06bDir,
+    ttsBase17bDir,
+    ttsCustomVoiceModelDir,
+    ttsCustomVoice06bDir,
+    ttsCustomVoice17bDir,
+    ttsVoiceDesignModelDir,
+    ttsPronunciationsFile,
+    ttsDevice,
+    ttsPort,
+    ttsIdleUnloadSec,
+    ttsExternalUrl,
     cutoutModelDir:
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??
