@@ -274,6 +274,71 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
 | `H3IMAGE_ROUGH_MODE` | H3-Image | `0`（全精度）~ `3`（激进复用），默认 `2`（画质几乎无损且提速显著） |
 | `H3VIDEO_VRAM_BUDGET_MB` | H3-Video | 手动限制视频子进程显存预算（MB），防止多任务抢占导致 OOM |
 | `QI_IDLE_UNLOAD_SEC` | Studio 服务端 | 图像引擎空闲自动卸载显存秒数，适合 8~12 GB 小显存卡或与视频引擎混跑 |
+| `QI_TTS_IDLE_UNLOAD_SEC` | Qwen3-TTS (`tts-server`) | TTS 空闲自动退出释放 CUDA/Metal 显存秒数（默认 `180`） |
+| `TTS_MODELS_DIR` / `TTS_DEVICE` | Qwen3-TTS | 本地权重目录（默认自动探测 `models/qwen3-tts` 与子模块目录）与设备（`cuda`/`metal`/`cpu`/`auto`） |
+
+---
+
+## 🎙️ Qwen3-TTS 语音工坊与短剧配音实战指南（纯 Rust · 零 Python · 零 FFmpeg）
+
+集成纯 Rust 子模块 `qwen3-tts-candle`，由 Worker 单卡 `GpuScheduler` 统一仲裁 **Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** 三路显存（切入 TTS 自动释放图/视频，连续多句配音 100% 热驻留，切回或空闲自动释放显存），并在 `server/native` 中静态内嵌 **RFC 7845 Ogg Opus + LAME MP3** 编码器（**零 FFmpeg**，默认 `opus` 32 kbps 较 WAV 省流 **`11.6×`**，10 秒语音仅 `~41 KB`，且支持原生 `2.28 ms` 解码回传克隆）。
+
+### 1. `0.6B` vs `1.7B` 模型选型与实测参考（RTX 4070 Ti SUPER 16 GB）
+
+| 模型权重（`models/qwen3-tts/`） | 参数 `model_size` | 角色与能力 | 显存 (BF16) | 推荐场景 |
+| :--- | :---: | :--- | :---: | :--- |
+| `Qwen3-TTS-12Hz-0.6B-Base` | `0.6b` | 声音克隆（ICL） | ~2.5 GB | 高频批量对白、快速出片（默认极速） |
+| `Qwen3-TTS-12Hz-1.7B-Base` | `1.7b` | 高保真声音克隆（ICL） | ~4.5 GB | 主角特写、细腻气息与情绪还原 |
+| `Qwen3-TTS-12Hz-0.6B-CustomVoice` | `0.6b` | 9 位预设发言人 | ~2.5 GB | 无情绪指令的极速播报 |
+| `Qwen3-TTS-12Hz-1.7B-CustomVoice` | `1.7b` | 9 位预设发言人 + `instruct` | ~4.5 GB | 需自然语言控制语气/情绪/语速时自动启用 |
+| `Qwen3-TTS-12Hz-1.7B-VoiceDesign` | 固定 `1.7b` | 零参考音纯文本捏声 | ~4.5 GB | 创作全新角色声线（热态 2.96s 语音仅 **`1.83 s`**，`1.62×` 实时） |
+
+> 9 位内置预设发言人：`serena`、`vivian`、`uncle_fu`、`ryan`、`aiden`、`ono_anna`、`sohee`、`eric`、`dylan`。
+
+### 2. 短剧 / 动画配音黄金工作流（情绪库 Emotion Bank + 零重复上传）
+
+`Base` 克隆模型本身不接受 `instruct`，情绪与节奏完全来自参考音频的 ICL 迁移，因此实战推荐 **3 步情绪库范式**：
+
+1. **准备角色多情绪参考音（6–10 秒/段）**：用 Studio「🎙️ 语音工坊 (`/tts`)」或 `POST /v1/audio/voice-design`（或实录干声）为每个核心角色准备 2–4 段情绪样本（如 `hero_calm`、`hero_angry`、`hero_sad`）。
+2. **提取 `.bin` 声纹并永久注册到 Gateway 音色库**：
+   ```bash
+   curl -s http://127.0.0.1:8787/v1/audio/extract-embedding \
+     -H "Authorization: Bearer $AGI_API_KEY" \
+     -F "ref_audio=@hero_calm.wav" \
+     -F "ref_text=参考音频里对应的原话文本" \
+     -F "voice_id=hero_calm" -F "name=主角-沉稳" -F "model_size=0.6b"
+   ```
+   > 音色库会自动记录提取时的 `model_size`（`0.6b` / `1.7b`），后续克隆自动匹配对应特征维度，杜绝 0.6B/1.7B 维度冲突。
+3. **逐句零上传克隆配音（并可直连 H3-Video）**：
+   ```bash
+   curl -s http://127.0.0.1:8787/v1/audio/speech \
+     -H "Authorization: Bearer $AGI_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "input": "今夜{重|崇}铸江湖，{单于|善玉}退避！",
+       "voice": "hero_calm",
+       "language": "zh",
+       "response_format": "opus",
+       "return_url": true
+     }'
+   ```
+   - 传 `return_url: true` 后直接落盘并返回 `/files/<name>.opus`、精确 `duration_ms`（可直接用于驱动 `.srt`/`.ass` 字幕时间轴或直接喂给 H3-Video `ref_audio`）。
+   - 用中文标点（`！`、`……`、`——`）可明显增强停顿与情绪张力。
+
+### 3. 中文多音字双轨控制（避坑必读）
+
+Qwen3-TTS 使用 Qwen2 文本 BPE 分词器，**切勿写拼音标签如 `[chong2]`**（会被直接读成英文单词），请使用双轨同音字覆盖（所有合成接口均原生支持）：
+
+- **内联注音（最高优先级）**：`{显示字|同音读法}`，如 `{重|崇}铸`、`{单于|善玉}`、`{阿房宫|阿旁宫}`、`{乐|月}器`；引擎自动把右侧同音字送入模型发音，制作字幕时剥离保留左侧原字。
+- **词典覆盖**：请求内传 `pronunciations: {"阿房宫": "阿旁宫"}` 或启动参数 `--pronunciations-file pronunciations.json`（最长词优先，且自动跳过已被内联注音保护的片段）。
+
+### 4. 网络传输格式选择（全链路零 FFmpeg）
+
+| `response_format` | 10 秒 24 kHz 体积 | 压缩率 | 推荐用途 |
+| :--- | :---: | :---: | :--- |
+| **`opus`**（默认 ⭐） | **`~41 KB`** | **`11.6×`** | 互联网传输、Web/移动端播放、Agent 串联（支持直接回传克隆，原生 `2.28 ms` 解码） |
+| **`mp3`** | `~80 KB` | `6.0×` | 微信/钉钉/老播放器全平台兼容 |
+| **`wav`** / **`pcm`** | `480 KB` | `1×` | 后期无损混音 / 剪辑母带 |
 
 ---
 
@@ -326,6 +391,9 @@ bun run worker
 | `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图编辑 |
 | `/v1/videos/generations` | `POST` | MiniMax H3-Video 双模型音画同步（`minimax-h3-video` 原生 8 步 / `minimax-h3-video-pika6` Pika 6 步，`vsr_2x: true` 直出 1080P，`ref_audio_url` 音色克隆，SSE 进度；`/openapi.json` 内置 Agent 推荐预设、实测耗时与短剧 6 段式范式） |
 | `/v1/videos/concat` | `POST` | FFmpeg 多段分镜拼接为 `+faststart` MP4 成片 |
+| `/v1/audio/speech` | `POST` | OpenAI 兼容 Qwen3-TTS 合成（`0.6b`/`1.7b`、9 预设 + 自定义 `voice_id`、`instruct`、`{原字\|同音字}`、原生 `opus`/`mp3`/`wav`） |
+| `/v1/audio/voice-design` / `voice-clone` / `extract-embedding` / `voices` | `POST` / `GET` / `DELETE` | 1.7B 文本捏声、零上传音色克隆、`.bin` 声纹提取与持久化音色库管理 |
+| `/v1/files` | `POST` | SHA-256 去重轻量上传参考图/参考音（返回 `/files/refs/...` 跨镜头零重复上传复用） |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan 智能抠图（~165 ms） |
 | `/api/optimize-prompt` / `/api/optimize-video-prompt` | `POST` | DeepSeek 视觉提示词 / 视频视听分镜优化 |
 | `/health` / `/v1/models` / `/openapi.json` | `GET` | 集群节点监控、模型能力矩阵与完整 OpenAPI 3.1 文档 |

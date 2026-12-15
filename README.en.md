@@ -169,6 +169,45 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 
 ---
 
+## 🎙️ Qwen3-TTS Voice Studio & Dubbing Best Practices (Pure Rust · Zero Python · Zero FFmpeg)
+
+Integrates the pure-Rust `qwen3-tts-candle` submodule under the Worker's unified single-GPU `GpuScheduler` (**Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** deterministic VRAM handoff; consecutive TTS calls stay 100% hot-resident, and VRAM is auto-released on switch or idle). Built-in static Rust codecs in `server/native` encode **RFC 7845 Ogg Opus (32 kbps, `11.6×` smaller than WAV)** and **LAME MP3 (64 kbps, `6×` smaller)** in-process with **zero FFmpeg**, plus `2.28 ms` native Opus-to-WAV decoding for lossless `.opus` round-trip cloning.
+
+### 1. `0.6B` vs `1.7B` Model Selection Guide (RTX 4070 Ti SUPER 16 GB)
+
+| Local Model (`models/qwen3-tts/`) | `model_size` | Capability | VRAM (BF16) | Recommended Use |
+| :--- | :---: | :--- | :---: | :--- |
+| `Qwen3-TTS-12Hz-0.6B-Base` | `0.6b` | Voice Cloning (ICL) | ~2.5 GB | High-throughput dialogue & batch dubbing |
+| `Qwen3-TTS-12Hz-1.7B-Base` | `1.7b` | High-Fidelity Cloning | ~4.5 GB | Lead character close-ups & nuanced emotion |
+| `Qwen3-TTS-12Hz-0.6B-CustomVoice` | `0.6b` | 9 Preset Speakers | ~2.5 GB | Fast neutral narration (no `instruct`) |
+| `Qwen3-TTS-12Hz-1.7B-CustomVoice` | `1.7b` | 9 Presets + `instruct` | ~4.5 GB | Natural-language style, emotion & pacing control |
+| `Qwen3-TTS-12Hz-1.7B-VoiceDesign` | Fixed `1.7b` | Text-Described Voice Design | ~4.5 GB | Invent novel character voices from text (`1.83 s` warm for 2.96s audio, **`1.62×` real-time**) |
+
+> 9 built-in preset speakers: `serena`, `vivian`, `uncle_fu`, `ryan`, `aiden`, `ono_anna`, `sohee`, `eric`, `dylan`.
+
+### 2. Short-Drama Emotion Bank Workflow (Zero Re-Upload)
+
+Base cloning models do not take `instruct`—they transfer emotion and cadence directly from reference audio via ICL:
+
+1. **Create 2–4 Emotion Refs per Character (6–10s each)**: Use Studio **🎙️ Voice Studio (`/tts`)** or `POST /v1/audio/voice-design` (or clean voice recordings) for `calm` / `angry` / `sad` tones.
+2. **Extract & Register `.bin` Embeddings Once**: Call `POST /v1/audio/extract-embedding` with `ref_audio` + `ref_text` + `voice_id` + `model_size`. Gateway persists the `.bin` embedding and records its `model_size` so future clone calls automatically match `0.6b`/`1.7b` dimensions.
+3. **Synthesize Lines with Zero Re-Upload**: Call `POST /v1/audio/speech` (OpenAI-compatible) or `POST /v1/audio/voice-clone` passing only `voice: "<voice_id>"` and `return_url: true` → returns `/files/<name>.opus` + exact `duration_ms` (ready for `.srt`/`.ass` subtitle timing or H3-Video `ref_audio`).
+
+### 3. Chinese Polyphone & Pronunciation Overrides
+
+Qwen3-TTS uses the Qwen2 text BPE tokenizer—**never write pinyin tags like `[chong2]`** (they will be spoken as English). Use same-tone homophone overrides across all synthesis endpoints:
+
+- **Inline ruby override (highest priority)**: `{display|spoken}`, e.g. `今夜{重|崇}铸江湖，{单于|善玉}退避` (spoken side goes to TTS; strip to display side for subtitles).
+- **Dictionary override**: pass `pronunciations: {"阿房宫": "阿旁宫"}` per request or `--pronunciations-file pronunciations.json` globally (longest-key-first; never overrides inline `{display|spoken}`).
+
+### 4. Zero-FFmpeg Transport Formats (10s 24 kHz Mono Speech)
+
+- **`opus` (default, ~41 KB, `11.6×` smaller)**: Native 24 kHz Ogg Opus (`32 kbps`), web/mobile/Agent optimal, auto-decoded natively if fed back into voice cloning.
+- **`mp3` (~80 KB, `6.0×` smaller)**: Static LAME `64 kbps`, universal legacy player compatibility.
+- **`wav` / `pcm` (480 KB, `1×`)**: Uncompressed 24 kHz mastering for post-production mixing.
+
+---
+
 ## 🌐 Distributed Gateway / Worker Cluster
 
 Connect multiple Windows / Linux / macOS GPUs behind NAT via outbound reverse WebSockets (`WSS`):
@@ -193,6 +232,9 @@ bun run worker
 | `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing |
 | `/v1/videos/generations` | `POST` | MiniMax H3-Video dual-model (`minimax-h3-video` Native 8-Step / `minimax-h3-video-pika6` Pika 6-Step, `vsr_2x: true` 1080P direct, `ref_audio_url` voice clone; `/openapi.json` includes Agent presets, ETAs & 6-section prompt paradigm) |
 | `/v1/videos/concat` | `POST` | FFmpeg multi-shot concatenation into `+faststart` MP4 |
+| `/v1/audio/speech` | `POST` | OpenAI-compatible Qwen3-TTS (`0.6b`/`1.7b`, 9 presets + saved `voice_id`, `instruct`, `{display\|spoken}`, native `opus`/`mp3`/`wav`) |
+| `/v1/audio/voice-design` / `voice-clone` / `extract-embedding` / `voices` | `POST` / `GET` / `DELETE` | 1.7B VoiceDesign, zero-reupload VoiceClone, `.bin` speaker embedding extraction & persistent Voice Bank |
+| `/v1/files` | `POST` | SHA-256 deduplicated reference image/audio upload (`/files/refs/...` zero-reupload reuse across shots) |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan smart cutout (~165 ms) |
 | `/api/3dbox/generate-scene` | `POST` | DeepSeek natural-language → Three.js 3D Box scene graph |
 | `/api/settings` | `GET` / `POST` | Read/update local LLM settings (persisted to `server/.env`) |
