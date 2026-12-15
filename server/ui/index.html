@@ -401,9 +401,18 @@
       border: 0;
       border-top: 1px solid var(--border);
       border-radius: 20px 20px 0 0;
-      background: var(--surface);
+      background: var(--surface-1);
       color: var(--text);
       box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.28);
+      transform: translateY(0);
+      opacity: 1;
+      transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s ease;
+    }
+    @starting-style {
+      .mobile-more-sheet[open] {
+        transform: translateY(28px);
+        opacity: 0;
+      }
     }
     .mobile-more-sheet::backdrop {
       background: rgba(0, 0, 0, 0.45);
@@ -466,7 +475,7 @@
     /* TTS Studio */
     #view-tts .container { padding-bottom: 40px; }
     .tts-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr); gap: 18px; align-items: start; }
-    .tts-card { min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .tts-card { min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .tts-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
     .tts-tab { min-width: 0; border: 0; background: transparent; color: var(--text-2); padding: 8px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tts-tab.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(99,102,241,.28); }
@@ -6668,7 +6677,7 @@
       }
       setView(viewFromLocation(), { push: false });
     });
-    document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => setView(b.dataset.view); });
+    document.querySelectorAll(".nav-btn[data-view]").forEach((b) => { b.onclick = () => setView(b.dataset.view); });
 
     // Theme & Mobile Topbar Quick Actions (supports system / light / dark)
     const themeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -13978,14 +13987,20 @@ console.log(speech.url, speech.duration_ms);`,
       setInterval(pollGpu, 4000);
     }
     // ── Mobile More Bottom Sheet (<dialog closedby="any"> + Safari fallback) ──
-    (() => {
+    const initMobileMoreDrawer = () => {
       const drawer = $("mobile-more-drawer");
       const openBtn = $("mobile-more-btn");
       const closeBtn = $("mobile-more-close");
-      if (!drawer || !openBtn) return;
+      if (!drawer || !openBtn || openBtn.dataset.boundMore) return;
+      openBtn.dataset.boundMore = "1";
 
-      openBtn.addEventListener("click", () => {
-        if (!drawer.open) drawer.showModal();
+      openBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!drawer.open) {
+          if (typeof drawer.showModal === "function") drawer.showModal();
+          else drawer.setAttribute("open", "");
+        }
       });
       closeBtn?.addEventListener("click", () => drawer.close());
 
@@ -14009,7 +14024,12 @@ console.log(speech.url, speech.duration_ms);`,
       $("mobile-more-settings")?.addEventListener("click", () => { drawer.close(); $("settings-btn")?.click(); });
       $("mobile-more-unload")?.addEventListener("click", () => { drawer.close(); $("unload-btn")?.click(); });
       $("mobile-more-theme")?.addEventListener("click", () => { drawer.close(); $("theme-btn")?.click(); });
-    })();
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", initMobileMoreDrawer, { once: true });
+    } else {
+      initMobileMoreDrawer();
+    }
 
     // ── Qwen3-TTS Studio UI (VoiceDesign / VoiceClone / CustomVoice + 0.6B/1.7B + Live Recorder) ──
     (() => {
