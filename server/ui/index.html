@@ -5963,6 +5963,7 @@
               <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
               <button type="button" class="docs-toc-link" data-target="doc-cutout">✂️ 智能抠图 (Cutout)</button>
               <button type="button" class="docs-toc-link" data-target="doc-video">🎬 音画视频 &amp; 拼接 (Videos)</button>
+              <button type="button" class="docs-toc-link" data-target="doc-tts">🎙️ 语音合成 / 克隆 / 捏声 (TTS)</button>
               <button type="button" class="docs-toc-link" data-target="doc-optimize">🧠 DeepSeek 提示词优化</button>
               <button type="button" class="docs-toc-link" data-target="doc-cluster">🖥️ 集群管控与错误码</button>
             </nav>
@@ -6164,6 +6165,32 @@
                     </div>
                   </div>
                   <pre class="try-out hidden" id="try-vid-opt-out"></pre>
+                </div>
+              </article>
+
+              <!-- 6.5 Qwen3-TTS Audio / VoiceDesign / VoiceClone -->
+              <article class="doc-section" id="doc-tts">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/audio/*</code>
+                  <h2>Qwen3-TTS 语音合成、声音设计与声音克隆（纯 Rust 零 Python）</h2>
+                </div>
+                <p class="doc-desc">
+                  基于纯 Rust <strong><code>qwen3-tts-candle</code></strong>，由 Worker 单卡 <code>GpuScheduler</code> 统一仲裁显存（Image / Video / TTS 自动互斥交接，连续配音 100% 热驻留），并内置 <strong>零 FFmpeg 原生 Rust 编码器</strong>（默认 <code>opus</code> 32kbps 较 WAV 省流 <strong>11.6×</strong>，支持 <code>mp3</code> 6× / <code>wav</code> 24kHz 无损 / <code>pcm</code>）。支持 <code>0.6b</code>（极速）与 <code>1.7b</code>（高保真 + 情绪指令）自由切换、内联多音字注音 <code>{重|崇}铸</code> 及持久化自定义音色库。完整机器可读 Schema 见 <code>GET /openapi.json</code>。
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>接口</th><th>功能与关键参数</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>POST /v1/audio/speech</code></td><td><strong>OpenAI 兼容合成</strong>：<code>input</code>（支持 <code>{原字|同音字}</code>）、<code>voice</code>（9 位预设 <code>serena/vivian/uncle_fu/ryan/aiden/ono_anna/sohee/eric/dylan</code> 或已保存 <code>voice_id</code>）、<code>model_size</code>（<code>0.6b | 1.7b</code>）、<code>instruct</code>（1.7B 情绪指令）、<code>language</code>（<code>zh/en/ja/ko</code>）、<code>pronunciations</code>、<code>response_format</code>（默认 <code>opus</code> | <code>mp3</code> | <code>wav</code> | <code>pcm</code>）、<code>return_url: true</code>（落盘 <code>/files/</code> 返回 URL）</td></tr>
+                    <tr><td><code>POST /v1/audio/voice-design</code></td><td><strong>1.7B 文本捏声</strong>：<code>text</code> + <code>instruct</code>（音色、年龄、情绪、语速描述）+ 可选 <code>seed</code> + <code>response_format</code> + <code>return_url</code>，无需参考音即可捏出全新角色声线</td></tr>
+                    <tr><td><code>POST /v1/audio/voice-clone</code></td><td><strong>声音克隆（0.6B / 1.7B）</strong>：支持 JSON 或 <code>multipart/form-data</code>；传 <code>voice_id</code>（零上传秒切音色库）、<code>embedding_url</code> 或 <code>ref_audio</code>（上传文件 / <code>/files/...</code> / <code>/files/refs/...</code> / URL，原生解码 <code>.opus</code>）+ <code>ref_text</code> + <code>model_size</code></td></tr>
+                    <tr><td><code>POST /v1/audio/extract-embedding</code></td><td><strong>提取声纹并注册音色库</strong>：传入 <code>ref_audio</code> + <code>ref_text</code> + <code>voice_id</code>（如 <code>xiaowei</code>）+ <code>name</code> + <code>model_size</code>，生成可复用 <code>.bin</code> 并持久化，后续直接传 <code>voice: "xiaowei"</code> 零上传复刻</td></tr>
+                    <tr><td><code>GET /v1/audio/voices</code><br><code>DELETE /v1/audio/voices/{id}</code></td><td>查询在线 TTS 节点可用尺寸（<code>0.6b / 1.7b</code>）、9 位预设发言人与已注册自定义音色列表；或按 <code>voice_id</code> 删除已保存音色</td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>TTS 语音合成 / 声音设计 / 提取声纹 / 零上传克隆示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-tts">复制</button></div>
+                  <pre class="doc-code-pre" id="code-tts"></pre>
                 </div>
               </article>
 
@@ -9765,6 +9792,42 @@ curl -s ${origin}/v1/videos/concat \\
   -H "Authorization: Bearer $AGI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"clips": ["/files/vid_1.webm", "/files/vid_2.webm"]}'`,
+          tts:
+`# 1) OpenAI 兼容语音合成（默认 32kbps Ogg Opus，较 WAV 省流 12x；支持 0.6b / 1.7b）
+curl -s ${origin}/v1/audio/speech \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "input": "今夜{重|崇}铸江湖，{单于|善玉}退避。",
+    "voice": "serena",
+    "model_size": "1.7b",
+    "instruct": "语气坚定沉稳，节奏克制",
+    "language": "zh",
+    "response_format": "opus"
+  }' --output speech.opus
+
+# 2) VoiceDesign 1.7B 文本捏声（return_url: true 直接落盘返回 /files/ URL）
+curl -s ${origin}/v1/audio/voice-design \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "text": "天下兴亡，匹夫有责。",
+    "instruct": "温润沉稳的年轻女教师，语速克制舒缓，带着力量感。",
+    "seed": 42, "return_url": true
+  }'
+
+# 3) 提取声纹并永久注册为自定义音色 ID（支持直接喂回上一步返回的 /files/*.opus）
+curl -s ${origin}/v1/audio/extract-embedding \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -F "ref_audio=@sample.wav" \\
+  -F "ref_text=大家好，我是小薇。" \\
+  -F "voice_id=xiaowei" -F "name=小薇" -F "model_size=0.6b"
+
+# 4) 零上传秒切已保存音色克隆配音
+curl -s ${origin}/v1/audio/voice-clone \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"text": "欢迎来到零 Python 语音工坊！", "voice_id": "xiaowei", "response_format": "opus", "return_url": true}'`,
         },
         python: {
           quickstart:
@@ -9900,6 +9963,40 @@ vid = httpx.post(
     timeout=300,
 ).json()
 print("video url:", vid["url"])`,
+          tts:
+`import httpx
+
+headers = {"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"}
+
+# 1) VoiceDesign 1.7B 捏出角色参考声线（返回 /files/*.opus）
+design = httpx.post(
+    "${origin}/v1/audio/voice-design",
+    headers=headers,
+    json={
+        "text": "天下兴亡，匹夫有责。",
+        "instruct": "温润沉稳的年轻女教师，语速克制舒缓。",
+        "response_format": "opus",
+        "return_url": True,
+    },
+    timeout=120,
+).json()
+
+# 2) 提取声纹并注册为 voice_id（原生解码 .opus，零 FFmpeg）
+httpx.post(
+    "${origin}/v1/audio/extract-embedding",
+    headers=headers,
+    json={"ref_audio": design["url"], "ref_text": "天下兴亡，匹夫有责。", "voice_id": "teacher", "name": "女教师", "model_size": "1.7b"},
+    timeout=120,
+)
+
+# 3) 后续台词直接按 voice_id 克隆（或走 OpenAI 兼容 /v1/audio/speech）
+line = httpx.post(
+    "${origin}/v1/audio/speech",
+    headers=headers,
+    json={"input": "请同学们翻开课本第一页。", "voice": "teacher", "response_format": "opus", "return_url": True},
+    timeout=120,
+).json()
+print("audio url:", line["url"], "duration_ms:", line["duration_ms"])`,
         },
         ts: {
           quickstart:
@@ -10037,6 +10134,36 @@ const vid = await fetch("${origin}/v1/videos/generations", {
   body: JSON.stringify({ mode: "t2va", prompt: opt.prompt, width: 384, height: 256, frames: 56, steps: 16 }),
 }).then((r) => r.json());
 console.log(vid.url);`,
+          tts:
+`// 1) 查询可用音色与模型尺寸 (0.6b / 1.7b)
+const voices = await fetch("${origin}/v1/audio/voices", { headers }).then((r) => r.json());
+
+// 2) VoiceDesign 1.7B 捏声并返回 /files/*.opus URL
+const designed = await fetch("${origin}/v1/audio/voice-design", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({
+    text: "今夜{重|崇}铸江湖。",
+    instruct: "低沉沙哑的中年男性，语速缓慢沉稳。",
+    response_format: "opus",
+    return_url: true,
+  }),
+}).then((r) => r.json());
+
+// 3) OpenAI 兼容 /v1/audio/speech（预设发言人或已注册 voice_id）
+const speech = await fetch("${origin}/v1/audio/speech", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({
+    input: "大家好，欢迎使用纯 Rust 零 Python 语音工坊。",
+    voice: "serena",
+    model_size: "1.7b",
+    instruct: "温柔自然，略带笑意",
+    response_format: "opus",
+    return_url: true,
+  }),
+}).then((r) => r.json());
+console.log(speech.url, speech.duration_ms);`,
         },
       };
 
@@ -10049,6 +10176,7 @@ console.log(vid.url);`,
       $("code-controlnet").textContent = s.controlnet;
       $("code-cutout").textContent = s.cutout;
       $("code-video").textContent = s.video;
+      if ($("code-tts")) $("code-tts").textContent = s.tts;
       $("code-opt").textContent = s.opt;
     }
 

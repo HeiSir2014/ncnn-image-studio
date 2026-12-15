@@ -696,6 +696,10 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
         post: {
           tags: ["Audio & TTS"],
           summary: "Zero-shot / Emotion-Bank voice cloning via reference audio, saved voice_id, or .bin embedding",
+          description: [
+            "Clones any voice from a 5–10s reference clip (WAV/Opus/MP3) or a pre-extracted `voice_id` / `.bin` embedding.",
+            "Choose `model_size: \"0.6b\"` (faster, ~2.5 GB VRAM) or `\"1.7b\"` (higher fidelity, ~4.5 GB VRAM). When using a saved `voice_id`, its recorded `model_size` is auto-matched.",
+          ].join("\n"),
           requestBody: {
             required: true,
             content: {
@@ -706,9 +710,10 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                   properties: {
                     text: { type: "string" },
                     language: { type: "string", default: "zh" },
+                    model_size: { type: "string", enum: ["0.6b", "1.7b"], description: "Base model size (`0.6b` fast | `1.7b` high fidelity)" },
                     voice_id: { type: "string", description: "Saved voice_id registered via `/v1/audio/extract-embedding`" },
                     embedding_url: { type: "string", description: "Reusable `/files/<name>.bin` embedding URL" },
-                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `asset:<id>`, URL, or data URI)" },
+                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `/files/refs/...`, `asset:<id>`, URL, or data URI; Ogg Opus auto-decoded natively)" },
                     ref_text: { type: "string", description: "Transcript of `ref_audio` for higher ICL fidelity" },
                     pronunciations: { type: "object", additionalProperties: { type: "string" } },
                     response_format: { type: "string", enum: ["opus", "mp3", "wav", "pcm"], default: "opus", description: "Native Rust zero-FFmpeg codec: `opus` (~12x smaller 32kbps Ogg Opus, default), `mp3` (~6x smaller 64kbps), `wav` (uncompressed 24kHz), or `pcm`" },
@@ -723,10 +728,12 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                   properties: {
                     text: { type: "string" },
                     language: { type: "string", default: "zh" },
+                    model_size: { type: "string", enum: ["0.6b", "1.7b"] },
                     voice_id: { type: "string" },
                     ref_audio: { type: "string", format: "binary" },
                     ref_text: { type: "string" },
                     embedding: { type: "string", format: "binary" },
+                    response_format: { type: "string", enum: ["opus", "mp3", "wav", "pcm"], default: "opus" },
                     return_url: { type: "boolean" },
                   },
                 },
@@ -750,12 +757,13 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                   type: "object",
                   required: ["ref_audio"],
                   properties: {
-                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `asset:<id>`, URL, or data URI)" },
+                    ref_audio: { type: "string", description: "Reference audio (`/files/...`, `/files/refs/...`, `asset:<id>`, URL, or data URI)" },
                     ref_text: { type: "string", description: "Transcript of the reference clip" },
                     voice_id: { type: "string", description: "Optional unique ID (e.g. `xiaowei`) to register permanently on Gateway" },
                     name: { type: "string", description: "Human-readable display name" },
                     description: { type: "string" },
                     language: { type: "string", default: "zh" },
+                    model_size: { type: "string", enum: ["0.6b", "1.7b"], default: "0.6b", description: "Model size used to extract embedding (auto-matched on future clone calls)" },
                   },
                 },
               },
@@ -769,6 +777,7 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     voice_id: { type: "string" },
                     name: { type: "string" },
                     description: { type: "string" },
+                    model_size: { type: "string", enum: ["0.6b", "1.7b"], default: "0.6b" },
                   },
                 },
               },
