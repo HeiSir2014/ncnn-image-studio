@@ -216,6 +216,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Install autotools for native Rust codecs
+        run: brew install autoconf automake libtool
+
       - name: Cache Static OpenMP (arm64)
         id: cache-openmp
         uses: actions/cache@v4
