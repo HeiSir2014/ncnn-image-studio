@@ -10,6 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.8.1] - 2026-12-16
+
+### Added
+- **Qwen-Image 2.1 Full-Stack Vulkan Acceleration (`qwenimage-ncnn-vulkan`)**:
+  - **`QuantGemm` Peak-Throughput Trio (Bit-Exact `PSNR = inf`)**: Shrunk W4A8/W8A8 INT8 CoopMat SMEM from `19.5 KB → 15.0 KB` (`2 → 3 WG/SM` occupancy), ported bit-exact W4A8 2-lane SWAR unpack + `GROUP_M = 8` L2 cache tile swizzling for both W4A8 and W8A8, synced `Q4_1` `f16vec2` SIMD dequantization, and added a thread-safe global pipeline cache (`g_quant_pipe_cache`) cutting transformer cold load by **4×**.
+  - **Zero-Weight-Change Runtime Graph Fusion (`qwen_ops.{h,cpp}`, `vae_ops.{h,cpp}`)**:
+    - **DiT (`1,293 → 877` layers, `-416` layers)**: Fused `QwenAdaLNAffine` (64) & `QwenAdaLNGate` (64) with `[4096, 1]` single-row broadcast (eliminating `256–534 MB/step` CPU modulation copies and PCIe uploads), `QwenSwiGLU` (32), `QwenPrepV` (32), `QwenAttnUnpack` (32), and `QwenPermuteRope` (64).
+    - **Full INT8 `16×16×32` `QwenSageAttention` (32 layers)**: Smooth-K + INT8 `Q@K^T` + INT8 `P@V` (`kv_tile=64`) with zero-copy two-segment Prefix KV Cache (`S_p + S_q`) and `1×1` unmasked Denoise sentinel (skipping `202–270 MB` zero `target_mask` reads), with automatic fallback to standard `SDPA` for Prefill, ControlNet, or `QWEN_NO_SAGE=1`.
+    - **Text Encoder (`1,101 → 1,029` layers)** & **3-in-1 VAE (`QwenVaeNormScaleSwish`, `209 → 138` / `159 → 108` layers)**: Fused `SwiGLU` + `AttnUnpack` in Text Encoder and `Normalize + Scale + Swish` in VAE Encoder/Decoder (100% weight-stream compatible).
+  - **CPU Preprocessing & Scheduling**: Precomputed Lanczos axis taps + OpenMP parallel resize + process-level `tokenizer` / `vision_pos_embed` cache in `edit_input.cpp` (`~1.05s → <50ms`), eliminated `1.08 GB` temporary Prefill edit mask allocation, and batched GPU-resident Decode submissions (4 blocks per `VkCompute`).
+  - **Upgraded `ncnn` Submodule (`f8cd618 → 3c87e84`)**: Brought in upstream `#7304` (BF16 GEMM via FP16 Cooperative Matrices) and `#7390` (exclusive weight buffers).
+
+### Fixed
+- **16GB GPU Text Encoder Residency & Eviction Thrashing (`pipeline.cpp`, `edit_pipeline.cpp`)**:
+  - Fixed T2I unloading `text_encoder` on `1088×1920` even when its weights already lived in Host RAM (`0 MB` VRAM).
+  - Replaced the hardcoded `< 18 GiB` edit `text_encoder` unload threshold with dynamic `DiT + TE + KV + headroom <= budget` accounting so a `4.61 GB Q4_SQ` Text Encoder stays 100% resident alongside DiT on 16GB GPUs.
+  - **Measured RTX 4070 Ti SUPER 16GB (8-Step Edit `1024×1024`)**: Prefill `2.20s → 1.05s` (**2.10×**), 8-step Denoise `12.81s → 9.32s` (**1.38×**), cold end-to-end `64.54s → 29.71s` (**2.17×**), warm L1-hit end-to-end **`13.36s`** (**4.0×** vs previous thrashing), 2K `1088×1920` VAE decode `4.8–5.9s → 3.37s` (**1.45×–1.76×**), dark-scene brightness & quality verified (`PSNR 28.58 dB / SSIM 0.868`, `ΔYAVG < 0.6%`).
+
+---
+
 ## [0.8.0] - 2026-12-16
 
 ### Added
