@@ -1094,12 +1094,15 @@ export class WorkerHub {
 
     // 1. Evaluate full workers (e.g. 16GB+ dedicated full GPUs, or denoise+full fallback when no encoder is online)
     for (const w of fullWorkers) {
-      const hasPairedEncoder =
-        w.workerRoles.includes("denoise") && encodeWorkers.some((e) => e.workerId !== w.workerId);
-      if (hasPairedEncoder) {
+      const hasSameLanEncoder =
+        w.workerRoles.includes("denoise") &&
+        encodeWorkers.some(
+          (e) => e.workerId !== w.workerId && Boolean(w.lanGroup) && e.lanGroup === w.lanGroup
+        );
+      if (hasSameLanEncoder) {
         // Dual-role denoise+full workers (e.g. 12GB GPUs) keep `full` strictly as a fallback
-        // when no encoder is online or when the encoder stage fails; never run `full` while
-        // an encoder is available, otherwise loading text_encoder evicts resident DiT weights.
+        // when no same-LAN encoder is online (offline or moved to another network) or when
+        // the encoder stage fails; never run `full` while a same-LAN encoder is available.
         continue;
       }
       let eta = this.estimateWorkerEtaMs(w, modelId);
@@ -1402,6 +1405,13 @@ export class WorkerHub {
     }
 
     if (plan.mode === "split_cached") {
+      if (options.jobId) {
+        try {
+          this.onJobAssigned?.(options.jobId, plan.denoiser.workerId);
+        } catch {
+          // ignore DB attribution error
+        }
+      }
       try {
         const res = await this.dispatchToWorker(plan.denoiser, modelId, options, {
           conditionKey,
