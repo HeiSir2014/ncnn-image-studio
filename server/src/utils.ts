@@ -129,16 +129,168 @@ export function hasValidImageMagic(buf: Buffer): boolean {
   return false;
 }
 
-const ASPECT_RATIO_MAP: Record<string, [number, number]> = {
-  "1:1": [1024, 1024],
-  "16:9": [1280, 736],
-  "4:3": [1152, 864],
-  "3:2": [1248, 832],
-  "2:3": [832, 1248],
-  "3:4": [864, 1152],
-  "9:16": [736, 1280],
-  "21:9": [1344, 576],
+export type ImageResolutionTier = "512" | "1K" | "2K";
+export type VideoResolutionTier = "360P" | "480P" | "720P" | "1080P";
+export type StandardAspectRatio = "16:9" | "4:3" | "1:1" | "3:4" | "9:16" | "21:9" | "3:2" | "2:3";
+
+/** All dimensions are multiples of 32 (compatible with both T2I 16x and Multi-Ref Edit 32x alignment). */
+export const IMAGE_RESOLUTION_PRESETS: Record<ImageResolutionTier, Record<StandardAspectRatio, [number, number]>> = {
+  "512": {
+    "1:1": [512, 512],
+    "16:9": [768, 448],
+    "9:16": [448, 768],
+    "4:3": [640, 480],
+    "3:4": [480, 640],
+    "3:2": [704, 480],
+    "2:3": [480, 704],
+    "21:9": [896, 384],
+  },
+  "1K": {
+    "1:1": [1024, 1024],
+    "16:9": [1280, 736],
+    "9:16": [736, 1280],
+    "4:3": [1152, 864],
+    "3:4": [864, 1152],
+    "3:2": [1248, 832],
+    "2:3": [832, 1248],
+    "21:9": [1344, 576],
+  },
+  "2K": {
+    "1:1": [1536, 1536],
+    "16:9": [1920, 1088],
+    "9:16": [1088, 1920],
+    "4:3": [1664, 1248],
+    "3:4": [1248, 1664],
+    "3:2": [1728, 1152],
+    "2:3": [1152, 1728],
+    "21:9": [2048, 896],
+  },
 };
+
+export const VIDEO_RESOLUTION_PRESETS: Record<
+  VideoResolutionTier,
+  { vsr2x: boolean; ratios: Record<StandardAspectRatio, [number, number]> }
+> = {
+  "360P": {
+    vsr2x: false,
+    ratios: {
+      "16:9": [640, 352],
+      "9:16": [352, 640],
+      "4:3": [512, 384],
+      "3:4": [384, 512],
+      "1:1": [448, 448],
+      "3:2": [576, 384],
+      "2:3": [384, 576],
+      "21:9": [672, 288],
+    },
+  },
+  "480P": {
+    vsr2x: false,
+    ratios: {
+      "16:9": [832, 480],
+      "9:16": [480, 832],
+      "4:3": [704, 512],
+      "3:4": [512, 704],
+      "1:1": [640, 640],
+      "3:2": [768, 512],
+      "2:3": [512, 768],
+      "21:9": [896, 384],
+    },
+  },
+  "720P": {
+    vsr2x: true,
+    ratios: {
+      "16:9": [640, 352],
+      "9:16": [352, 640],
+      "4:3": [512, 384],
+      "3:4": [384, 512],
+      "1:1": [512, 512],
+      "3:2": [576, 384],
+      "2:3": [384, 576],
+      "21:9": [672, 288],
+    },
+  },
+  "1080P": {
+    vsr2x: true,
+    ratios: {
+      "16:9": [896, 512],
+      "9:16": [512, 896],
+      "4:3": [704, 512],
+      "3:4": [512, 704],
+      "1:1": [640, 640],
+      "3:2": [768, 512],
+      "2:3": [512, 768],
+      "21:9": [896, 384],
+    },
+  },
+};
+
+const ASPECT_RATIO_MAP: Record<string, [number, number]> = IMAGE_RESOLUTION_PRESETS["1K"];
+
+export function normalizeImageResolutionTier(raw: string | undefined): ImageResolutionTier | undefined {
+  if (!raw) return undefined;
+  const s = raw.trim().toUpperCase();
+  if (s === "512" || s === "512P" || s === "FAST" || s === "DRAFT") return "512";
+  if (s === "1K" || s === "1024" || s === "HD" || s === "720P") return "1K";
+  if (s === "2K" || s === "1080P" || s === "FHD" || s === "2048") return "2K";
+  return undefined;
+}
+
+export function normalizeVideoResolutionTier(raw: string | undefined): VideoResolutionTier | undefined {
+  if (!raw) return undefined;
+  const s = raw.trim().toUpperCase();
+  if (s === "360P" || s === "360" || s === "FAST" || s === "PREVIEW") return "360P";
+  if (s === "480P" || s === "480" || s === "SD") return "480P";
+  if (s === "720P" || s === "720" || s === "HD") return "720P";
+  if (s === "1080P" || s === "1080" || s === "FHD" || s === "2K") return "1080P";
+  return undefined;
+}
+
+export function mapVideoDurationToFrames(durationSec: number): number {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    throw new Error(`Invalid duration '${durationSec}', expected a positive number of seconds (e.g. 2.3, 3.0, 3.7, 5.2, 6.6)`);
+  }
+  const choices: Array<[number, number]> = [
+    [2.3, 56],
+    [3.0, 73],
+    [3.7, 88],
+    [5.2, 124],
+    [6.6, 158],
+  ];
+  let bestFrames = 73;
+  let bestDiff = Infinity;
+  for (const [sec, fr] of choices) {
+    const diff = Math.abs(durationSec - sec);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestFrames = fr;
+    }
+  }
+  return bestFrames;
+}
+
+export function resolveVideoPreset(opts: {
+  resolution?: string;
+  aspectRatio?: string;
+}): { width: number; height: number; vsr2x: boolean } | null {
+  const cleanRes = typeof opts.resolution === "string" ? opts.resolution.trim() : "";
+  const cleanRatio = typeof opts.aspectRatio === "string" ? opts.aspectRatio.trim() : "";
+  if (!cleanRes && !cleanRatio) return null;
+  const tier = cleanRes ? normalizeVideoResolutionTier(cleanRes) : "1080P";
+  if (cleanRes && !tier) {
+    throw new Error(`Invalid resolution '${opts.resolution}', expected '360P', '480P', '720P', or '1080P'`);
+  }
+  const effectiveTier: VideoResolutionTier = tier ?? "1080P";
+  const preset = VIDEO_RESOLUTION_PRESETS[effectiveTier];
+  if (cleanRatio && !preset.ratios[cleanRatio as StandardAspectRatio]) {
+    throw new Error(
+      `Invalid aspect_ratio '${opts.aspectRatio}', expected one of: ${Object.keys(preset.ratios).join(", ")}`
+    );
+  }
+  const effectiveRatio: StandardAspectRatio = (cleanRatio || "16:9") as StandardAspectRatio;
+  const [width, height] = preset.ratios[effectiveRatio];
+  return { width, height, vsr2x: preset.vsr2x };
+}
 
 export function alignDimension(val: number, multiple: number): number {
   const clamped = Math.max(256, Math.min(2048, Math.round(val)));
@@ -147,21 +299,50 @@ export function alignDimension(val: number, multiple: number): number {
 
 export function parseSize(
   size: string | undefined,
-  isEdit: boolean
+  isEdit: boolean,
+  aspectRatio?: string,
+  resolution?: string
 ): { width: number; height: number } {
   const mult = isEdit ? 32 : 16;
-  if (!size || size === "auto") {
+  const trimmedSize = typeof size === "string" ? size.trim() : undefined;
+  const cleanAspect = typeof aspectRatio === "string" ? aspectRatio.trim() || undefined : undefined;
+  const cleanRes = typeof resolution === "string" ? resolution.trim() || undefined : undefined;
+  if (aspectRatio !== undefined && typeof aspectRatio !== "string") {
+    throw new Error("Invalid aspect_ratio: expected string");
+  }
+  if (resolution !== undefined && typeof resolution !== "string") {
+    throw new Error("Invalid resolution: expected string");
+  }
+  const hasExplicitWxH = Boolean(trimmedSize && /^\d+\s*[xX,×]\s*\d+$/.test(trimmedSize));
+
+  if (!hasExplicitWxH && (cleanAspect || cleanRes)) {
+    const tier = normalizeImageResolutionTier(cleanRes) ?? "1K";
+    if (cleanRes && !normalizeImageResolutionTier(cleanRes)) {
+      throw new Error(`Invalid resolution '${resolution}', expected '512', '1K', or '2K'`);
+    }
+    const table = IMAGE_RESOLUTION_PRESETS[tier];
+    const ratioRaw = (cleanAspect || (trimmedSize && trimmedSize !== "auto" ? trimmedSize : "1:1")) as StandardAspectRatio;
+    const pair = table[ratioRaw];
+    if (!pair) {
+      throw new Error(`Invalid aspect_ratio '${ratioRaw}', expected one of: ${Object.keys(table).join(", ")}`);
+    }
+    return {
+      width: alignDimension(pair[0], mult),
+      height: alignDimension(pair[1], mult),
+    };
+  }
+
+  if (!trimmedSize || trimmedSize === "auto") {
     return { width: 1024, height: 1024 };
   }
-  const trimmed = size.trim();
-  if (ASPECT_RATIO_MAP[trimmed]) {
-    const [w, h] = ASPECT_RATIO_MAP[trimmed];
+  if (ASPECT_RATIO_MAP[trimmedSize]) {
+    const [w, h] = ASPECT_RATIO_MAP[trimmedSize];
     return {
       width: alignDimension(w, mult),
       height: alignDimension(h, mult),
     };
   }
-  const match = trimmed.match(/^(\d+)\s*[xX,×]\s*(\d+)$/);
+  const match = trimmedSize.match(/^(\d+)\s*[xX,×]\s*(\d+)$/);
   if (!match) {
     throw new Error(`Invalid size '${size}', expected '1920x1080', '1024x1024', or ratio like '16:9', '4:3'`);
   }

@@ -424,6 +424,8 @@ interface OpenAIGenerateBody {
   negative_prompt?: string;
   n?: number;
   size?: string;
+  aspect_ratio?: string;
+  resolution?: string;
   response_format?: "b64_json" | "url";
   output_format?: "png" | "jpeg" | "webp";
   seed?: number;
@@ -536,7 +538,7 @@ export async function handleOpenAIGenerations(
     let seedVal: number | undefined;
     let guidanceVal: number | undefined;
     try {
-      ({ width, height } = parseSize(body.size, isEdit));
+      ({ width, height } = parseSize(body.size, isEdit, body.aspect_ratio, body.resolution));
       steps = validateSteps(body.steps ?? preset.defaultSteps, preset.isTurboModel, preset.family, preset.defaultSteps);
       loraPath = body.lora_path
         ? (cfg.role === "gateway" ? body.lora_path.trim() : resolveSafeLoraPath(body.lora_path, cfg.loraDir))
@@ -843,6 +845,8 @@ export async function handleOpenAIEdits(
 
   try {
     const sizeStr = form.get("size") ? String(form.get("size")) : undefined;
+    const aspectRatioStr = form.get("aspect_ratio") ? String(form.get("aspect_ratio")) : undefined;
+    const resolutionStr = form.get("resolution") ? String(form.get("resolution")) : undefined;
     let width: number;
     let height: number;
     let steps: number | undefined;
@@ -855,7 +859,7 @@ export async function handleOpenAIEdits(
     let loraScale: number | undefined;
     let controlScale: number | undefined;
     try {
-      ({ width, height } = parseSize(sizeStr, refBuffers.length > 0));
+      ({ width, height } = parseSize(sizeStr, refBuffers.length > 0, aspectRatioStr, resolutionStr));
       const reqSteps = parseOptionalFiniteNumber(form.get("steps"), "steps");
       steps = validateSteps(reqSteps ?? preset.defaultSteps, preset.isTurboModel, preset.family, preset.defaultSteps);
       const rawN = parseOptionalFiniteNumber(form.get("n"), "n") ?? 1;

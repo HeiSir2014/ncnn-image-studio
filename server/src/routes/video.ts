@@ -11,7 +11,14 @@ import type {
   VideoRunner,
 } from "../engines/h3video_driver";
 import type { HistoryStore } from "../history";
-import { errorResponse, jsonResponse, resolveAudioInputToBuffer, resolveImageInputToBuffer } from "../utils";
+import {
+  errorResponse,
+  jsonResponse,
+  mapVideoDurationToFrames,
+  resolveAudioInputToBuffer,
+  resolveImageInputToBuffer,
+  resolveVideoPreset,
+} from "../utils";
 
 const SAFE_STATIC_VIDEO_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
 
@@ -78,6 +85,17 @@ async function parseVideoRequest(
     const rawMode = String(form.get("mode") ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
     const size = String(form.get("size") ?? "").trim();
+    const hasExplicitSize = Boolean(size.includes("x") || form.get("width") || form.get("height"));
+    if (!hasExplicitSize) {
+      const rawResolution = form.get("resolution") ? String(form.get("resolution")).trim() : undefined;
+      const rawAspectRatio = form.get("aspect_ratio") ? String(form.get("aspect_ratio")).trim() : undefined;
+      const videoPreset = resolveVideoPreset({ resolution: rawResolution, aspectRatio: rawAspectRatio });
+      if (videoPreset) {
+        width = videoPreset.width;
+        height = videoPreset.height;
+        useRelayVsr2x = videoPreset.vsr2x;
+      }
+    }
     if (size.includes("x")) {
       const [w, h] = size.split("x").map(Number);
       if (Number.isFinite(w) && Number.isFinite(h)) {
@@ -87,6 +105,9 @@ async function parseVideoRequest(
     }
     if (form.get("width")) width = Number(form.get("width"));
     if (form.get("height")) height = Number(form.get("height"));
+    if (form.get("duration") !== null && String(form.get("duration")).trim() !== "") {
+      frames = mapVideoDurationToFrames(Number(form.get("duration")));
+    }
     if (form.get("frames")) frames = Number(form.get("frames"));
     if (form.get("steps")) steps = Number(form.get("steps"));
     if (form.get("seed") !== null && String(form.get("seed")).trim() !== "") {
@@ -169,6 +190,21 @@ async function parseVideoRequest(
     if (typeof body.model === "string" && body.model.trim()) model = body.model.trim();
     const rawMode = String(body.mode ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
+    const hasExplicitSize = Boolean(
+      (typeof body.size === "string" && body.size.includes("x")) ||
+      typeof body.width === "number" ||
+      typeof body.height === "number"
+    );
+    if (!hasExplicitSize) {
+      const rawResolution = typeof body.resolution === "string" ? body.resolution.trim() : undefined;
+      const rawAspectRatio = typeof body.aspect_ratio === "string" ? body.aspect_ratio.trim() : undefined;
+      const videoPreset = resolveVideoPreset({ resolution: rawResolution, aspectRatio: rawAspectRatio });
+      if (videoPreset) {
+        width = videoPreset.width;
+        height = videoPreset.height;
+        useRelayVsr2x = videoPreset.vsr2x;
+      }
+    }
     if (typeof body.size === "string" && body.size.includes("x")) {
       const [w, h] = body.size.split("x").map(Number);
       if (Number.isFinite(w) && Number.isFinite(h)) {
@@ -178,6 +214,9 @@ async function parseVideoRequest(
     }
     if (typeof body.width === "number") width = body.width;
     if (typeof body.height === "number") height = body.height;
+    if (body.duration !== undefined && body.duration !== null && String(body.duration).trim() !== "") {
+      frames = mapVideoDurationToFrames(Number(body.duration));
+    }
     if (typeof body.frames === "number") frames = body.frames;
     if (typeof body.steps === "number") steps = body.steps;
     if (typeof body.seed === "number") seed = body.seed;

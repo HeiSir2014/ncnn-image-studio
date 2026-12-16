@@ -32,7 +32,7 @@ export type HistoryChangeListener = (event: HistoryChangeEvent) => void;
 
 export interface HistoryRecord {
   id: string;
-  source: "openai_gen" | "openai_edit" | "studio" | "video";
+  source: "openai_gen" | "openai_edit" | "studio" | "video" | "cutout" | "tts";
   model: string;
   backend: string;
   workerId: string | null;
@@ -302,10 +302,12 @@ export class HistoryStore {
 
   assignJobWorker(id: string, workerId: string): void {
     if (!id || !workerId) return;
+    // Batch items pass `${historyId}:${index}` as jobId; strip sub-job suffix so SQLite row matches.
+    const baseId = id.includes(":") ? id.slice(0, id.indexOf(":")) : id;
     this.db
       .query(`UPDATE generations SET worker_id = ? WHERE id = ?`)
-      .run(workerId, id);
-    this.emit("worker_assigned", id);
+      .run(workerId, baseId);
+    this.emit("worker_assigned", baseId);
   }
 
   getRecentWorkerAvgMs(limitPerWorker = 10): Record<string, number> {

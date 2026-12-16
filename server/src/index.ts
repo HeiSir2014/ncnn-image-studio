@@ -1527,9 +1527,16 @@ if (cfg.role === "worker") {
                     () => currentCutout.cutout(opts)
                   )
               : null;
-          return await handleImageCutout(req, runCutout, effectiveCfg, logger, (entry) => {
-            history.recordCutoutUsage(entry);
-          });
+          return await handleImageCutout(
+            req,
+            runCutout,
+            effectiveCfg,
+            logger,
+            (entry) => {
+              history.recordCutoutUsage(entry);
+            },
+            history
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/videos/generations") {
@@ -1586,19 +1593,19 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/speech") {
-          return await handleAudioSpeech(req, getTtsExecutor(), effectiveCfg, logger);
+          return await handleAudioSpeech(req, getTtsExecutor(), effectiveCfg, logger, history);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-design") {
-          return await handleVoiceDesign(req, getTtsExecutor(), effectiveCfg, logger);
+          return await handleVoiceDesign(req, getTtsExecutor(), effectiveCfg, logger, history);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-clone") {
-          return await handleVoiceClone(req, getTtsExecutor(), effectiveCfg, logger);
+          return await handleVoiceClone(req, getTtsExecutor(), effectiveCfg, logger, history);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/extract-embedding") {
-          return await handleExtractEmbedding(req, getTtsExecutor(), effectiveCfg, logger);
+          return await handleExtractEmbedding(req, getTtsExecutor(), effectiveCfg, logger, history);
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");

@@ -1,4 +1,8 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { ServerConfig } from "../config";
+import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { CutoutOptions, CutoutResult } from "../types";
 import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
@@ -55,7 +59,8 @@ export async function handleImageCutout(
   runCutout: CutoutRunner | null,
   cfg: ServerConfig,
   logger?: RotatingLogger,
-  recordUsage?: CutoutUsageRecorder
+  recordUsage?: CutoutUsageRecorder,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runCutout) {
     return errorResponse(
@@ -186,6 +191,21 @@ export async function handleImageCutout(
   }
 
   const t0 = performance.now();
+  const jobId = crypto.randomUUID();
+  const refFiles = history ? history.saveRefBuffers([imageBuffer]) : [];
+  history?.startJob({
+    id: jobId,
+    source: "cutout",
+    model: "birefnet-dynamic",
+    backend: "birefnet",
+    prompt: `智能抠图 (${bg === "transparent" ? "透明底" : bg} · ${(outputFormat ?? (bg === "transparent" ? "png" : "jpeg")).toUpperCase()})`,
+    width: 0,
+    height: 0,
+    steps: 1,
+    batch: 1,
+    refCount: 1,
+    refFiles,
+  });
 
   let result: CutoutResult;
   try {
@@ -197,6 +217,8 @@ export async function handleImageCutout(
       signal: req.signal,
     });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    history?.failJob(jobId, msg);
     recordUsage?.({
       model: "birefnet-dynamic",
       width: 0,
@@ -210,6 +232,35 @@ export async function handleImageCutout(
 
   const wallMs = Math.round(performance.now() - t0);
   const inferMs = Math.round(result.timings.totalMs);
+  if (history) {
+    try {
+      fs.mkdirSync(cfg.staticDir, { recursive: true });
+      const ext = result.contentType?.includes("webp") ? "webp" : result.contentType?.includes("jpeg") ? "jpg" : "png";
+      const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 10);
+      const outFile = `cutout_${Date.now()}_${hash}.${ext}`;
+      fs.writeFileSync(path.join(cfg.staticDir, outFile), result.data);
+      const cutoutTimings = {
+        visionMs: 0,
+        textEncoderMs: 0,
+        vaeEncoderMs: 0,
+        transformerMs: inferMs,
+        vaeDecoderMs: 0,
+        totalMs: inferMs,
+      };
+      const backendTag = result.workerId ? `birefnet@${result.workerId}` : "birefnet";
+      history.completeJob(
+        jobId,
+        [outFile],
+        cutoutTimings,
+        result.workerId,
+        [{ file: outFile, seed: 0, timings: cutoutTimings, workerId: result.workerId, backend: backendTag }],
+        { width: result.width, height: result.height, backend: backendTag }
+      );
+      if (cfg.maxStorageMb > 0) history.enforceStorageQuota(cfg.maxStorageMb);
+    } catch {
+      // ignore history persistence error so cutout response is never impacted
+    }
+  }
   recordUsage?.({
     workerId: result.workerId,
     model: result.model || "birefnet-dynamic",

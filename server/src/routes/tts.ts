@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ServerConfig } from "../config";
+import type { HistoryStore } from "../history";
 import type {
   TtsAudioFormat,
   TtsCapabilities,
@@ -77,6 +78,65 @@ function persistAudioFile(cfg: ServerConfig, data: Buffer, format: TtsAudioForma
     fileName,
     url: `/files/${fileName}`,
   };
+}
+
+async function runTtsTracked(
+  runTts: TtsExecutor,
+  options: TtsRequestOptions,
+  cfg: ServerConfig,
+  history: HistoryStore | undefined,
+  meta: { label: string; modelLabel: string; persistPrefix?: string; format?: TtsAudioFormat }
+): Promise<TtsResult> {
+  const jobId = crypto.randomUUID();
+  history?.startJob({
+    id: jobId,
+    source: "tts",
+    model: meta.modelLabel,
+    backend: "qwen3-tts",
+    prompt: meta.label,
+    width: 0,
+    height: 0,
+    steps: 1,
+    batch: 1,
+    refCount: 0,
+  });
+  try {
+    const result = await runTts(options);
+    if (history) {
+      try {
+        const files: string[] = [];
+        if (meta.persistPrefix && meta.format && result.data.length > 0 && meta.format !== "pcm") {
+          const saved = persistAudioFile(cfg, result.data, meta.format, meta.persistPrefix);
+          files.push(saved.fileName);
+        }
+        const totalMs = Math.round(result.inferMs || 0);
+        const timings = {
+          visionMs: 0,
+          textEncoderMs: 0,
+          vaeEncoderMs: 0,
+          transformerMs: totalMs,
+          vaeDecoderMs: 0,
+          totalMs,
+        };
+        const backendTag = result.workerId ? `${result.backend || "qwen3-tts"}@${result.workerId}` : (result.backend || "qwen3-tts");
+        history.completeJob(
+          jobId,
+          files,
+          timings,
+          result.workerId,
+          files.map((f) => ({ file: f, seed: 0, timings, workerId: result.workerId, backend: backendTag })),
+          { width: Math.round(result.durationMs || 0), height: result.sampleRate || 24000, backend: backendTag }
+        );
+        if (cfg.maxStorageMb > 0) history.enforceStorageQuota(cfg.maxStorageMb);
+      } catch {
+        // ignore history error
+      }
+    }
+    return result;
+  } catch (err) {
+    history?.failJob(jobId, err instanceof Error ? err.message : String(err));
+    throw err;
+  }
 }
 
 function parsePronunciations(raw: unknown): Record<string, string> | undefined {
@@ -285,7 +345,8 @@ export async function handleAudioSpeech(
   req: Request,
   runTts: TtsExecutor | null,
   cfg: ServerConfig,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runTts) {
     return errorResponse("Qwen3-TTS service unavailable: no local TTS engine or TTS-capable GPU worker is online", 503, "service_unavailable");
@@ -317,16 +378,27 @@ export async function handleAudioSpeech(
     if (!instruct) {
       return errorResponse("VoiceDesign requires 'instruct' describing the target voice/emotion", 400);
     }
-    const result = await runTts({
-      action: "voice_design",
-      text,
-      instruct,
-      language,
-      seed,
-      pronunciations,
-      responseFormat: format,
-      signal: req.signal,
-    });
+    const result = await runTtsTracked(
+      runTts,
+      {
+        action: "voice_design",
+        text,
+        instruct,
+        language,
+        seed,
+        pronunciations,
+        responseFormat: format,
+        signal: req.signal,
+      },
+      cfg,
+      history,
+      {
+        label: `[音色设计] ${text}`,
+        modelLabel: "qwen3-tts-1.7b-design",
+        persistPrefix: "tts_design",
+        format,
+      }
+    );
     logger?.info("http", "tts speech (voice_design) completed", { durationMs: result.durationMs, inferMs: result.inferMs, workerId: result.workerId ?? "local" });
     return buildAudioHttpResponse(req, cfg, result, format, body.return_url, "tts_design", { mode: "voice_design" });
   }
@@ -365,19 +437,31 @@ export async function handleAudioSpeech(
       return errorResponse("Voice cloning requires a saved voice_id, embedding_url, or ref_audio", 400);
     }
 
-    const result = await runTts({
-      action: "voice_clone",
-      modelSize: savedVoice?.modelSize ?? modelSize,
-      text,
-      language,
-      pronunciations,
-      refAudioBuffer,
-      refAudioExt,
-      refText,
-      embeddingBuffer,
-      responseFormat: format,
-      signal: req.signal,
-    });
+    const cloneSize = savedVoice?.modelSize ?? modelSize;
+    const result = await runTtsTracked(
+      runTts,
+      {
+        action: "voice_clone",
+        modelSize: cloneSize,
+        text,
+        language,
+        pronunciations,
+        refAudioBuffer,
+        refAudioExt,
+        refText,
+        embeddingBuffer,
+        responseFormat: format,
+        signal: req.signal,
+      },
+      cfg,
+      history,
+      {
+        label: `[音色克隆 · ${savedVoice?.id ?? (voice || "inline")}] ${text}`,
+        modelLabel: `qwen3-tts-${cloneSize ?? "0.6b"}`,
+        persistPrefix: "tts_clone",
+        format,
+      }
+    );
     logger?.info("http", "tts speech (voice_clone) completed", { voice: savedVoice?.id ?? "inline", durationMs: result.durationMs, inferMs: result.inferMs, workerId: result.workerId ?? "local" });
     return buildAudioHttpResponse(req, cfg, result, format, body.return_url, "tts_clone", {
       mode: "voice_clone",
@@ -386,17 +470,28 @@ export async function handleAudioSpeech(
   }
 
   // 3. Standard CustomVoice synthesis
-  const result = await runTts({
-    action: "speech",
-    modelSize,
-    text,
-    voice: voice || "serena",
-    instruct,
-    language,
-    pronunciations,
-    responseFormat: format,
-    signal: req.signal,
-  });
+  const result = await runTtsTracked(
+    runTts,
+    {
+      action: "speech",
+      modelSize,
+      text,
+      voice: voice || "serena",
+      instruct,
+      language,
+      pronunciations,
+      responseFormat: format,
+      signal: req.signal,
+    },
+    cfg,
+    history,
+    {
+      label: `[语音合成 · ${voice || "serena"}] ${text}`,
+      modelLabel: `qwen3-tts-${modelSize ?? "0.6b"}`,
+      persistPrefix: "tts_speech",
+      format,
+    }
+  );
   logger?.info("http", "tts speech (custom_voice) completed", { voice, durationMs: result.durationMs, inferMs: result.inferMs, workerId: result.workerId ?? "local" });
   return buildAudioHttpResponse(req, cfg, result, format, body.return_url, "tts_speech", {
     mode: "custom_voice",
@@ -408,7 +503,8 @@ export async function handleVoiceDesign(
   req: Request,
   runTts: TtsExecutor | null,
   cfg: ServerConfig,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runTts) {
     return errorResponse("Qwen3-TTS service unavailable: no local TTS engine or TTS-capable GPU worker is online", 503, "service_unavailable");
@@ -431,16 +527,27 @@ export async function handleVoiceDesign(
   const seed = body.seed !== undefined && Number.isFinite(Number(body.seed)) ? Math.floor(Number(body.seed)) : undefined;
   const pronunciations = parsePronunciations(body.pronunciations);
 
-  const result = await runTts({
-    action: "voice_design",
-    text,
-    instruct,
-    language,
-    seed,
-    pronunciations,
-    responseFormat: format,
-    signal: req.signal,
-  });
+  const result = await runTtsTracked(
+    runTts,
+    {
+      action: "voice_design",
+      text,
+      instruct,
+      language,
+      seed,
+      pronunciations,
+      responseFormat: format,
+      signal: req.signal,
+    },
+    cfg,
+    history,
+    {
+      label: `[音色设计] ${text}`,
+      modelLabel: "qwen3-tts-1.7b-design",
+      persistPrefix: "tts_design",
+      format,
+    }
+  );
   logger?.info("http", "tts voice-design completed", { durationMs: result.durationMs, inferMs: result.inferMs, workerId: result.workerId ?? "local" });
   return buildAudioHttpResponse(req, cfg, result, format, body.return_url, "tts_design", { mode: "voice_design" });
 }
@@ -449,7 +556,8 @@ export async function handleVoiceClone(
   req: Request,
   runTts: TtsExecutor | null,
   cfg: ServerConfig,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runTts) {
     return errorResponse("Qwen3-TTS service unavailable: no local TTS engine or TTS-capable GPU worker is online", 503, "service_unavailable");
@@ -557,19 +665,30 @@ export async function handleVoiceClone(
     return errorResponse("Voice clone requires 'voice_id', 'embedding_url', or 'ref_audio'", 400);
   }
 
-  const result = await runTts({
-    action: "voice_clone",
-    modelSize,
-    text,
-    language,
-    refText,
-    refAudioBuffer,
-    refAudioExt,
-    embeddingBuffer,
-    pronunciations,
-    responseFormat: format,
-    signal: req.signal,
-  });
+  const result = await runTtsTracked(
+    runTts,
+    {
+      action: "voice_clone",
+      modelSize,
+      text,
+      language,
+      refText,
+      refAudioBuffer,
+      refAudioExt,
+      embeddingBuffer,
+      pronunciations,
+      responseFormat: format,
+      signal: req.signal,
+    },
+    cfg,
+    history,
+    {
+      label: `[音色克隆 · ${voiceId || "inline"}] ${text}`,
+      modelLabel: `qwen3-tts-${modelSize ?? "0.6b"}`,
+      persistPrefix: "tts_clone",
+      format,
+    }
+  );
   logger?.info("http", "tts voice-clone completed", { voiceId: voiceId || "inline", durationMs: result.durationMs, inferMs: result.inferMs, workerId: result.workerId ?? "local" });
   return buildAudioHttpResponse(req, cfg, result, format, returnUrlFlag, "tts_clone", {
     mode: "voice_clone",
@@ -581,7 +700,8 @@ export async function handleExtractEmbedding(
   req: Request,
   runTts: TtsExecutor | null,
   cfg: ServerConfig,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  history?: HistoryStore
 ): Promise<Response> {
   if (!runTts) {
     return errorResponse("Qwen3-TTS service unavailable: no local TTS engine or TTS-capable GPU worker is online", 503, "service_unavailable");
@@ -656,14 +776,23 @@ export async function handleExtractEmbedding(
     return errorResponse("Invalid 'voice_id': use 1-64 alphanumeric, dot, underscore, or dash characters", 400);
   }
 
-  const result = await runTts({
-    action: "extract_embedding",
-    modelSize,
-    refAudioBuffer,
-    refAudioExt,
-    refText,
-    signal: req.signal,
-  });
+  const result = await runTtsTracked(
+    runTts,
+    {
+      action: "extract_embedding",
+      modelSize,
+      refAudioBuffer,
+      refAudioExt,
+      refText,
+      signal: req.signal,
+    },
+    cfg,
+    history,
+    {
+      label: `[声纹提取${voiceId ? ` · ${voiceId}` : ""}] ${name || refText || "音频声纹特征"}`,
+      modelLabel: `qwen3-tts-${modelSize ?? "0.6b"}`,
+    }
+  );
 
   // Always persist .bin embedding under /files/ for zero-reupload reuse
   const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 12);
