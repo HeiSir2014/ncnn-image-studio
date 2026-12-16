@@ -281,7 +281,7 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
 
 ## 🎙️ Qwen3-TTS 语音工坊与短剧配音实战指南（纯 Rust · 零 Python · 零 FFmpeg）
 
-集成纯 Rust 子模块 `qwen3-tts-candle`，由 Worker 单卡 `GpuScheduler` 统一仲裁 **Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** 三路显存（切入 TTS 自动释放图/视频，连续多句配音 100% 热驻留，切回或空闲自动释放显存），并在 `server/native` 中静态内嵌 **RFC 7845 Ogg Opus + LAME MP3** 编码器（**零 FFmpeg**，默认 `opus` 32 kbps 较 WAV 省流 **`11.6×`**，10 秒语音仅 `~41 KB`，且支持原生 `2.28 ms` 解码回传克隆）。
+集成纯 Rust 子模块 `qwen3-tts-candle`，由 Worker 单卡 `GpuScheduler` 统一仲裁 **Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** 三路显存（切入 TTS 自动释放图/视频，连续多句配音 100% 热驻留，切回或空闲自动释放显存），并在 `server/native` 中静态内嵌 **RFC 7845 Ogg Opus + LAME MP3** 编码器（**零 FFmpeg**，默认 `opus` 32 kbps 较 WAV 省流 **`11.6×`**，10 秒语音仅 `~41 KB`，且支持原生 `2.28 ms` 解码回传克隆）。GitHub Release 原生包与桌面端已内置预编译 `tts-server`（Windows CUDA 13、Linux CPU、macOS arm64 Metal），`bun run setup` 自动安装到 `bin/`。
 
 ### 1. `0.6B` vs `1.7B` 模型选型与实测参考（RTX 4070 Ti SUPER 16 GB）
 

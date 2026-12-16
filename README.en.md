@@ -171,7 +171,7 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 
 ## 🎙️ Qwen3-TTS Voice Studio & Dubbing Best Practices (Pure Rust · Zero Python · Zero FFmpeg)
 
-Integrates the pure-Rust `qwen3-tts-candle` submodule under the Worker's unified single-GPU `GpuScheduler` (**Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** deterministic VRAM handoff; consecutive TTS calls stay 100% hot-resident, and VRAM is auto-released on switch or idle). Built-in static Rust codecs in `server/native` encode **RFC 7845 Ogg Opus (32 kbps, `11.6×` smaller than WAV)** and **LAME MP3 (64 kbps, `6×` smaller)** in-process with **zero FFmpeg**, plus `2.28 ms` native Opus-to-WAV decoding for lossless `.opus` round-trip cloning.
+Integrates the pure-Rust `qwen3-tts-candle` submodule under the Worker's unified single-GPU `GpuScheduler` (**Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** deterministic VRAM handoff; consecutive TTS calls stay 100% hot-resident, and VRAM is auto-released on switch or idle). Built-in static Rust codecs in `server/native` encode **RFC 7845 Ogg Opus (32 kbps, `11.6×` smaller than WAV)** and **LAME MP3 (64 kbps, `6×` smaller)** in-process with **zero FFmpeg**, plus `2.28 ms` native Opus-to-WAV decoding for lossless `.opus` round-trip cloning. GitHub Release native packages and desktop installers now bundle prebuilt `tts-server` (**Windows CUDA 13, Linux CPU, macOS arm64 Metal**), installed to `bin/` by `bun run setup`.
 
 ### 1. `0.6B` vs `1.7B` Model Selection Guide (RTX 4070 Ti SUPER 16 GB)
 

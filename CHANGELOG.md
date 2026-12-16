@@ -10,6 +10,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.8.0] - 2026-12-16
+
+### Added
+- **Qwen3-TTS Voice Studio (`qwen3-tts-candle`, `/v1/audio/*`, `/tts`)**:
+  - Integrated the pure-Rust `qwen3-tts-candle` submodule under the Worker's unified single-GPU `GpuScheduler` (**Image / Cutout ↔ H3-Video ↔ Qwen3-TTS** deterministic VRAM handoff), with 0.6B/1.7B Base / CustomVoice / VoiceDesign switching and on-demand lazy model loading.
+  - Added native Rust-embedded RFC 7845 Ogg Opus (32 kbps) and LAME MP3 (64 kbps) codecs plus Opus-to-WAV decoding (zero FFmpeg) in `server/native`.
+  - Gateway exposes OpenAI-compatible `POST /v1/audio/speech` (with `{display|spoken}` polyphone overrides, `pronunciations`, `instruct`, `return_url`), `/v1/audio/voice-design`, `/v1/audio/voice-clone`, `/v1/audio/extract-embedding`, and persistent custom voice registry (`/v1/audio/voices`); OpenAPI schemas and `/docs` guide synced, Studio adds Voice Studio UI with live recorder/teleprompter and Emotion Bank workflow.
+  - Added `tts-server` to GitHub Release native packages and Tauri desktop installers: **Windows CUDA 13 (sm_80 PTX)**, **Linux CPU**, and **macOS arm64 Metal**; `setup.ts` installs `tts-server` into `bin/`.
+- **Server / Worker Improvements**:
+  - Added zero-reupload `/v1/files`, unified GPU scheduler, stateless H3 prompt optimizer, and video thumbnail cache.
+  - Added native OS working-set trim, eager GC on unload/switch, capped LAN condition cache, and 10-minute idle unload.
+- **Mobile WebUI**: 5-tab bottom navigation bar + More drawer, live voice recorder with teleprompter, swipe up/down video details sheet, and 1-tap return-to-video.
+
+### Changed
+- Bumped desktop app version to `0.8.0`; synced `README.md` / `README.en.md` TTS documentation and release workflow packaging for all three platforms.
+
+### Fixed
+- **H3-Video (`h3-ncnn-vulkan`)**: Added 180s stall watchdog, Windows `>=100f --serve` VRAM recycle, upstream `--serve` pipeline UAF root-cause fix, RelayVSR `1.56×` speedup, and upstream #48 sync.
+- **UI**: Fixed mobile More bottom sheet binding, `.nav-btn[data-view]` exclusion, opaque surface-1, and mobile video details visibility / double-tap zoom / reference preview UX.
+
+---
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

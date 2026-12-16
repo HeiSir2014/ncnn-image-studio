@@ -33,7 +33,7 @@ jobs:
           fi
 
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Keep Unix line endings for MSYS2 builds
         run: git config --global core.autocrlf false
@@ -94,6 +94,25 @@ jobs:
             -DOpenMP_gomp_LIBRARY="$(gcc -print-file-name=libgomp.a)"
           cmake --build build --config Release -j 4
 
+      - name: Install CUDA Toolkit 13.0 (for Qwen3-TTS)
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: "13.0.2"
+          method: network
+          sub-packages: >-
+            ["nvcc", "crt", "nvvm", "cudart", "thrust",
+            "cublas", "cublas_dev", "curand", "curand_dev", "nvrtc", "nvrtc_dev"]
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+
+      - name: Build Qwen3-TTS Server (Windows CUDA, tts-server.exe)
+        shell: pwsh
+        env:
+          CUDA_COMPUTE_CAP: "80"
+          NVCC_PREPEND_FLAGS: -Xcompiler /Zc:preprocessor
+        run: cargo build --release --locked --manifest-path qwen3-tts-candle/Cargo.toml -p tts-server --bin tts-server --no-default-features --features tts-server/cuda
+
       - name: Build Rust N-API Addon
         shell: pwsh
         run: |
@@ -110,6 +129,7 @@ jobs:
           Copy-Item "h3image-ncnn-vulkan/build/Release/h3image_c.dll" "$stage/"
           Copy-Item "flux3-ncnn-vulkan/build/Release/flux3_c.dll" "$stage/"
           Copy-Item "h3-ncnn-vulkan/build/h3-ncnn-vulkan.exe" "$stage/"
+          Copy-Item "qwen3-tts-candle/target/release/tts-server.exe" "$stage/"
           Copy-Item "C:\Windows\System32\vcomp140.dll" "$stage/"
           Copy-Item "server/native/target/release/qwenimage_native.dll" "$stage/qwenimage_native.node"
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/ncnn-image-studio-native-win32-x64.zip" -Force
@@ -166,6 +186,9 @@ jobs:
         run: |
           cargo build --release --manifest-path server/native/Cargo.toml
 
+      - name: Build Qwen3-TTS Server (Linux CPU, tts-server)
+        run: cargo build --release --locked --manifest-path qwen3-tts-candle/Cargo.toml -p tts-server --bin tts-server --no-default-features
+
       - name: Package linux-x64
         run: |
           STAGE="dist/ncnn-image-studio-native-linux-x64"
@@ -176,8 +199,9 @@ jobs:
           cp h3image-ncnn-vulkan/build/libh3image_c.so "$STAGE/"
           cp flux3-ncnn-vulkan/build/libflux3_c.so "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
+          cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.so "$STAGE/qwenimage_native.node"
-          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/h3-ncnn-vulkan"
+          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
           tar -czf dist/ncnn-image-studio-native-linux-x64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -266,6 +290,11 @@ jobs:
         run: |
           cargo build --release --manifest-path server/native/Cargo.toml
 
+      - name: Build Qwen3-TTS Server (macOS Metal arm64, tts-server)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: cargo build --release --locked --manifest-path qwen3-tts-candle/Cargo.toml -p tts-server --bin tts-server --no-default-features --features tts-server/metal
+
       - name: Package darwin-arm64
         run: |
           STAGE="dist/ncnn-image-studio-native-darwin-arm64"
@@ -276,8 +305,9 @@ jobs:
           cp h3image-ncnn-vulkan/build/libh3image_c.dylib "$STAGE/"
           cp flux3-ncnn-vulkan/build/libflux3_c.dylib "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
+          cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.dylib "$STAGE/qwenimage_native.node"
-          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/h3-ncnn-vulkan"
+          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
           tar -czf dist/ncnn-image-studio-native-darwin-arm64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
@@ -436,6 +466,7 @@ jobs:
             echo "- \`h3image_c\` (MiniMax H3-Image with BF16/INT8 CoopMat)"
             echo "- \`flux3_c\` (FLUX.3 Klein 5.6B with W4A8 SWAR, INT8 SageAttention, TaylorSeer & 2K/4K pyramid)"
             echo "- \`h3-ncnn-vulkan\` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + 48kHz stereo audio)"
+            echo "- \`tts-server\` (Pure-Rust Qwen3-TTS Voice Studio engine: Windows CUDA, Linux CPU, macOS arm64 Metal)"
             echo "- \`qwenimage_native.node\` (Rust napi-rs addon)"
             echo "- **Tauri v2 Desktop App** (\`ncnn-image-studio\` native installer)"
             echo ""

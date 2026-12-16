@@ -346,7 +346,9 @@ async function installPrebuiltBinaries(opts: SetupOptions): Promise<void> {
         base === libName ||
         base === "vcomp140.dll" ||
         base === "qwenimage-ncnn-vulkan" ||
-        base === "qwenimage-ncnn-vulkan.exe"
+        base === "qwenimage-ncnn-vulkan.exe" ||
+        base === "tts-server" ||
+        base === "tts-server.exe"
       ) {
         const dest = path.join(BIN_DIR, base);
         fs.copyFileSync(file, dest);
