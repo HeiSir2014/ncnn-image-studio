@@ -2658,6 +2658,259 @@
       font-weight: 600;
     }
 
+    /* Unified PixVerse-style Resolution × Aspect-Ratio Capsule & Popover */
+    .param-capsule-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .param-capsule-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 150ms var(--ease), background 150ms var(--ease), transform 100ms var(--ease);
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .param-capsule-btn:hover {
+      border-color: var(--accent);
+      background: var(--surface-3, var(--surface-2));
+    }
+    .param-capsule-btn .cap-dot {
+      color: var(--text-3);
+      font-weight: 400;
+    }
+    .param-capsule-btn .cap-caret {
+      color: var(--text-3);
+      font-size: 10px;
+      margin-left: 2px;
+    }
+    .ratio-mini-icon {
+      display: inline-block;
+      border: 1.5px solid currentColor;
+      border-radius: 2.5px;
+      box-sizing: border-box;
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+    .spec-popover[popover] {
+      width: min(376px, calc(100vw - 24px));
+      max-height: min(85dvh, 620px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-1);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+    }
+    .spec-sheet-head {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .spec-sheet-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .mobile-quick-spec-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 2px 0;
+      width: 100%;
+    }
+    .mobile-quick-spec-bar::-webkit-scrollbar { display: none; }
+    .mobile-quick-chip {
+      flex-shrink: 0;
+      padding: 6px 11px;
+      min-height: 34px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 140ms var(--ease);
+    }
+    .mobile-quick-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .spec-popover[popover]::backdrop {
+      background: rgba(0, 0, 0, 0.28);
+    }
+    @supports (position-area: block-end) {
+      .spec-popover[popover] {
+        inset: auto;
+        margin: 8px 0 0 0;
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+      .spec-popover[popover]::backdrop {
+        background: transparent;
+      }
+    }
+    @media (max-width: 768px) {
+      .spec-popover[popover] {
+        position: fixed;
+        inset: auto 0 0 0;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        border-radius: 18px 18px 0 0;
+        padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+        position-area: none;
+      }
+      .spec-popover[popover]::backdrop {
+        background: rgba(0, 0, 0, 0.48);
+      }
+      .spec-sheet-head { display: flex; }
+      .mobile-quick-spec-bar { display: flex; }
+    }
+    .spec-section {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .spec-section:last-of-type { margin-bottom: 0; }
+    .spec-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      margin-bottom: 8px;
+    }
+    .spec-seg-bar {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+    }
+    .spec-seg-btn {
+      padding: 7px 6px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .spec-seg-btn:hover { color: var(--text); }
+    .spec-seg-btn.active {
+      background: var(--surface-1);
+      border-color: var(--accent);
+      color: var(--text);
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    }
+    [data-theme="light"] .spec-seg-btn.active {
+      background: #ffffff;
+      color: var(--accent-hover);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    }
+    .spec-ratio-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .spec-ratio-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 9px 4px 7px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-2);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .spec-ratio-tile:hover {
+      background: var(--surface-3);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .spec-ratio-tile.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+      font-weight: 700;
+    }
+    [data-theme="light"] .spec-ratio-tile.active {
+      color: var(--accent-hover);
+    }
+    .ratio-shape-box {
+      width: 24px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ratio-shape {
+      display: block;
+      border: 1.6px solid currentColor;
+      border-radius: 3.5px;
+      box-sizing: border-box;
+    }
+    .spec-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+    .spec-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .spec-custom-row.hidden { display: none; }
+
     .controls-row {
       display: flex;
       align-items: flex-end;
@@ -2886,6 +3139,62 @@
       object-fit: cover;
       background: var(--surface-2);
       flex-shrink: 0;
+      transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
+    }
+    .task-thumb[data-preview-src]:hover {
+      transform: scale(1.05);
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .thumb-hovercard[popover] {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      padding: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-1);
+      box-shadow: var(--shadow-lg);
+      pointer-events: none;
+      max-width: min(360px, calc(100vw - 24px));
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    .thumb-hovercard[popover]:popover-open {
+      opacity: 1;
+      transform: scale(1);
+    }
+    @starting-style {
+      .thumb-hovercard[popover]:popover-open {
+        opacity: 0;
+        transform: scale(0.96);
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .thumb-hovercard[popover] {
+        transition: opacity 140ms var(--ease), transform 140ms var(--ease), display 140ms, overlay 140ms;
+        transition-behavior: allow-discrete;
+      }
+    }
+    .thumb-hovercard img,
+    .thumb-hovercard video {
+      display: block;
+      max-width: 344px;
+      max-height: 360px;
+      width: auto;
+      height: auto;
+      border-radius: 8px;
+      object-fit: contain;
+      background: #0b0d12;
+    }
+    .thumb-hovercard-meta {
+      margin-top: 5px;
+      padding: 0 3px;
+      font-size: 11px;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
     .task-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
     .task-prompt {
@@ -2898,9 +3207,113 @@
       font-size: 11.5px;
       color: var(--text-2);
       display: flex;
-      gap: 12px;
+      gap: 8px 10px;
       flex-wrap: wrap;
       align-items: center;
+    }
+    .task-type-pill,
+    .task-model-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2.5px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+    .task-type-pill.is-image { background: #1d4ed8; color: #ffffff; border: 1px solid #3b82f6; }
+    .task-type-pill.is-edit { background: #4f46e5; color: #ffffff; border: 1px solid #6366f1; }
+    .task-type-pill.is-video { background: #b45309; color: #ffffff; border: 1px solid #f59e0b; }
+    .task-type-pill.is-tts { background: #be185d; color: #ffffff; border: 1px solid #ec4899; }
+    .task-type-pill.is-cutout { background: #047857; color: #ffffff; border: 1px solid #10b981; }
+    [data-theme="light"] .task-type-pill.is-image { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    [data-theme="light"] .task-type-pill.is-edit { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
+    [data-theme="light"] .task-type-pill.is-video { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    [data-theme="light"] .task-type-pill.is-tts { background: #fce7f3; color: #9d174d; border-color: #f9a8d4; }
+    [data-theme="light"] .task-type-pill.is-cutout { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+    .task-model-pill {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+    }
+    .task-filter-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .task-filter-btn {
+      padding: 5px 12px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 140ms var(--ease);
+    }
+    .task-filter-btn:hover { border-color: var(--accent); color: var(--text); }
+    .task-filter-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 700;
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.35);
+    }
+    .task-audio-inline {
+      margin-top: 6px;
+      height: 30px;
+      max-width: 340px;
+      width: 100%;
+    }
+    /* Responsive polish for iPad / Tablet & Mobile across today's new Studio components */
+    @media (hover: none) {
+      .thumb-hovercard[popover] { display: none !important; }
+    }
+    @media (pointer: coarse), (max-width: 1024px) {
+      .param-capsule-btn { min-height: 40px; padding: 8px 13px; }
+      .spec-seg-btn { min-height: 38px; }
+      .spec-ratio-tile { padding: 10px 4px 8px; }
+      .task-filter-btn { min-height: 36px; padding: 6px 13px; }
+      .vid-shot-head { flex-wrap: wrap; gap: 8px; }
+    }
+    @media (max-width: 768px) {
+      .param-capsule-row { width: 100%; }
+      .param-capsule-btn {
+        max-width: 100%;
+        min-height: 40px;
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .task-filter-bar {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 2px 0 4px;
+      }
+      .task-filter-bar::-webkit-scrollbar { display: none; }
+      .task-filter-btn { flex-shrink: 0; }
+      .task-model-pill {
+        max-width: 175px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .task-audio-inline { max-width: 100%; height: 34px; }
+    }
+    @media (max-width: 480px) {
+      .spec-ratio-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+      .spec-seg-btn { font-size: 12px; padding: 8px 4px; }
+      .spec-custom-row input { width: 78px !important; font-size: 16px; }
     }
     .pill {
       font-size: 11px;
@@ -5090,23 +5503,79 @@
           </div>
 
           <div class="field-group">
-            <div class="field-label">
-              <span>分辨率与画幅比例</span>
-              <span id="resolved-size-label" style="font-weight:400;color:var(--text-3);">1024 × 1024</span>
+            <div class="param-capsule-row">
+              <button type="button" class="param-capsule-btn" id="img-spec-trigger" popovertarget="img-spec-popover">
+                <span id="img-cap-tier">1K</span>
+                <span class="cap-dot">·</span>
+                <span class="ratio-mini-icon" id="img-cap-icon" style="width:12px;height:12px;"></span>
+                <span id="img-cap-ratio">1:1</span>
+                <span class="cap-dot">·</span>
+                <span id="img-cap-batch">1张</span>
+                <span class="cap-caret">▾</span>
+              </button>
+              <span id="resolved-size-label" style="font-size:12px;font-weight:400;color:var(--text-3);">1024 × 1024</span>
             </div>
-            <div class="ratio-pills" id="ratio-pills">
-              <button type="button" class="ratio-pill active" data-size="1024x1024">1:1 · 1024</button>
-              <button type="button" class="ratio-pill" data-size="512x512">1:1 · 512 极速</button>
-              <button type="button" class="ratio-pill" data-size="1920x1080">16:9 · 1920×1080</button>
-              <button type="button" class="ratio-pill" data-size="1080x1920">9:16 · 1080×1920</button>
-              <button type="button" class="ratio-pill" data-size="1280x720">16:9 · 1280×720</button>
-              <button type="button" class="ratio-pill" data-size="720x1280">9:16 · 720×1280</button>
-              <button type="button" class="ratio-pill" data-size="1152x864">4:3 · 1152×864</button>
-              <button type="button" class="ratio-pill" data-size="864x1152">3:4 · 864×1152</button>
-              <button type="button" class="ratio-pill" data-size="1248x832">3:2 · 1248×832</button>
-              <button type="button" class="ratio-pill" data-size="832x1248">2:3 · 832×1248</button>
-              <button type="button" class="ratio-pill" data-size="1344x576">21:9 · 1344×576</button>
-              <button type="button" class="ratio-pill" data-size="custom">自定义</button>
+            <div class="mobile-quick-spec-bar" id="mobile-quick-spec-bar" aria-label="常用画幅快捷切换">
+              <button type="button" class="mobile-quick-chip active" data-quick-size="1024x1024">1K 1:1</button>
+              <button type="button" class="mobile-quick-chip" data-quick-size="736x1280">1K 9:16</button>
+              <button type="button" class="mobile-quick-chip" data-quick-size="1280x736">1K 16:9</button>
+              <button type="button" class="mobile-quick-chip" data-quick-size="1088x1920">2K 9:16</button>
+              <button type="button" class="mobile-quick-chip" data-quick-size="1920x1088">2K 16:9</button>
+              <button type="button" class="mobile-quick-chip" data-quick-size="512x512">512 极速</button>
+            </div>
+
+            <div id="img-spec-popover" popover="auto" class="spec-popover" aria-label="图像分辨率与画幅设置">
+              <div class="spec-sheet-head">
+                <span class="spec-sheet-title">分辨率与画幅</span>
+                <button type="button" class="btn primary sm" popovertarget="img-spec-popover" popovertargetaction="hide">完成</button>
+              </div>
+              <div class="spec-section">
+                <div class="spec-section-head">
+                  <span>分辨率</span>
+                  <span id="img-pop-tier-hint" style="font-weight:400;color:var(--text-3);">~1MP 标准高清</span>
+                </div>
+                <div class="spec-seg-bar" id="img-tier-bar">
+                  <button type="button" class="spec-seg-btn" data-img-tier="512">512 极速</button>
+                  <button type="button" class="spec-seg-btn active" data-img-tier="1K">1K</button>
+                  <button type="button" class="spec-seg-btn" data-img-tier="2K">2K</button>
+                  <button type="button" class="spec-seg-btn" data-img-tier="custom">自定义</button>
+                </div>
+                <div class="spec-custom-row hidden" id="custom-size-wrap">
+                  <span>宽</span>
+                  <input class="input" id="custom-w" type="number" value="1024" min="256" max="2048" step="32" style="width:86px;" />
+                  <span>× 高</span>
+                  <input class="input" id="custom-h" type="number" value="1024" min="256" max="2048" step="32" style="width:86px;" />
+                </div>
+              </div>
+
+              <div class="spec-section" id="img-ratio-section">
+                <div class="spec-section-head"><span>宽高比</span></div>
+                <div class="spec-ratio-grid" id="img-ratio-grid">
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="16:9"><span class="ratio-shape-box"><span class="ratio-shape" style="width:22px;height:13px;"></span></span><span>16:9</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="4:3"><span class="ratio-shape-box"><span class="ratio-shape" style="width:19px;height:15px;"></span></span><span>4:3</span></button>
+                  <button type="button" class="spec-ratio-tile active" data-img-ratio="1:1"><span class="ratio-shape-box"><span class="ratio-shape" style="width:16px;height:16px;"></span></span><span>1:1</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="3:4"><span class="ratio-shape-box"><span class="ratio-shape" style="width:15px;height:19px;"></span></span><span>3:4</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="9:16"><span class="ratio-shape-box"><span class="ratio-shape" style="width:13px;height:21px;"></span></span><span>9:16</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="21:9"><span class="ratio-shape-box"><span class="ratio-shape" style="width:23px;height:10px;"></span></span><span>21:9</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="3:2"><span class="ratio-shape-box"><span class="ratio-shape" style="width:20px;height:14px;"></span></span><span>3:2</span></button>
+                  <button type="button" class="spec-ratio-tile" data-img-ratio="2:3"><span class="ratio-shape-box"><span class="ratio-shape" style="width:14px;height:20px;"></span></span><span>2:3</span></button>
+                </div>
+              </div>
+
+              <div class="spec-section">
+                <div class="spec-section-head"><span>创建数量</span></div>
+                <div class="spec-seg-bar" id="img-batch-bar">
+                  <button type="button" class="spec-seg-btn active" data-img-batch="1">1</button>
+                  <button type="button" class="spec-seg-btn" data-img-batch="2">2</button>
+                  <button type="button" class="spec-seg-btn" data-img-batch="3">3</button>
+                  <button type="button" class="spec-seg-btn" data-img-batch="4">4</button>
+                </div>
+              </div>
+
+              <div class="spec-footer">
+                <span>实际输出尺寸</span>
+                <strong id="img-pop-px" style="color:var(--text);">1024 × 1024</strong>
+              </div>
             </div>
           </div>
 
@@ -5123,12 +5592,6 @@
                   <option value="qwen-image-2.1-4step">4-Step Base Q4（默认·官方极速）</option>
                 </select>
               </label>
-              <div class="inline-field hidden" id="custom-size-wrap">
-                <span>宽</span>
-                <input class="input" id="custom-w" type="number" value="1024" min="256" max="2048" step="16" style="width:78px;" />
-                <span>× 高</span>
-                <input class="input" id="custom-h" type="number" value="1024" min="256" max="2048" step="16" style="width:78px;" />
-              </div>
               <label class="inline-field mobile-adv-item desktop-adv-field" title="4-Step / Turbo 蒸馏模型推荐保持 1.0（>1.0 会触发正负双分支推理，耗时翻倍）">
                 <span>CFG</span>
                 <input class="input" id="cfg-input" type="number" step="0.5" min="1" max="15" value="1.0" style="width:68px;" />
@@ -5137,14 +5600,12 @@
                 <span>Seed</span>
                 <input class="input" id="seed-input" type="number" placeholder="随机" style="width:104px;" />
               </label>
-              <label class="inline-field" style="grid-column:1 / -1;">
-                <span>生成张数</span>
-                <select id="batch-select">
-                  <option value="1" selected>1 张</option>
-                  <option value="2">2 张</option>
-                  <option value="4">4 张</option>
-                </select>
-              </label>
+              <select id="batch-select" class="hidden" aria-hidden="true" tabindex="-1">
+                <option value="1" selected>1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
             </div>
             <button class="btn" id="generate-btn" style="min-width:122px;">✨ 生成图像</button>
           </div>
@@ -5169,6 +5630,66 @@
 
       <!-- VIDEO STUDIO VIEW (Storyboard & Timeline Workbench) -->
       <section id="view-video" class="view-scroll hidden">
+        <div id="vid-spec-popover" popover="auto" class="spec-popover" aria-label="视频分辨率、画幅与时长设置">
+          <div class="spec-sheet-head">
+            <span class="spec-sheet-title">视频分辨率与时长</span>
+            <button type="button" class="btn primary sm" popovertarget="vid-spec-popover" popovertargetaction="hide">完成</button>
+          </div>
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <span>分辨率</span>
+              <span id="vid-pop-tier-hint" style="font-weight:400;color:var(--text-3);">RelayVSR 2x 超清</span>
+            </div>
+            <div class="spec-seg-bar" id="vid-tier-bar">
+              <button type="button" class="spec-seg-btn" data-vid-tier="360P">360P</button>
+              <button type="button" class="spec-seg-btn" data-vid-tier="480P">480P</button>
+              <button type="button" class="spec-seg-btn" data-vid-tier="720P">720P</button>
+              <button type="button" class="spec-seg-btn active" data-vid-tier="1080P">1080P</button>
+            </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head"><span>宽高比</span></div>
+            <div class="spec-ratio-grid" id="vid-ratio-grid">
+              <button type="button" class="spec-ratio-tile active" data-vid-ratio="16:9"><span class="ratio-shape-box"><span class="ratio-shape" style="width:22px;height:13px;"></span></span><span>16:9</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="4:3"><span class="ratio-shape-box"><span class="ratio-shape" style="width:19px;height:15px;"></span></span><span>4:3</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="1:1"><span class="ratio-shape-box"><span class="ratio-shape" style="width:16px;height:16px;"></span></span><span>1:1</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="3:4"><span class="ratio-shape-box"><span class="ratio-shape" style="width:15px;height:19px;"></span></span><span>3:4</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="9:16"><span class="ratio-shape-box"><span class="ratio-shape" style="width:13px;height:21px;"></span></span><span>9:16</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="21:9"><span class="ratio-shape-box"><span class="ratio-shape" style="width:23px;height:10px;"></span></span><span>21:9</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="3:2"><span class="ratio-shape-box"><span class="ratio-shape" style="width:20px;height:14px;"></span></span><span>3:2</span></button>
+              <button type="button" class="spec-ratio-tile" data-vid-ratio="2:3"><span class="ratio-shape-box"><span class="ratio-shape" style="width:14px;height:20px;"></span></span><span>2:3</span></button>
+            </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <span>时长 (24fps)</span>
+              <span id="vid-pop-frames-hint" style="font-weight:400;color:var(--text-3);">73 帧</span>
+            </div>
+            <div class="spec-seg-bar" id="vid-frames-bar">
+              <button type="button" class="spec-seg-btn" data-vid-frames="56">2.3s</button>
+              <button type="button" class="spec-seg-btn active" data-vid-frames="73">3.0s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="88">3.7s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="124">5.2s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="158">6.6s</button>
+            </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head"><span>采样步数</span></div>
+            <div class="spec-seg-bar" id="vid-steps-bar">
+              <button type="button" class="spec-seg-btn" data-vid-steps="6">6步 · Pika</button>
+              <button type="button" class="spec-seg-btn active" data-vid-steps="8">8步 · 标准</button>
+              <button type="button" class="spec-seg-btn" data-vid-steps="16">16步 · 精细</button>
+            </div>
+          </div>
+
+          <div class="spec-footer">
+            <span id="vid-pop-base">DiT 896×512</span>
+            <strong id="vid-pop-out" style="color:var(--text);">输出 1792 × 1024</strong>
+          </div>
+        </div>
         <div class="container">
           <div class="page-head">
             <h1>🎬 视频工坊</h1>
@@ -5861,12 +6382,27 @@
       <!-- TASKS VIEW -->
       <section id="view-tasks" class="view-scroll">
         <div class="container">
-          <div class="page-head">
+          <div class="page-head" style="flex-wrap:wrap;gap:10px;">
             <h1>任务与 API 调用日志</h1>
+            <div class="task-filter-bar" id="task-filter-bar">
+              <button type="button" class="task-filter-btn active" data-task-filter="all">全部</button>
+              <button type="button" class="task-filter-btn" data-task-filter="image">🖼️ 图片/编辑</button>
+              <button type="button" class="task-filter-btn" data-task-filter="video">🎬 视频</button>
+              <button type="button" class="task-filter-btn" data-task-filter="tts">🎙️ TTS</button>
+              <button type="button" class="task-filter-btn" data-task-filter="cutout">✂️ 抠图</button>
+            </div>
             <div class="spacer"></div>
             <button class="btn ghost sm" id="refresh-tasks-btn">🔄 刷新</button>
           </div>
           <div class="task-list" id="task-list"></div>
+          <div id="task-thumb-preview" popover="manual" class="thumb-hovercard" aria-hidden="true">
+            <img id="task-thumb-preview-img" alt="" class="hidden" />
+            <video id="task-thumb-preview-vid" muted autoplay loop playsinline class="hidden"></video>
+            <div class="thumb-hovercard-meta">
+              <span id="task-thumb-preview-meta"></span>
+              <span>点击查看完整大图</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -6609,6 +7145,13 @@
     function setView(v, opts = {}) {
       const prevView = state.view;
       const target = VALID_VIEWS.includes(v) ? v : "create";
+      window.__hideTaskThumbPreview?.();
+      ["img-spec-popover", "vid-spec-popover"].forEach((pid) => {
+        const pop = $(pid);
+        if (pop && pop.matches?.(":popover-open")) {
+          try { pop.hidePopover(); } catch {}
+        }
+      });
       if (prevView === "models" && target !== "models") {
         window.__leaveDesktopModelsPage?.();
       }
@@ -6771,25 +7314,270 @@
       }
     }, { passive: false });
 
-    // Ratio pills
+    // Unified Resolution × Aspect Ratio tables (1:1 match with server/src/utils.ts)
+    const IMAGE_SPEC_TABLE = {
+      "512": {
+        "1:1": "512x512", "16:9": "768x448", "9:16": "448x768", "4:3": "640x480",
+        "3:4": "480x640", "3:2": "704x480", "2:3": "480x704", "21:9": "896x384",
+      },
+      "1K": {
+        "1:1": "1024x1024", "16:9": "1280x736", "9:16": "736x1280", "4:3": "1152x864",
+        "3:4": "864x1152", "3:2": "1248x832", "2:3": "832x1248", "21:9": "1344x576",
+      },
+      "2K": {
+        "1:1": "1536x1536", "16:9": "1920x1088", "9:16": "1088x1920", "4:3": "1664x1248",
+        "3:4": "1248x1664", "3:2": "1728x1152", "2:3": "1152x1728", "21:9": "2048x896",
+      },
+    };
+    const IMAGE_TIER_HINTS = {
+      "512": "极速草图预览",
+      "1K": "~1MP 标准高清",
+      "2K": "~2MP 超清大图",
+      "custom": "自定义像素（自动对齐32倍数）",
+    };
+    const VIDEO_SPEC_TABLE = {
+      "360P": {
+        vsr2x: false,
+        hint: "极速预览（无超分）",
+        ratios: {
+          "16:9": "640x352", "9:16": "352x640", "4:3": "512x384", "3:4": "384x512",
+          "1:1": "448x448", "3:2": "576x384", "2:3": "384x576", "21:9": "672x288",
+        },
+      },
+      "480P": {
+        vsr2x: false,
+        hint: "标清直出（无超分）",
+        ratios: {
+          "16:9": "832x480", "9:16": "480x832", "4:3": "704x512", "3:4": "512x704",
+          "1:1": "640x640", "3:2": "768x512", "2:3": "512x768", "21:9": "896x384",
+        },
+      },
+      "720P": {
+        vsr2x: true,
+        hint: "RelayVSR 2x 高清",
+        ratios: {
+          "16:9": "640x352", "9:16": "352x640", "4:3": "512x384", "3:4": "384x512",
+          "1:1": "512x512", "3:2": "576x384", "2:3": "384x576", "21:9": "672x288",
+        },
+      },
+      "1080P": {
+        vsr2x: true,
+        hint: "RelayVSR 2x 超清",
+        ratios: {
+          "16:9": "896x512", "9:16": "512x896", "4:3": "704x512", "3:4": "512x704",
+          "1:1": "640x640", "3:2": "768x512", "2:3": "512x768", "21:9": "896x384",
+        },
+      },
+    };
+    const VIDEO_FRAMES_LABEL = { 56: "2.3s", 73: "3.0s", 88: "3.7s", 124: "5.2s", 158: "6.6s" };
+    const RATIO_MINI_ICON_STYLE = {
+      "16:9": "width:15px;height:9px;",
+      "4:3": "width:13px;height:10px;",
+      "1:1": "width:12px;height:12px;",
+      "3:4": "width:10px;height:13px;",
+      "9:16": "width:9px;height:15px;",
+      "21:9": "width:16px;height:7px;",
+      "3:2": "width:14px;height:10px;",
+      "2:3": "width:10px;height:14px;",
+      "custom": "width:12px;height:12px;border-style:dashed;",
+    };
+
+    state.imgTier = "1K";
+    state.imgRatio = "1:1";
+
     function updateSizeLabel() {
-      if (state.size === "custom") {
-        $("resolved-size-label").textContent = `${$("custom-w").value || 1024} × ${$("custom-h").value || 1024}（自动对齐16/32倍数）`;
-      } else {
-        $("resolved-size-label").textContent = state.size.replace("x", " × ");
+      const pxText = state.size === "custom"
+        ? `${$("custom-w")?.value || 1024} × ${$("custom-h")?.value || 1024}`
+        : String(state.size || "1024x1024").replace("x", " × ");
+      if ($("resolved-size-label")) {
+        $("resolved-size-label").textContent = state.size === "custom" ? `${pxText}（自动对齐32倍数）` : pxText;
+      }
+      if ($("img-pop-px")) $("img-pop-px").textContent = pxText;
+      if ($("img-cap-tier")) $("img-cap-tier").textContent = state.imgTier === "custom" ? "自定义" : state.imgTier;
+      if ($("img-cap-ratio")) $("img-cap-ratio").textContent = state.imgTier === "custom" ? pxText.replace(/\s+/g, "") : state.imgRatio;
+      if ($("img-cap-icon")) {
+        $("img-cap-icon").setAttribute("style", RATIO_MINI_ICON_STYLE[state.imgTier === "custom" ? "custom" : state.imgRatio] || RATIO_MINI_ICON_STYLE["1:1"]);
+      }
+      if ($("img-pop-tier-hint")) $("img-pop-tier-hint").textContent = IMAGE_TIER_HINTS[state.imgTier] || "";
+      if ($("custom-size-wrap")) $("custom-size-wrap").classList.toggle("hidden", state.imgTier !== "custom");
+      if ($("img-ratio-section")) $("img-ratio-section").classList.toggle("hidden", state.imgTier === "custom");
+      document.querySelectorAll("[data-img-tier]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.imgTier === state.imgTier);
+      });
+      document.querySelectorAll("[data-img-ratio]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.imgRatio === state.imgRatio);
+      });
+      document.querySelectorAll("[data-quick-size]").forEach((b) => {
+        b.classList.toggle("active", state.size !== "custom" && b.dataset.quickSize === state.size);
+      });
+    }
+
+    function syncImageBatchUi(val) {
+      const n = String(Math.max(1, Math.min(4, Number(val) || 1)));
+      if ($("batch-select")) $("batch-select").value = n;
+      if ($("img-cap-batch")) $("img-cap-batch").textContent = `${n}张`;
+      document.querySelectorAll("[data-img-batch]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.imgBatch === n);
+      });
+    }
+
+    function setImageSizeSpec(sizeOrRatio) {
+      const raw = String(sizeOrRatio || "1024x1024").trim();
+      if (raw === "custom") {
+        state.imgTier = "custom";
+        state.size = "custom";
+        updateSizeLabel();
+        return;
+      }
+      if (IMAGE_SPEC_TABLE["1K"][raw]) {
+        if (state.imgTier === "custom") state.imgTier = "1K";
+        state.imgRatio = raw;
+        state.size = IMAGE_SPEC_TABLE[state.imgTier][state.imgRatio];
+        updateSizeLabel();
+        return;
+      }
+      const legacyAlias = {
+        "1920x1080": ["2K", "16:9"],
+        "1080x1920": ["2K", "9:16"],
+        "1280x720": ["1K", "16:9"],
+        "720x1280": ["1K", "9:16"],
+      };
+      if (legacyAlias[raw]) {
+        const [t, r] = legacyAlias[raw];
+        state.imgTier = t;
+        state.imgRatio = r;
+        state.size = IMAGE_SPEC_TABLE[t][r];
+        updateSizeLabel();
+        return;
+      }
+      for (const tier of Object.keys(IMAGE_SPEC_TABLE)) {
+        for (const [ratio, sz] of Object.entries(IMAGE_SPEC_TABLE[tier])) {
+          if (sz === raw) {
+            state.imgTier = tier;
+            state.imgRatio = ratio;
+            state.size = sz;
+            updateSizeLabel();
+            return;
+          }
+        }
+      }
+      const m = raw.match(/^(\d+)\s*[xX×]\s*(\d+)$/);
+      if (m) {
+        state.imgTier = "custom";
+        state.size = "custom";
+        if ($("custom-w")) $("custom-w").value = m[1];
+        if ($("custom-h")) $("custom-h").value = m[2];
+        updateSizeLabel();
       }
     }
-    document.querySelectorAll(".ratio-pill").forEach((pill) => {
-      pill.onclick = () => {
-        document.querySelectorAll(".ratio-pill").forEach((p) => p.classList.remove("active"));
-        pill.classList.add("active");
-        state.size = pill.dataset.size;
-        $("custom-size-wrap").classList.toggle("hidden", state.size !== "custom");
+
+    document.querySelectorAll("[data-img-tier]").forEach((btn) => {
+      btn.onclick = () => {
+        const tier = btn.dataset.imgTier;
+        state.imgTier = tier;
+        state.size = tier === "custom" ? "custom" : (IMAGE_SPEC_TABLE[tier]?.[state.imgRatio] || "1024x1024");
         updateSizeLabel();
       };
     });
-    $("custom-w").oninput = updateSizeLabel;
-    $("custom-h").oninput = updateSizeLabel;
+    document.querySelectorAll("[data-img-ratio]").forEach((btn) => {
+      btn.onclick = () => {
+        const ratio = btn.dataset.imgRatio;
+        if (state.imgTier === "custom") state.imgTier = "1K";
+        state.imgRatio = ratio;
+        state.size = IMAGE_SPEC_TABLE[state.imgTier]?.[ratio] || "1024x1024";
+        updateSizeLabel();
+      };
+    });
+    document.querySelectorAll("[data-img-batch]").forEach((btn) => {
+      btn.onclick = () => syncImageBatchUi(btn.dataset.imgBatch);
+    });
+    document.querySelectorAll("[data-quick-size]").forEach((btn) => {
+      btn.onclick = () => setImageSizeSpec(btn.dataset.quickSize);
+    });
+    $("custom-w")?.addEventListener("input", updateSizeLabel);
+    $("custom-h")?.addEventListener("input", updateSizeLabel);
+    updateSizeLabel();
+    syncImageBatchUi($("batch-select")?.value || "1");
+
+    // Video Spec Popover state & helpers
+    let activeVidSpecShotId = null;
+
+    function inferVideoShotSpec(shot) {
+      if (shot.resolutionTier && VIDEO_SPEC_TABLE[shot.resolutionTier] && shot.aspectRatio && VIDEO_SPEC_TABLE[shot.resolutionTier].ratios[shot.aspectRatio]) {
+        return { tier: shot.resolutionTier, ratio: shot.aspectRatio };
+      }
+      const wantVsr = shot.vsr2x !== false;
+      const tiers = wantVsr ? ["1080P", "720P", "480P", "360P"] : ["480P", "360P", "1080P", "720P"];
+      for (const tier of tiers) {
+        for (const [ratio, res] of Object.entries(VIDEO_SPEC_TABLE[tier].ratios)) {
+          if (res === shot.resolution) return { tier, ratio };
+        }
+      }
+      const [w, h] = String(shot.resolution || "896x512").split("x").map(Number);
+      const ratio = h > w ? "9:16" : (w === h ? "1:1" : "16:9");
+      const tier = wantVsr ? (Math.max(w, h) >= 700 ? "1080P" : "720P") : (Math.max(w, h) >= 700 ? "480P" : "360P");
+      return { tier, ratio };
+    }
+
+    function syncVideoSpecPopover(shot) {
+      if (!shot) return;
+      const { tier, ratio } = inferVideoShotSpec(shot);
+      const entry = VIDEO_SPEC_TABLE[tier];
+      const baseRes = entry.ratios[ratio] || shot.resolution || "896x512";
+      const [bw, bh] = baseRes.split("x").map(Number);
+      const outW = entry.vsr2x ? bw * 2 : bw;
+      const outH = entry.vsr2x ? bh * 2 : bh;
+      document.querySelectorAll("[data-vid-tier]").forEach((b) => b.classList.toggle("active", b.dataset.vidTier === tier));
+      document.querySelectorAll("[data-vid-ratio]").forEach((b) => b.classList.toggle("active", b.dataset.vidRatio === ratio));
+      document.querySelectorAll("[data-vid-frames]").forEach((b) => b.classList.toggle("active", Number(b.dataset.vidFrames) === Number(shot.frames || 73)));
+      document.querySelectorAll("[data-vid-steps]").forEach((b) => b.classList.toggle("active", Number(b.dataset.vidSteps) === Number(shot.steps || 8)));
+      if ($("vid-pop-tier-hint")) $("vid-pop-tier-hint").textContent = entry.hint;
+      if ($("vid-pop-frames-hint")) $("vid-pop-frames-hint").textContent = `${Number(shot.frames) || 73} 帧`;
+      if ($("vid-pop-base")) $("vid-pop-base").textContent = entry.vsr2x ? `DiT ${bw}×${bh} + RelayVSR 2x` : `DiT ${bw}×${bh} 直出`;
+      if ($("vid-pop-out")) $("vid-pop-out").textContent = `输出 ${outW} × ${outH}`;
+    }
+
+    function applyVideoSpecToShot(shot, patch) {
+      if (!shot) return;
+      const cur = inferVideoShotSpec(shot);
+      const tier = patch.tier || cur.tier;
+      const ratio = patch.ratio || cur.ratio;
+      const entry = VIDEO_SPEC_TABLE[tier] || VIDEO_SPEC_TABLE["1080P"];
+      shot.resolutionTier = tier;
+      shot.aspectRatio = ratio;
+      shot.resolution = entry.ratios[ratio] || "896x512";
+      shot.vsr2x = entry.vsr2x;
+      if (patch.frames != null) shot.frames = Number(patch.frames);
+      if (patch.steps != null) shot.steps = Number(patch.steps);
+      syncVideoSpecPopover(shot);
+      renderVideoShots();
+      window.__onVideoDraftChanged?.();
+    }
+
+    document.querySelectorAll("[data-vid-tier]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { tier: btn.dataset.vidTier });
+      };
+    });
+    document.querySelectorAll("[data-vid-ratio]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { ratio: btn.dataset.vidRatio });
+      };
+    });
+    document.querySelectorAll("[data-vid-frames]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { frames: Number(btn.dataset.vidFrames) });
+      };
+    });
+    document.querySelectorAll("[data-vid-steps]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { steps: Number(btn.dataset.vidSteps) });
+      };
+    });
 
     // Negative prompt CFG helper (distilled 4-step / turbo models should stay at CFG=1.0)
     function isDistilledModelSelected() {
@@ -7024,6 +7812,38 @@
     }
 
     const isVideoFile = (f) => /\.(webm|mp4)$/i.test(String(f || ""));
+    const isAudioFile = (f) => /\.(wav|mp3|opus|pcm|ogg|m4a)$/i.test(String(f || ""));
+
+    function classifyTaskType(item) {
+      const src = String(item?.source || "").toLowerCase();
+      const model = String(item?.model || "").toLowerCase();
+      const firstFile = item?.files?.[0] || "";
+      if (src === "tts" || model.includes("tts") || isAudioFile(firstFile)) {
+        return { kind: "tts", group: "tts", label: "🎙️ TTS", cls: "is-tts" };
+      }
+      if (src === "cutout" || model.includes("birefnet") || model.includes("cutout")) {
+        return { kind: "cutout", group: "cutout", label: "✂️ 抠图", cls: "is-cutout" };
+      }
+      if (src === "video" || model.includes("video") || isVideoFile(firstFile)) {
+        return { kind: "video", group: "video", label: "🎬 视频", cls: "is-video" };
+      }
+      if (src === "openai_edit" || Number(item?.refCount || 0) > 0 || (Array.isArray(item?.refFiles) && item.refFiles.length > 0)) {
+        return { kind: "edit", group: "image", label: "✏️ 编辑", cls: "is-edit" };
+      }
+      return { kind: "image", group: "image", label: "🖼️ 图片", cls: "is-image" };
+    }
+
+    state.taskTypeFilter = "all";
+    document.querySelectorAll("[data-task-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        window.__hideTaskThumbPreview?.();
+        state.taskTypeFilter = btn.dataset.taskFilter || "all";
+        document.querySelectorAll("[data-task-filter]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.taskFilter === state.taskTypeFilter);
+        });
+        renderAll();
+      };
+    });
 
     function renderCard(entry, flatIdx) {
       const { item, file } = entry;
@@ -7069,10 +7889,14 @@
         $("viewer-modal").classList.contains("open") && state.viewerIndex >= 0
           ? state.flatGallery[state.viewerIndex]
           : null;
-      const doneItems = state.items.filter((x) => (x.status === "done" || x.status === "running") && x.files.length > 0);
+      const doneItems = state.items.filter(
+        (x) => (x.status === "done" || x.status === "running") && x.files.length > 0 && classifyTaskType(x).kind !== "tts"
+      );
       const flat = [];
       for (const item of doneItems) {
-        for (const f of item.files) flat.push({ item, file: f });
+        for (const f of item.files) {
+          if (!isAudioFile(f)) flat.push({ item, file: f });
+        }
       }
       state.flatGallery = flat;
       if (prevViewerEntry) {
@@ -7106,29 +7930,37 @@
           p.width = hit.width || p.width;
           p.height = hit.height || p.height;
           matchedServerIds.add(hit.id);
+          if (state.viewerRecord && state.viewerRecord.localId === p.localId) {
+            state.viewerRecord.id = hit.id;
+            state.viewerRecord.jobId = hit.id;
+          }
         }
       }
       const serverRunning = runningFromServer.filter((i) => !matchedServerIds.has(i.id));
       const allRunning = [
         ...state.pendingGenerations.map((p, idx) => {
           const queuePos = state.pendingGenerations.length - 1 - idx;
+          const srvHit = p.jobId ? state.items.find((i) => i.id === p.jobId) : null;
           return {
             id: p.jobId || p.localId,
             localId: p.localId,
             jobId: p.jobId,
             prompt: p.prompt,
             negativePrompt: p.negativePrompt,
-            model: p.model || "qwen-image",
-            source: "studio",
-            width: p.width,
-            height: p.height,
-            steps: p.steps,
-            refCount: p.refCount || 0,
-            refFiles: [],
-            files: p.partialFiles || [],
-            status: queuePos === 0 ? "running" : "queued",
+            model: srvHit?.model || p.model || "qwen-image",
+            source: srvHit?.source || "studio",
+            width: srvHit?.width || p.width,
+            height: srvHit?.height || p.height,
+            steps: srvHit?.steps ?? p.steps,
+            seed: srvHit?.seed,
+            workerId: srvHit?.workerId,
+            backend: srvHit?.backend,
+            refCount: p.refCount || srvHit?.refCount || 0,
+            refFiles: Array.isArray(srvHit?.refFiles) ? srvHit.refFiles : [],
+            files: (srvHit?.files && srvHit.files.length > (p.partialFiles?.length || 0)) ? srvHit.files : (p.partialFiles || []),
+            status: srvHit?.status || (queuePos === 0 ? "running" : "queued"),
             stageText: p.stageText || (queuePos === 0 ? "正在推理生成中..." : `排队中（前方 ${queuePos} 个任务）`),
-            createdAt: p.createdAt,
+            createdAt: srvHit?.createdAt || p.createdAt,
           };
         }),
         ...serverRunning,
@@ -7272,51 +8104,81 @@
             status: idx === arr.length - 1 ? "running" : "queued",
             createdAt: p.createdAt,
           }));
-        const mergedTasks = [...extraPending, ...state.items];
+        const mergedTasks = [...extraPending, ...state.items].filter((it) => {
+          if (!state.taskTypeFilter || state.taskTypeFilter === "all") return true;
+          return classifyTaskType(it).group === state.taskTypeFilter;
+        });
         if (mergedTasks.length === 0) {
-          tlist.innerHTML = `<div class="empty">暂无任务记录</div>`;
+          tlist.innerHTML = `<div class="empty">暂无匹配的任务记录</div>`;
         } else {
           for (const item of mergedTasks) {
             const row = document.createElement("div");
             row.className = "task-row";
             const nodeName = extractNodeName(item);
+            const taskType = classifyTaskType(item);
+            const isTtsTask = taskType.kind === "tts";
+            const isCutoutTask = taskType.kind === "cutout";
+            const isVideoTask = taskType.kind === "video";
             const isActiveTask = item.status === "running" || item.status === "queued";
             const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || item.items?.[0]?.backend || ""));
-            const thumbHtml = item.files[0]
-              ? isVideoFile(item.files[0])
-                ? `<div class="task-thumb" style="position:relative;overflow:hidden;background:#0e1117;"><img src="/files/thumb/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.opacity='0'" /><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);pointer-events:none;">▶</span></div>`
-                : `<img class="task-thumb" src="/files/${encodeURIComponent(item.files[0])}" loading="lazy" decoding="async" />`
-              : isActiveTask
-                ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(99,102,241,0.14);"><div class="spinner" style="width:18px;height:18px;"></div></div>`
-                : `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--err);">✕</div>`;
+            const firstFile = item.files?.[0] || "";
+            const previewFileUrl = firstFile ? `/files/${encodeURIComponent(firstFile)}` : "";
+            const previewMeta = `${Number(item.width)}×${Number(item.height)}${isVsr2x ? " · VSR 2x" : ""}${item.files?.length > 1 ? ` · 共 ${item.files.length} 张` : ""}`;
+            const thumbHtml = isTtsTask
+              ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;font-size:22px;background:rgba(236,72,153,0.14);color:#f9a8d4;">🎙️</div>`
+              : firstFile
+                ? isVideoFile(firstFile)
+                  ? `<div class="task-thumb" data-preview-src="${esc(previewFileUrl)}" data-preview-poster="/files/thumb/${encodeURIComponent(firstFile)}" data-preview-kind="video" data-preview-meta="${esc(previewMeta)}" style="position:relative;overflow:hidden;background:#0e1117;"><img src="/files/thumb/${encodeURIComponent(firstFile)}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.opacity='0'" /><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);pointer-events:none;">▶</span></div>`
+                  : `<img class="task-thumb" data-preview-src="${esc(previewFileUrl)}" data-preview-kind="image" data-preview-meta="${esc(previewMeta)}" src="${esc(previewFileUrl)}" loading="lazy" decoding="async" />`
+                : isActiveTask
+                  ? `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(99,102,241,0.14);"><div class="spinner" style="width:18px;height:18px;"></div></div>`
+                  : `<div class="task-thumb" style="display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--err);">✕</div>`;
             const errHtml = item.status === "error" && item.errorMessage
               ? `<div class="task-err-line">❌ ${esc(item.errorMessage)}</div>`
               : "";
+            const audioHtml = isTtsTask && firstFile && isAudioFile(firstFile)
+              ? `<audio class="task-audio-inline" controls preload="none" src="${esc(previewFileUrl)}"></audio>`
+              : "";
             const statusText = item.status === "queued" ? "排队中" : item.status === "running" ? "生成中" : item.status;
-            const isVideoTask = /video/i.test(String(item.model || "")) || Boolean(item.files?.[0] && isVideoFile(item.files[0]));
-            const canRetryTask = item.status === "error" && !isVideoTask;
+            const canRetryTask = item.status === "error" && !isVideoTask && !isTtsTask && !isCutoutTask;
             const rowActionHtml = isActiveTask
               ? `<div class="task-row-actions"><button type="button" class="btn danger sm task-cancel-inline">取消</button></div>`
               : canRetryTask
                 ? `<div class="task-row-actions"><button type="button" class="btn primary sm task-retry-inline">重试</button></div>`
                 : "";
+            const dimLabel = isTtsTask
+              ? (Number(item.width) > 0 ? `音频 ${(Number(item.width) / 1000).toFixed(1)}s` : "声纹/音频")
+              : `${Number(item.width)}×${Number(item.height)}${isVsr2x ? " (VSR 2x)" : ""}`;
+            const modelText = item.model || "-";
             row.innerHTML = `
               ${thumbHtml}
               <div class="task-info">
                 <div class="task-prompt"></div>
                 <div class="task-sub">
                   <span class="pill ${esc(item.status === "queued" ? "running" : item.status)}">${esc(statusText)}</span>
+                  <span class="task-type-pill ${esc(taskType.cls)}">${esc(taskType.label)}</span>
+                  <span class="task-model-pill" title="使用模型: ${esc(modelText)}">🤖 ${esc(modelText)}</span>
                   <span class="node-pill" title="执行节点">🖥️ ${esc(nodeName)}</span>
                   <span>来源: ${esc(item.source)}</span>
-                  <span>${Number(item.width)}×${Number(item.height)}${isVsr2x ? " (VSR 2x)" : ""}</span>
+                  <span>${esc(dimLabel)}</span>
                   <span>总耗时: ${esc(fmtSec(item.timings?.totalMs))}</span>
                   <span>${esc(fmtTime(item.createdAt))}</span>
                 </div>
+                ${audioHtml}
                 ${errHtml}
               </div>
               ${rowActionHtml}
             `;
             row.querySelector(".task-prompt").textContent = item.prompt;
+            const audioEl = row.querySelector(".task-audio-inline");
+            if (audioEl) {
+              audioEl.onclick = (e) => e.stopPropagation();
+              audioEl.onplay = () => {
+                tlist.querySelectorAll(".task-audio-inline").forEach((other) => {
+                  if (other !== audioEl && !other.paused) other.pause();
+                });
+              };
+            }
             const cancelInline = row.querySelector(".task-cancel-inline");
             if (cancelInline) {
               cancelInline.onclick = (e) => {
@@ -7331,17 +8193,19 @@
                 retryFailedJob(item, retryInline);
               };
             }
-            row.style.cursor = "pointer";
-            row.onclick = () => {
-              if (item.status === "done" && item.files[0]) {
-                const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
-                if (idx >= 0) {
-                  openViewerAt(idx);
-                  return;
+            row.style.cursor = isTtsTask ? "default" : "pointer";
+            if (!isTtsTask) {
+              row.onclick = () => {
+                if (item.status === "done" && firstFile) {
+                  const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === firstFile);
+                  if (idx >= 0) {
+                    openViewerAt(idx);
+                    return;
+                  }
                 }
-              }
-              openViewerForRecord(item);
-            };
+                openViewerForRecord(item);
+              };
+            }
             tlist.appendChild(row);
           }
           if (state.historyHasMore) {
@@ -7359,6 +8223,151 @@
         }
       }
     }
+
+    // Floating medium-size original preview on hover over Task Log thumbnails (with hover-intent delay)
+    (function initTaskThumbHoverPreview() {
+      const list = $("task-list");
+      const card = $("task-thumb-preview");
+      const imgEl = $("task-thumb-preview-img");
+      const vidEl = $("task-thumb-preview-vid");
+      const metaEl = $("task-thumb-preview-meta");
+      if (!list || !card || !imgEl || !vidEl || !metaEl) return;
+
+      const canHover = () => window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+      const HOVER_OPEN_DELAY = 320;
+      const HOVER_SWITCH_DELAY = 60;
+      const HOVER_CLOSE_DELAY = 100;
+      let activeThumb = null;
+      let pendingThumb = null;
+      let openTimer = null;
+      let closeTimer = null;
+
+      function clearTimers() {
+        if (openTimer) { clearTimeout(openTimer); openTimer = null; }
+        if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+      }
+
+      function positionCard(thumb) {
+        if (!thumb || !thumb.isConnected || !card.matches(":popover-open")) return;
+        const tr = thumb.getBoundingClientRect();
+        const cw = card.offsetWidth || 320;
+        const ch = card.offsetHeight || 320;
+        const gap = 14;
+        const pad = 12;
+        let left = tr.right + gap;
+        if (left + cw > window.innerWidth - pad) {
+          left = Math.max(pad, tr.left - cw - gap);
+        }
+        let top = tr.top + (tr.height - ch) / 2;
+        top = Math.max(pad, Math.min(top, window.innerHeight - ch - pad));
+        card.style.left = `${Math.round(left)}px`;
+        card.style.top = `${Math.round(top)}px`;
+      }
+
+      function hidePreview() {
+        clearTimers();
+        pendingThumb = null;
+        activeThumb = null;
+        if (card.matches(":popover-open")) {
+          try { card.hidePopover(); } catch {}
+        }
+        if (!vidEl.classList.contains("hidden")) {
+          vidEl.pause();
+          vidEl.removeAttribute("src");
+          vidEl.load();
+        }
+      }
+      window.__hideTaskThumbPreview = hidePreview;
+
+      function showPreviewNow(thumb) {
+        if (!canHover() || !thumb || !thumb.isConnected) return;
+        if ($("viewer-modal")?.classList.contains("open")) return;
+        const src = thumb.dataset.previewSrc;
+        if (!src) return;
+        activeThumb = thumb;
+        pendingThumb = null;
+        const kind = thumb.dataset.previewKind || "image";
+        metaEl.textContent = thumb.dataset.previewMeta || "";
+
+        if (kind === "video") {
+          imgEl.classList.add("hidden");
+          vidEl.classList.remove("hidden");
+          if (thumb.dataset.previewPoster) vidEl.poster = thumb.dataset.previewPoster;
+          if (vidEl.getAttribute("src") !== src) {
+            vidEl.src = src;
+          }
+          vidEl.play().catch(() => {});
+        } else {
+          vidEl.pause();
+          vidEl.classList.add("hidden");
+          imgEl.classList.remove("hidden");
+          if (imgEl.getAttribute("src") !== src) {
+            imgEl.src = src;
+          }
+        }
+        try {
+          if (!card.matches(":popover-open")) card.showPopover();
+        } catch {}
+        positionCard(thumb);
+      }
+
+      function scheduleShow(thumb) {
+        if (!canHover() || !thumb || !thumb.dataset.previewSrc) return;
+        if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+        if (thumb === activeThumb && card.matches(":popover-open")) return;
+        if (thumb === pendingThumb && openTimer) return;
+        if (openTimer) { clearTimeout(openTimer); openTimer = null; }
+        pendingThumb = thumb;
+        const delay = card.matches(":popover-open") ? HOVER_SWITCH_DELAY : HOVER_OPEN_DELAY;
+        openTimer = setTimeout(() => {
+          openTimer = null;
+          if (pendingThumb === thumb && thumb.isConnected && thumb.matches(":hover")) {
+            showPreviewNow(thumb);
+          }
+        }, delay);
+      }
+
+      function scheduleHide() {
+        if (openTimer) { clearTimeout(openTimer); openTimer = null; }
+        pendingThumb = null;
+        if (!card.matches(":popover-open")) {
+          activeThumb = null;
+          return;
+        }
+        if (closeTimer) clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => {
+          closeTimer = null;
+          hidePreview();
+        }, HOVER_CLOSE_DELAY);
+      }
+
+      imgEl.addEventListener("load", () => { if (activeThumb) positionCard(activeThumb); });
+      vidEl.addEventListener("loadedmetadata", () => { if (activeThumb) positionCard(activeThumb); });
+
+      list.addEventListener("pointerover", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const thumb = e.target?.closest?.(".task-thumb[data-preview-src]");
+        if (!thumb) return;
+        scheduleShow(thumb);
+      });
+
+      list.addEventListener("pointerout", (e) => {
+        const leavingThumb = e.target?.closest?.(".task-thumb[data-preview-src]");
+        if (!leavingThumb) return;
+        const nextThumb = e.relatedTarget?.closest?.(".task-thumb[data-preview-src]");
+        if (nextThumb === leavingThumb) return;
+        if (nextThumb) scheduleShow(nextThumb);
+        else scheduleHide();
+      });
+
+      list.addEventListener("pointerleave", hidePreview);
+      list.addEventListener("click", hidePreview, true);
+      list.addEventListener("wheel", hidePreview, { passive: true });
+      $("view-tasks")?.addEventListener("scroll", hidePreview, { passive: true });
+      window.addEventListener("scroll", hidePreview, { passive: true });
+      window.addEventListener("blur", hidePreview);
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape") hidePreview(); });
+    })();
 
     async function loadHistory(q = "", opts = {}) {
       const append = Boolean(opts && opts.append);
@@ -7708,6 +8717,16 @@
 
     function openViewerForRecord(item) {
       if (!item) return;
+      const liveSrv = state.items.find((s) => s.id === (item.jobId || item.id));
+      if (liveSrv && liveSrv !== item) {
+        item = {
+          ...item,
+          ...liveSrv,
+          localId: item.localId,
+          jobId: liveSrv.id,
+          stageText: item.stageText,
+        };
+      }
       if (item.status === "done" && item.files && item.files[0]) {
         const idx = state.flatGallery.findIndex((e) => e.item.id === item.id && e.file === item.files[0]);
         if (idx >= 0) {
@@ -8349,16 +9368,7 @@
           sel.value = it.model;
           sel.dispatchEvent(new Event("change"));
         }
-        const sz = `${it.width}x${it.height}`;
-        const pill = document.querySelector(`.ratio-pill[data-size="${sz}"]`);
-        if (pill) {
-          pill.click();
-        } else {
-          document.querySelector('.ratio-pill[data-size="custom"]')?.click();
-          $("custom-w").value = String(it.width);
-          $("custom-h").value = String(it.height);
-          $("resolved-size-label").textContent = `${it.width} × ${it.height}`;
-        }
+        setImageSizeSpec(`${it.width}x${it.height}`);
 
         const refFiles = Array.isArray(it.refFiles) ? it.refFiles.slice(0, 10) : [];
         let restoredCount = 0;
@@ -8400,20 +9410,211 @@
       }
     }
 
-    async function retryFailedJob(it, btn) {
-      if (!it || it.status !== "error") return;
-      const { refTotal, restoredCount, failedCount } = await restoreJobParamsToForm(it, { buttonEl: btn });
-      if ($("viewer-modal").classList.contains("open")) {
-        closeViewer();
+    function isVideoHistoryItem(it) {
+      if (!it) return false;
+      if (it.source === "video") return true;
+      if (/video/i.test(String(it.model || ""))) return true;
+      if (Array.isArray(it.files) && it.files.some((f) => isVideoFile(f))) return true;
+      return false;
+    }
+
+    function resolveVideoBaseResolution(it) {
+      const SUPPORTED = ["896x512", "960x544", "512x896", "832x480", "480x832", "640x352", "384x256"];
+      const w = Number(it?.width) || 0;
+      const h = Number(it?.height) || 0;
+      const backend = String(it?.backend || "");
+      let vsr2x = /relayvsr|vsr2x/i.test(backend);
+      let bw = w;
+      let bh = h;
+      if (w > 0 && h > 0) {
+        const direct = `${w}x${h}`;
+        const half = `${Math.round(w / 2)}x${Math.round(h / 2)}`;
+        if (vsr2x || (!SUPPORTED.includes(direct) && SUPPORTED.includes(half))) {
+          vsr2x = true;
+          bw = Math.round(w / 2);
+          bh = Math.round(h / 2);
+        }
+        const cand = `${bw}x${bh}`;
+        if (SUPPORTED.includes(cand)) {
+          return { resolution: cand, vsr2x };
+        }
+        return { resolution: bh > bw ? "512x896" : "896x512", vsr2x };
       }
-      setView("create");
-      if (failedCount > 0) {
-        toast(`参考图缺失（仅载入 ${restoredCount}/${refTotal} 张），请补全后再提交`, "err");
+      return { resolution: "896x512", vsr2x: true };
+    }
+
+    async function restoreVideoParamsToStudio(it, opts = {}) {
+      const meta = opts.meta || { seed: it.seed };
+      const btn = opts.buttonEl || null;
+      const oldLabel = btn ? btn.textContent : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+      }
+      try {
+        const active = getActiveShot();
+        const activeIsEmpty = Boolean(
+          active &&
+          !active.running &&
+          !(active.prompt || "").trim() &&
+          !active.videoUrl &&
+          !active.firstFrame &&
+          !active.lastFrame &&
+          (!active.refImages || active.refImages.length === 0)
+        );
+        const shot = activeIsEmpty ? active : createEmptyShot();
+        if (!activeIsEmpty) {
+          videoState.shots.push(shot);
+          videoState.activeShotId = shot.id;
+        }
+        const model = it.model === "minimax-h3-video-pika6" ? "minimax-h3-video-pika6" : "minimax-h3-video";
+        const { resolution, vsr2x } = resolveVideoBaseResolution(it);
+        const rawSteps = Number(it.steps);
+        const validSteps = [6, 8, 16].includes(rawSteps) ? rawSteps : (model === "minimax-h3-video-pika6" ? 6 : 8);
+
+        shot.model = model;
+        shot.prompt = it.prompt || "";
+        shot.resolution = resolution;
+        shot.vsr2x = vsr2x;
+        shot.resolutionTier = null;
+        shot.aspectRatio = null;
+        shot.steps = validSteps;
+        shot.seed = meta.seed != null ? String(meta.seed) : (it.seed != null ? String(it.seed) : "");
+        shot.firstFrame = null;
+        shot.lastFrame = null;
+        shot.refImages = [];
+
+        const refFiles = Array.isArray(it.refFiles) ? it.refFiles.slice(0, 5) : [];
+        let restoredCount = 0;
+        let failedCount = 0;
+        if (refFiles.length > 0) {
+          if (btn) btn.textContent = `⏳ 校验 ${refFiles.length} 张参考图...`;
+          const checked = await Promise.all(
+            refFiles.map(async (rf) => {
+              const url = `/files/refs/${encodeURIComponent(rf)}`;
+              try {
+                const res = await fetch(url);
+                return res.ok ? url : null;
+              } catch {
+                return null;
+              }
+            })
+          );
+          const validUrls = checked.filter(Boolean);
+          restoredCount = validUrls.length;
+          failedCount = refFiles.length - validUrls.length;
+          shot.refImages = validUrls;
+          shot.mode = validUrls.length > 0 ? "ref2va" : "t2va";
+        } else {
+          shot.mode = model === "minimax-h3-video-pika6" ? "ref2va" : "t2va";
+        }
+
+        renderVideoShots();
+        window.__onVideoDraftChanged?.();
+        const shotIndex = videoState.shots.findIndex((s) => s.id === shot.id) + 1;
+        return { shotIndex, refTotal: refFiles.length, restoredCount, failedCount };
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          btn.textContent = oldLabel;
+        }
+      }
+    }
+
+    async function loadRefFilesAsFiles(refFiles, btn) {
+      const list = Array.isArray(refFiles) ? refFiles.slice(0, 10) : [];
+      if (list.length === 0) return { files: [], refTotal: 0, restoredCount: 0, failedCount: 0 };
+      if (btn) btn.textContent = `⏳ 载入 ${list.length} 张参考图...`;
+      const loaded = await Promise.all(
+        list.map(async (rf) => {
+          try {
+            const res = await fetch(`/files/refs/${encodeURIComponent(rf)}`);
+            if (!res.ok) return null;
+            const blob = await res.blob();
+            const mime = blob.type && blob.type.startsWith("image/") ? blob.type : "image/png";
+            return new File([blob], rf, { type: mime });
+          } catch {
+            return null;
+          }
+        })
+      );
+      const valid = loaded.filter(Boolean);
+      return {
+        files: valid,
+        refTotal: list.length,
+        restoredCount: valid.length,
+        failedCount: list.length - valid.length,
+      };
+    }
+
+    async function retryFailedJob(it, btn) {
+      if (!it || it.status !== "error" || isVideoHistoryItem(it)) return;
+      const prompt = (it.prompt || "").trim();
+      if (!prompt) {
+        toast("原任务缺少 Prompt，无法重试", "err");
         return;
       }
-      lastSubmitSig = "";
-      $("generate-btn").click();
-      toast(restoredCount > 0 ? `已重新提交任务（含 ${restoredCount} 张参考原图）` : "已重新提交任务");
+      if (state.pendingGenerations.length >= MAX_PENDING_QUEUE) {
+        toast(`当前队列已有 ${MAX_PENDING_QUEUE} 个待生成任务，请等待部分完成后再继续提交`, "err");
+        return;
+      }
+      const oldLabel = btn ? btn.textContent : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+      }
+      try {
+        const { files, refTotal, restoredCount, failedCount } = await loadRefFilesAsFiles(it.refFiles, btn);
+        if (failedCount > 0) {
+          toast(`参考图缺失（仅载入 ${restoredCount}/${refTotal} 张），无法直接重试，可点「复现参数」手动补全`, "err");
+          return;
+        }
+        if ($("viewer-modal").classList.contains("open")) {
+          closeViewer();
+        }
+        const now = Date.now();
+        const width = Number(it.width) || 1024;
+        const height = Number(it.height) || 1024;
+        const size = `${width}x${height}`;
+        const n = Math.max(1, Number(it.batch) || 1);
+        const seedStr = it.seed != null ? String(it.seed) : "";
+        const job = {
+          localId: `local-${now}-${++pendingJobSeq}`,
+          jobId: null,
+          submitSig: "",
+          controller: new AbortController(),
+          prompt,
+          negativePrompt: (it.negativePrompt || "").trim(),
+          cfgVal: 1.0,
+          transparentBg: false,
+          size,
+          width,
+          height,
+          n,
+          seedStr,
+          model: it.model || undefined,
+          refs: files,
+          refCount: files.length,
+          controlFile: null,
+          controlScale: "0.85",
+          partialFiles: [],
+          stageText: state.pendingGenerations.length === 0 ? "正在推理生成中..." : "已加入队列等待执行...",
+          createdAt: now,
+          cancelled: false,
+        };
+        state.pendingGenerations.unshift(job);
+        renderAll();
+        updateCreateQueueStatus();
+        executeGenerationJob(job);
+        toast(restoredCount > 0 ? `已重新提交任务（含 ${restoredCount} 张参考原图）` : "已重新提交任务");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          btn.textContent = oldLabel;
+        }
+      }
     }
 
     $("viewer-retry-job").onclick = async () => {
@@ -8427,6 +9628,22 @@
       if (!cur) return;
       const it = cur.item;
       const meta = cur.file ? getEntryMeta(it, cur.file) : { seed: it.seed };
+      if (isVideoHistoryItem(it)) {
+        const { shotIndex, refTotal, restoredCount, failedCount } = await restoreVideoParamsToStudio(it, {
+          meta,
+          buttonEl: $("viewer-reuse"),
+        });
+        closeViewer();
+        setView("video");
+        if (failedCount > 0) {
+          toast(`已复现视频参数至分镜 #${shotIndex}（载入 ${restoredCount}/${refTotal} 张参考图，${failedCount} 张缺失）`, "err");
+        } else if (restoredCount > 0) {
+          toast(`已复现视频参数至分镜 #${shotIndex}（含 ${restoredCount} 张参考图）`);
+        } else {
+          toast(`已复现视频参数至分镜 #${shotIndex}（Prompt / 模型 / 分辨率 / Seed）`);
+        }
+        return;
+      }
       const { refTotal, restoredCount, failedCount } = await restoreJobParamsToForm(it, {
         meta,
         buttonEl: $("viewer-reuse"),
@@ -8478,7 +9695,7 @@
           const cur = inp.value.trim();
           inp.value = cur ? `${cur}，${p.text}` : p.text;
           if (p.size) {
-            document.querySelector(`.ratio-pill[data-size="${p.size}"]`)?.click();
+            setImageSizeSpec(p.size);
           }
           toast(`已应用风格：${p.label}`);
         };
@@ -8573,7 +9790,7 @@
       $("prompt-input").value = snap.prompt;
       $("neg-prompt-input").value = snap.neg;
       if (snap.size) {
-        document.querySelector(`.ratio-pill[data-size="${snap.size}"]`)?.click();
+        setImageSizeSpec(snap.size);
       }
       $("opt-undo-btn").style.display = "none";
       $("opt-notes").classList.add("hidden");
@@ -8626,7 +9843,7 @@
           $("neg-prompt-input").value = data.negative_prompt;
         }
         if (data.aspect && ASPECT_TO_SIZE[data.aspect]) {
-          document.querySelector(`.ratio-pill[data-size="${ASPECT_TO_SIZE[data.aspect]}"]`)?.click();
+          setImageSizeSpec(data.aspect);
         }
         if (data.notes) {
           $("opt-notes-text").textContent = `✨ DeepSeek 优化说明：${data.notes}`;
@@ -9324,6 +10541,12 @@
           throw new Error(errData.error?.message || "生成失败");
         }
         job.jobId = res.headers.get("X-History-Id");
+        if (job.jobId && $("viewer-modal").classList.contains("open") && state.viewerRecord?.localId === job.localId) {
+          state.viewerRecord.id = job.jobId;
+          state.viewerRecord.jobId = job.jobId;
+          const liveRec = state.items.find((s) => s.id === job.jobId);
+          if (liveRec) openViewerForRecord({ ...state.viewerRecord, ...liveRec, localId: job.localId, jobId: job.jobId });
+        }
         const contentType = res.headers.get("content-type") || "";
         if (contentType.includes("text/event-stream") && res.body) {
           const reader = res.body.getReader();
@@ -10413,15 +11636,25 @@ console.log(speech.url, speech.duration_ms);`,
       renderAll();
 
       // If the user currently has this running/pending task open in Lightbox, live-update it in place!
-      if ($("viewer-modal").classList.contains("open") && state.viewerRecord && state.viewerRecord.id === rec.id) {
-        if (rec.status === "done" && rec.files && rec.files.length > 0) {
-          const newIdx = state.flatGallery.findIndex((e) => e.item.id === rec.id && e.file === rec.files[0]);
-          if (newIdx >= 0) {
-            openViewerAt(newIdx);
-            return;
+      if ($("viewer-modal").classList.contains("open") && state.viewerRecord) {
+        const vr = state.viewerRecord;
+        const matchedPending = vr.localId
+          ? state.pendingGenerations.find((p) => p.localId === vr.localId && p.jobId === rec.id)
+          : null;
+        const isSameRecord =
+          vr.id === rec.id ||
+          vr.jobId === rec.id ||
+          Boolean(matchedPending);
+        if (isSameRecord) {
+          if (rec.status === "done" && rec.files && rec.files.length > 0) {
+            const newIdx = state.flatGallery.findIndex((e) => e.item.id === rec.id && e.file === rec.files[0]);
+            if (newIdx >= 0) {
+              openViewerAt(newIdx);
+              return;
+            }
           }
+          openViewerForRecord({ ...vr, ...rec, localId: vr.localId, jobId: rec.id });
         }
-        openViewerForRecord(rec);
       }
       if (state.view === "dashboard" && (ev.type === "completed" || ev.type === "failed" || ev.type === "deleted")) {
         scheduleDashboardRefresh();
@@ -12035,6 +13268,9 @@ console.log(speech.url, speech.duration_ms);`,
         shot.refImages.forEach((u, ri) => {
           chips.push(`<span class="vid-frame-chip"><img src="${esc(u)}" alt="参考" />参考${ri + 1} <button type="button" class="btn ghost sm" data-clear-ref="${shot.id}" data-ref-idx="${ri}" style="padding:0 4px;">×</button></span>`);
         });
+        const { tier: vidTier, ratio: vidRatio } = inferVideoShotSpec(shot);
+        const vidDurLabel = VIDEO_FRAMES_LABEL[Number(shot.frames)] || `${(Number(shot.frames || 73) / 24).toFixed(1)}s`;
+        const vidIconStyle = RATIO_MINI_ICON_STYLE[vidRatio] || RATIO_MINI_ICON_STYLE["16:9"];
         return `
           <div class="vid-shot-card ${isActive ? "active" : ""}" data-shot-card="${shot.id}">
             <div class="vid-shot-head">
@@ -12048,31 +13284,17 @@ console.log(speech.url, speech.duration_ms);`,
                 <option value="fl2va" ${shot.mode === "fl2va" ? "selected" : ""}>FL2VA 首尾帧动画</option>
                 <option value="ref2va" ${shot.mode === "ref2va" ? "selected" : ""}>Ref2VA 主体参考</option>
               </select>
-              <select data-shot-field="resolution" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="896x512" ${shot.resolution === "896x512" ? "selected" : ""}>896×512 · 16:9 (2x→1792×1024 1080P)</option>
-                <option value="960x544" ${shot.resolution === "960x544" ? "selected" : ""}>960×544 · 16:9 (2x→1920×1088 1080P)</option>
-                <option value="512x896" ${shot.resolution === "512x896" ? "selected" : ""}>512×896 · 9:16 (2x→1024×1792 竖屏1080P)</option>
-                <option value="832x480" ${shot.resolution === "832x480" ? "selected" : ""}>832×480 · 16:9 标清横屏</option>
-                <option value="480x832" ${shot.resolution === "480x832" ? "selected" : ""}>480×832 · 9:16 标清竖屏</option>
-                <option value="640x352" ${shot.resolution === "640x352" ? "selected" : ""}>640×352 · 16:9 轻量横屏</option>
-                <option value="384x256" ${shot.resolution === "384x256" ? "selected" : ""}>384×256 · 3:2 极速预览</option>
-              </select>
-              <select data-shot-field="frames" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="56" ${Number(shot.frames) === 56 ? "selected" : ""}>56 帧 (2.3s @ 24fps)</option>
-                <option value="73" ${Number(shot.frames) === 73 ? "selected" : ""}>73 帧 (3.0s @ 24fps)</option>
-                <option value="88" ${Number(shot.frames) === 88 ? "selected" : ""}>88 帧 (3.7s @ 24fps)</option>
-                <option value="124" ${Number(shot.frames) === 124 ? "selected" : ""}>124 帧 (5.2s @ 24fps)</option>
-                <option value="158" ${Number(shot.frames) === 158 ? "selected" : ""}>158 帧 (6.6s @ 24fps)</option>
-              </select>
-              <select data-shot-field="steps" data-shot-id="${shot.id}" style="font-size:12px;padding:3px 6px;">
-                <option value="6" ${Number(shot.steps) === 6 ? "selected" : ""}>6 步 (Pika 极速)</option>
-                <option value="8" ${Number(shot.steps) === 8 ? "selected" : ""}>8 步 (原生标准)</option>
-                <option value="16" ${Number(shot.steps) === 16 ? "selected" : ""}>16 步精细</option>
-              </select>
-              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);cursor:pointer;" title="开启 RelayVSR 2x 后自动将 896×512 超分直出 1792×1024 1080P">
-                <input type="checkbox" data-shot-bool="vsr2x" data-shot-id="${shot.id}" ${shot.vsr2x !== false ? "checked" : ""} />
-                <span>RelayVSR 2x 1080P</span>
-              </label>
+              <button type="button" class="param-capsule-btn" popovertarget="vid-spec-popover" data-vid-spec-shot="${shot.id}" style="padding:5px 10px;font-size:12px;">
+                <span>${esc(vidTier)}</span>
+                <span class="cap-dot">·</span>
+                <span class="ratio-mini-icon" style="${vidIconStyle}"></span>
+                <span>${esc(vidRatio)}</span>
+                <span class="cap-dot">·</span>
+                <span>${esc(vidDurLabel)}</span>
+                <span class="cap-dot">·</span>
+                <span>${Number(shot.steps) || 8}步</span>
+                <span class="cap-caret">▾</span>
+              </button>
               <div class="spacer"></div>
               ${videoState.shots.length > 1 ? `<button type="button" class="btn ghost sm" data-del-shot="${shot.id}" style="font-size:11px;">删除</button>` : ""}
             </div>
@@ -12110,6 +13332,15 @@ console.log(speech.url, speech.duration_ms);`,
             videoState.activeShotId = id;
             wrap.querySelectorAll("[data-shot-card]").forEach((c) => c.classList.toggle("active", Number(c.dataset.shotCard) === id));
           }
+        });
+      });
+      wrap.querySelectorAll("[data-vid-spec-shot]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.dataset.vidSpecShot);
+          activeVidSpecShotId = id;
+          videoState.activeShotId = id;
+          const s = videoState.shots.find((x) => x.id === id);
+          if (s) syncVideoSpecPopover(s);
         });
       });
       wrap.querySelectorAll("[data-shot-field]").forEach((el) => {
@@ -13214,8 +14445,7 @@ console.log(speech.url, speech.duration_ms);`,
               setView("create");
               if ($("prompt-input") && item.prompt) $("prompt-input").value = item.prompt;
               if (item.size) {
-                const pill = document.querySelector(`.ratio-pill[data-size="${item.size}"]`);
-                if (pill) pill.click();
+                setImageSizeSpec(item.size);
               }
               if (typeof toast === "function") toast(`已应用创作模板：${item.title}`, "ok");
             }
@@ -13502,10 +14732,9 @@ console.log(speech.url, speech.duration_ms);`,
           if (d.customW && $("custom-w")) $("custom-w").value = String(d.customW);
           if (d.customH && $("custom-h")) $("custom-h").value = String(d.customH);
           if (d.size) {
-            const pill = document.querySelector(`.ratio-pill[data-size="${d.size}"]`);
-            if (pill) pill.click();
+            setImageSizeSpec(d.size);
           }
-          if (d.batch && $("batch-select")) $("batch-select").value = String(d.batch);
+          if (d.batch) syncImageBatchUi(d.batch);
           if (d.cfg != null && $("cfg-input")) $("cfg-input").value = String(d.cfg);
           if (typeof d.seed === "string" && $("seed-input")) $("seed-input").value = d.seed;
           if ($("transparent-bg-toggle")) $("transparent-bg-toggle").checked = Boolean(d.transparentBg);
@@ -13601,7 +14830,7 @@ console.log(speech.url, speech.duration_ms);`,
         createRoot.addEventListener("input", scheduleCreateTextSave);
         createRoot.addEventListener("change", scheduleCreateTextSave);
         createRoot.addEventListener("click", (e) => {
-          if (e.target?.closest?.(".ratio-pill, .preset-pill, #desktop-adv-toggle, #fix-cfg-btn")) {
+          if (e.target?.closest?.(".ratio-pill, .preset-pill, .spec-seg-btn, .spec-ratio-tile, .mobile-quick-chip, #desktop-adv-toggle, #fix-cfg-btn")) {
             setTimeout(scheduleCreateTextSave, 0);
           }
         });
@@ -13630,12 +14859,11 @@ console.log(speech.url, speech.duration_ms);`,
           if ($("neg-prompt-input")) $("neg-prompt-input").value = "";
           if ($("cfg-input")) $("cfg-input").value = "1.0";
           if ($("seed-input")) $("seed-input").value = "";
-          if ($("batch-select")) $("batch-select").value = "1";
+          syncImageBatchUi("1");
           if ($("transparent-bg-toggle")) $("transparent-bg-toggle").checked = false;
           if ($("control-scale-input")) $("control-scale-input").value = "0.85";
           if ($("control-scale-val")) $("control-scale-val").textContent = "0.85";
-          const defaultRatio = document.querySelector('.ratio-pill[data-size="1024x1024"]');
-          if (defaultRatio) defaultRatio.click();
+          setImageSizeSpec("1024x1024");
           state.refs = [];
           state.controlFile = null;
           state.pendingDraftModel = null;
