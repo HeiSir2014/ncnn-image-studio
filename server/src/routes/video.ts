@@ -76,8 +76,11 @@ async function parseVideoRequest(
   let mdOverlap: number | undefined;
   let mdBlend: H3VideoMdBlend | undefined;
   let dpbRefreshBeat: boolean | undefined;
+  let dpbIdImageBuffer: Buffer | undefined;
   let codecSkip: number | undefined;
   let codecGop: number | undefined;
+  let codecRefPrune: number | undefined;
+  let vlmDrop: boolean | undefined;
   let firstFrameBuffer: Buffer | undefined;
   let lastFrameBuffer: Buffer | undefined;
   const refImageBuffers: Buffer[] = [];
@@ -154,6 +157,12 @@ async function parseVideoRequest(
     const rawMdBlend = String(form.get("md_blend") ?? "").trim().toLowerCase();
     if (rawMdBlend === "pin" || rawMdBlend === "dpb" || rawMdBlend === "warmup" || rawMdBlend === "average") {
       mdBlend = rawMdBlend;
+    }
+    const rawDpbId = form.get("dpb_id_image") ?? form.get("dpb_id_image_url");
+    if (rawDpbId instanceof Blob) {
+      dpbIdImageBuffer = Buffer.from(await rawDpbId.arrayBuffer());
+    } else if (typeof rawDpbId === "string" && rawDpbId.trim()) {
+      dpbIdImageBuffer = await resolveVideoImageRef(cfg, rawDpbId.trim());
     }
     if (form.get("dpb_refresh_beat") !== null) {
       const raw = String(form.get("dpb_refresh_beat")).toLowerCase();
@@ -263,8 +272,18 @@ async function parseVideoRequest(
       mdBlend = body.md_blend;
     }
     if (typeof body.dpb_refresh_beat === "boolean") dpbRefreshBeat = body.dpb_refresh_beat;
+    const dpbIdUrl = typeof body.dpb_id_image_url === "string"
+      ? body.dpb_id_image_url
+      : typeof body.dpb_id_image === "string"
+        ? body.dpb_id_image
+        : undefined;
+    if (dpbIdUrl) {
+      dpbIdImageBuffer = await resolveVideoImageRef(cfg, dpbIdUrl);
+    }
     if (typeof body.codec_skip === "number") codecSkip = body.codec_skip;
     if (typeof body.codec_gop === "number") codecGop = body.codec_gop;
+    if (typeof body.codec_ref_prune === "number") codecRefPrune = body.codec_ref_prune;
+    if (typeof body.vlm_drop === "boolean") vlmDrop = body.vlm_drop;
     if (body.stream === true) stream = true;
 
     const firstUrl = typeof body.first_frame_url === "string"
@@ -340,8 +359,11 @@ async function parseVideoRequest(
       mdOverlap,
       mdBlend,
       dpbRefreshBeat,
+      dpbIdImageBuffer,
       codecSkip,
       codecGop,
+      codecRefPrune,
+      vlmDrop,
       firstFrameBuffer,
       lastFrameBuffer,
       refImageBuffers: refImageBuffers.length > 0 ? refImageBuffers : undefined,

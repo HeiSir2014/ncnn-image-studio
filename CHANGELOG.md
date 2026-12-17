@@ -10,26 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [0.9.0] - 2026-12-17
+## [0.9.1] - 2026-12-17
 
 ### Added
-- **Codec-Native H3 Video Generation Architecture (`h3-ncnn-vulkan`)**:
-  - **Dual-Slot DPB Streaming GOP Decoder (`--md-blend dpb`, `--dpb-refresh-beat`)**: Replaces naive sliding windows with an $O(1)$-VRAM streaming GOP loop maintaining an immutable **Slot-0 Identity Anchor (ID-LTP, ~135 tokens)** + beat-refreshed **Slot-1 Scene Anchor (Scene-LTP, ~135 tokens)** + clean **Short-Term Reference (STR)** pinning via bounded native `ref2va` 3D RoPE. Eliminates both long-horizon identity drift and cross-scene prop persistence across multi-beat `||` scripts.
-  - **Variance-Preserving CTU Dynamic Skip (`--codec-skip`)**: Retains 1 unaveraged representative token per static $64\times 64$ CTU ($\text{Var}(\epsilon)\equiv 1.0$) while skipped siblings reuse cached per-token Rectified Flow velocities + damped first-order drift compensation, $\sigma$-aware motion ceiling guardrail (`0.22 + 0.32σ`), 4-neighbor halo dilation, and midpoint P-Refresh calibration. Achieves **`1.86×` per-step speedup** (`5.44s → 2.92s`, total `45.62s → 35.64s`) on `768×448 · 90f` static/dialogue shots with zero seams.
-  - **GOP I/B Temporal Pyramid & 24-ch Latent Bidirectional MV Warping (`--codec-gop`, `latent_motion.{h,cpp}`)**: Denoises half-rate I-anchors at exact native 3D RoPE timestamps (**`2.11×` Stage-1 step speedup**), synthesizes missing B-frames in **`24.4 ms`** via 24-ch $2\times 2$ macroblock bidirectional matching + $3\times 3$ median filtering + disocclusion blending onto uniform `sigma_join`, and refines full-FPS residuals (**`1.40×` end-to-end DiT speedup** `48.00s → 34.41s` on high-speed lateral tracking action shots). Fused into both single-shot and DPB per-GOP loops.
-  - **Minute-Scale Streaming Infrastructure (Up to 3 Minutes / `4,325` Frames in DPB Mode)**:
-    - **Chunked Audio VAE (`audio_vae.cpp`)**: Automatic 15s (`600`-latent) overlapping decode with `0.6s` crossfade, capping AudioDecoder VRAM at **`284 MiB`**.
-    - **Chunked RelayVSR 2× (`pipeline.cpp`)**: Automatic `361`-frame (`25`-keyframe) streaming super-resolution with boundary keyframe overlap and immediate LQ frame release, eliminating 193-keyframe OOM on 2-minute clips (`~6.8 GB` live VRAM).
-    - **DWD RAM Guardrail & Atomic GOP Checkpointing (`--checkpoint-dir`)**: Auto-bypasses monolithic `dwd_hidden` above 120K video tokens and persists atomic `dpb_state.bin` checkpoints per GOP for instant crash/interruption resume.
+- **Codec-Native H3 Video Generation Architecture + Anti-Loop Fixes + Pure-C++17/Vulkan CodecOPSD (`h3-ncnn-vulkan`)**:
+  - **Dual-Slot DPB + A3 Post-Action Scene-LTP Lock + Timed `Ns:`/`Nw:` Beat Scheduler + `--dpb-id-image`**: Replaces naive sliding windows with an $O(1)$-VRAM streaming GOP loop maintaining an immutable **Slot-0 ID-LTP** + beat-refreshed & post-action-locked **Slot-1 Scene-LTP** (`w == beat_start_win + 1` from non-extrapolated clean latent `win_lat - 2`) + clean **STR** pinning. Eliminates both long-horizon identity drift AND multi-GOP punctual action loops (door opening, tea pouring).
+  - **4 Pure-C++17 / Vulkan CodecOPSD Capabilities (Zero Python)**:
+    - `--codec-ref-prune VALUE` (`codec_pruner.{h,cpp}`): H.264-style `16×16` Intra (DC/V/H/Planar) + Inter block-matching luma residual/MV pruner compacting `condition_video_rows` after deterministic noise while preserving exact 3D RoPE.
+    - `--vlm-drop` (`text_encoder.{h,cpp}`): Jointly compacts Qwen3-VL 32B embeddings, M-RoPE positions, attention mask, and deepstack additions.
+    - `--ref-lora PATH --ref-lora-scale VALUE` (`ref_lora.{h,cpp}`, `quant_gemm.{h,cpp}`): Loads diffusers safetensors and dynamically compiles race-free PACK4 BF16/FP16 Vulkan Compute Shaders applied exclusively to reference rows across all 6 projections.
+    - `--taeh3 PATH` (`taeh3.{h,cpp}`): Pure-C++17 24-ch `TAEH3` (`TAEHV` MemBlock + TPool + pixel_unshuffle) ultra-fast preview codec.
+  - **Variance-Preserving CTU Dynamic Skip (`--codec-skip`)**: Retains 1 unaveraged representative token per static $64\times 64$ CTU ($\text{Var}(\epsilon)\equiv 1.0$) while skipped siblings reuse cached per-token Rectified Flow velocities + damped first-order drift compensation, $\sigma$-aware motion ceiling guardrail (`0.22 + 0.32σ`), 4-neighbor halo dilation, and midpoint P-Refresh calibration (**`1.86×` per-step speedup**, `45.62s → 35.64s`).
+  - **GOP I/B Temporal Pyramid & 24-ch Latent Bidirectional MV Warping (`--codec-gop`, `latent_motion.{h,cpp}`)**: Half-rate I-anchor denoising (**`2.11×` Stage-1**), **`24.4 ms`** 24-ch bidirectional MV warping onto uniform `sigma_join`, and full-FPS residual refinement (**`1.40×` end-to-end speedup** on high-speed tracking action).
+  - **Minute-Scale Streaming Infrastructure**: **Chunked Audio VAE** (`284 MiB`), **Chunked RelayVSR 2×** (`361f` / 25 keyframes, `~6.8 GB` live VRAM), DWD RAM guardrail, and atomic **GOP Checkpointing** (`--checkpoint-dir`).
   - **Verified Single-GPU 16 GB Benchmarks (RTX 4070 Ti SUPER, `h3-turbo8-q4sq`)**:
-    - **20s True 1080P (`960×544 → 1920×1088`, 481f, 14 GOPs)**: Constant **`11,163 MiB`** DiT VRAM (0 PCIe swap), `38.2s/GOP`, clean indoor prop exit and sharp facial close-ups.
-    - **2-Minute HD (`640×384 → 1280×768`, `120.625s` / 2,895f / 57 GOPs / 8 Beats)**: Constant **`10,967 MiB`** DiT VRAM (0 PCIe swap), `21.75–22.36s/GOP`, end-to-end `1,889.22s` (`101.2 MB` synchronized WebM), 100% subject & wardrobe closure from 0.5s to 119.2s.
+    - **True 2-Minute 1080P Flagship (`960×544 → 1920×1088`, `120.625s` / 2,895f / 85 GOPs / Timed `Ns:` Beats + A3 Lock)**: Constant **`11,170 MiB`** DiT VRAM (0 PCIe swap), `33.3–36.0s/GOP`, end-to-end `4,255.34s` (`167.4 MB` synchronized WebM), **0 action loops, 100% sharp cinema faces across all 120s**, 100% identity & kimono closure.
+    - **20s True 1080P (`960×544 → 1920×1088`, 481f, 14 GOPs)**: Constant **`11,163 MiB`** DiT VRAM (0 PCIe swap), `38.2s/GOP`.
 - **Studio Backend, Cluster Protocol, OpenAPI & WebUI (`server/`)**:
-  - Wired `md_window`, `md_overlap`, `md_blend`, `dpb_refresh_beat`, `codec_gop`, and `codec_skip` across `h3video_driver.ts`, `routes/video.ts` (JSON & multipart), `cluster/{protocol,worker_agent,worker_hub}.ts`, and `openapi.ts` (including `native8_1080p_20s_dpb_longtake` preset).
-  - Expanded frame ceiling to `4,325` (3 min) with automatic DPB $O(1)$ windowing for `>175f` clips, and exposed `10s / 20s / 30s / 60s / 120s` + Codec-Native acceleration controls in `server/ui/index.html`.
-- **Bilingual Technical Paper, Interactive Visualizers & Agent Onboarding (`docs/codec-native-h3/`, `README*.md`)**:
-  - Published 1:1 aligned bilingual technical paper (`docs/codec-native-h3/{README.md,README.en.md}`) and offline interactive HTML visualizers (`index.html`, `index.en.html`) with SVG architecture diagram, 8-beat Dual-Slot DPB simulator, and full-res lightbox inspection.
-  - Removed outdated `v0.5.0`/`v0.4.0` claims and legacy 1.5×/2× latent upscaler recipes from `README.md` & `README.en.md`, and added copy-pasteable AI Agent setup prompts + complete pure-Rust original-precision `.safetensors` conversion commands.
+  - Wired `md_window`, `md_overlap`, `md_blend`, `dpb_refresh_beat`, `dpb_id_image_url`, `codec_gop`, `codec_skip`, `codec_ref_prune`, and `vlm_drop` across `h3video_driver.ts`, `routes/video.ts`, `cluster/`, and `openapi.ts`.
+- **Bilingual Technical Paper, Interactive Visualizers & Astra 6.3 Technical Showcase (`docs/codec-native-h3/`, `docs/showcase/codec_native_h3/`)**:
+  - Published 1:1 aligned bilingual paper + offline interactive HTML visualizers and a full 1080P technical deep-dive Showcase MP4 featuring PolyHaven PBR Blender 3D animations, 30fps Headless Edge CDP Coding Motion, BiRefNet transparent Host PiP, and verified True 2-Minute 1080P flagship footage.
 
 ---
 

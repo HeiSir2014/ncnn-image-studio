@@ -38,8 +38,11 @@ export interface VideoGenerateOptions {
   mdOverlap?: number;
   mdBlend?: H3VideoMdBlend;
   dpbRefreshBeat?: boolean;
+  dpbIdImageBuffer?: Buffer;
   codecSkip?: number;
   codecGop?: number;
+  codecRefPrune?: number;
+  vlmDrop?: boolean;
   firstFrameBuffer?: Buffer;
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
@@ -326,6 +329,11 @@ export class H3VideoRunner implements VideoRunner {
         if (options.dpbRefreshBeat && (mdBlend ?? "pin") === "dpb") {
           args.push("--dpb-refresh-beat");
         }
+        if (options.dpbIdImageBuffer && options.dpbIdImageBuffer.length > 0 && (mdBlend ?? "pin") === "dpb") {
+          const pDpbId = path.join(tmpDir, "dpb_id.png");
+          fs.writeFileSync(pDpbId, options.dpbIdImageBuffer);
+          args.push("--dpb-id-image", pDpbId);
+        }
       }
       if (typeof options.codecSkip === "number" && Number.isFinite(options.codecSkip) && options.codecSkip > 0) {
         const skipVal = Math.max(0, Math.min(0.9, options.codecSkip));
@@ -333,6 +341,14 @@ export class H3VideoRunner implements VideoRunner {
       }
       if (typeof options.codecGop === "number" && Number.isFinite(options.codecGop) && options.codecGop > 0) {
         args.push("--codec-gop", String(Math.floor(options.codecGop)));
+      }
+      if (typeof options.codecRefPrune === "number" && Number.isFinite(options.codecRefPrune) && options.codecRefPrune > 0) {
+        args.push("--codec-ref-prune", String(Math.max(0, Math.min(0.9, options.codecRefPrune))));
+        if (options.vlmDrop !== false) {
+          args.push("--vlm-drop");
+        }
+      } else if (options.vlmDrop) {
+        args.push("--vlm-drop");
       }
 
       // Coarse-to-Fine + FP16 CoopMat 3D Latent Upscaler (commercial 2-step refine default for 720P).

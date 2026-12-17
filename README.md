@@ -30,13 +30,13 @@
 
 > 将现代视频编解码（H.265/AV1）四大核心机制**免训练**下沉至预训练视频 DiT 隐空间：**Dual-Slot DPB（Slot-0 永久身份 + Slot-1 随 `||` 节拍刷新场景）+ 方差守恒 CTU 动态跳过（单步 `1.86×`）+ GOP I/B 双向 MV Warping 金字塔（Stage-1 `2.11×` / 端到端 `1.40×`）+ 分块流式 Audio VAE & RelayVSR 2× + GOP 断点续传**。完整数学推导与消融实验见：[📄 技术论文 (Markdown)](docs/codec-native-h3/README.md) · [🌐 交互式可视化页 (HTML)](docs/codec-native-h3/index.html)。
 
-**① 真·2 分钟（`120.625s` / `2,895 帧` / 57 GOP / 8 场景节拍）`1280×768` 一镜到底（DiT 显存恒定 `10,967 MiB`，0 PCIe 交换）** · [🎬 原片下载/播放 (`101.2 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm)
+**① 真·2 分钟 1080P（`1920×1088` · `120.625s` / `2,895 帧` / 85 GOP / 定时 `Ns:` 节拍 + A3 动作后锁定 · DiT 显存恒定 `11,170 MiB`，0 PCIe 交换，0 动作循环，全片人脸锐利不崩）** · [🎬 原片下载/播放 (`167.4 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_2min_1920x1088_flagship.webm) · [🎬 架构深度拆解 Showcase (`1080P MP4`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/codec_native_h3_showcase_1080p.mp4)
 
-<img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="2 分钟 2895 帧 12 帧全景闭环图" width="96%" />
+<img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="真 2 分钟 1080P 2895 帧 12 帧全景闭环图" width="96%" />
 
-> 0.5s→32s 雨巷撑伞停驻 → 42s→75s 室内烛光沏茶品茗（Slot-1 刷新让油纸伞彻底退场零穿帮）→ 86s→119s 重回雨巷，Slot-0 永久身份槽跨越 57 个 GOP 将第 119 秒与第 0.5 秒 100% 闭环。
+> t=0s→10s 京都灯火檐下中近景开场 → t=21s 单次推开障子门入室（0 循环）→ t=35s→50s 室内暖灯单次倒茶与近景微笑品茗（人脸锐利不崩）→ t=60s→95s 雨雾庭院与金屏书桌赏竹轴 → t=105s→116s 灯火长街缓退闭环，Slot-0 永久身份槽跨越 85 个 GOP 将第 110 秒与第 0 秒 100% 闭环。
 
-**② 20 秒真 1080P（`1920×1088` · 原生 `960×544` + `RelayVSR 2x` · DiT 恒定 `11,163 MiB`）** · [🎬 原片下载/播放 (`30.0 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm)
+**② 20 秒真 1080P（`1920×1088` · 原生 `960×544` + `RelayVSR 2x` · DiT 恒定 `11,163 MiB`）** · [🎬 原片下载/播放 (`30.0 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_20s_1920x1088.webm)
 
 <img src="docs/codec-native-h3/assets/exp3_kyoto_20s_1080p_grid.png" alt="20 秒真 1080P 6 帧巡检图" width="96%" />
 
@@ -224,7 +224,7 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **MiniMax H3-Video (`960×544 56f 8-step`)** | `85.78 s` (`11.82 s/step`, Q4_1) | **`59.93 s`** (`7.83–8.48 s/step`, `Q4_SQ`) | **`1.43× – 1.51×`** | DiT VRAM **`14,386 → 11,993 MiB`** (**-2.34 GB**) | 离线零加载开销（`28.87s`） |
 | **MiniMax H3-Video 1080P (`1792×1024 73f Pika 6-step + RelayVSR 2x`)** | ComfyUI `--sage`: `103.46 s` (`~15.2 GiB` + PCIe 卸载) | **`81.92 s`**（`--serve` **`~74.4 s`**，原生 `Q4_SQ` + `15 KB` 3-WG/SM + `H3AdaLN` + `VaeFused` + `.raw.mkv`） | **反超 ComfyUI `-21% ~ -28%`** | DiT VRAM 仅 **`11.0 GiB`**（`0 PCIe` 交换；124f 仅 `11.5 GiB`） | `PSNR 39.57 dB`（15 KB SMEM 优化比特级 `PSNR inf`） |
 | **Codec-Native H3 CTU / GOP I/B (`768×448 90f 8-step`)** | 全密度基线：`45.62s` (静态) / `48.00s` (奔马) | **`35.64 s`** (`--codec-skip 0.70`, 跳过步 `2.92s`) / **`34.41 s`** (`--codec-gop 4`, Stage-1 `2.70s`) | **单步 `1.86×` / `2.11×` · 总计 `1.40×`** | **零额外显存**（24ms 合成 13 帧双向 MV B 帧） | 零块效应、零多腿鬼影、高速跟拍锐利 |
-| **Codec-Native H3 分钟级长镜头 (`20s 1080P` / `2m 1280×768`)** | 传统单窗：OOM 无法运行 | **20s (`1920×1088` 481f)** 单 GOP `38.2s`；**2 分钟 (`120.625s` 2,895f)** 57 GOP 单窗恒定 `21.8s` | **显存 $O(T^2) \to O(1)$** | **DiT 恒定 `10.97–11.16 GiB`**；Chunked VSR `~6.8 GB`；Audio `284 MiB` | Dual-Slot DPB 2 分钟首尾 100% 闭环、道具干净退场 |
+| **Codec-Native H3 分钟级真 1080P (`20s` / `2m 1920×1088`)** | 传统单窗：OOM 无法运行 | **20s (`1920×1088` 481f)** 单 GOP `38.2s`；**真 2 分钟 1080P (`120.625s` 2,895f)** 85 GOP 单窗恒定 `33.3–36.0s` | **显存 $O(T^2) \to O(1)$** | **DiT 恒定 `11,170 MiB`**；Chunked VSR `~6.8 GB`；Audio `284 MiB` | Dual-Slot DPB + A3 动作后锁定：0 循环、人脸 100% 锐利、2 分钟首尾闭环 |
 | **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`W4A8-INT8`) | **`1.57× – 1.66×`** | 11.72 → 9.99 GB | 需配合 SmoothQuant 校准 |
 | **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB`（全量 `6.2 GB`） | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
 | **Z-Image-Turbo (`1024×1024 9-step`)** | `W8A16` (Q8_0) | `W8A8-INT8` (`ZIMAGE_W8A8_INT8=1`) | 暖态 DiT **~2×** | 显存不变 | `0.9205` / `23.82 dB`（未校准） |
@@ -476,7 +476,7 @@ bun run build:native
 - [x] **Qwen-Image 2.1 KIVI INT8 KV 缓存 + 异步预取 + 16GB 多轮编辑显存护航**：KIVI INT8 前缀 KV 缓存与 Vulkan Transfer Queue 异步预取、隔离 Transformer Workspace 分配器消除 `VkBlobAllocator` 误释放、T2I ↔ Edit 动态显存预算初始化与按权重动态卸载、VAE 解码显存自动兜底重试，以及 Native Vulkan ICD 防 `FreeLibrary` 死锁
 - [x] **Qwen-Image 2.1 全栈算力跑满与零驱逐加速（`v0.8.1`）**：`QuantGemm` `15.0 KB` SMEM（3-WG/SM）+ W4A8 SWAR + W4A8/W8A8 `GROUP_M=8` L2 Swizzle + 全局 Pipeline Cache（冷加载 **4×**）+ 零 `.bin` 改动运行时图融合（DiT `1,293 → 877` 层：`QwenAdaLN` 单行广播消灭每步 `256–534 MB` PCIe 拷贝、`QwenSwiGLU`/`QwenPrepV`/`QwenAttnUnpack`/`QwenPermuteRope`、全 INT8 `16×16×32` `QwenSageAttention` 两段零拷贝 Prefix KV；TE `1,101 → 1,029`；VAE 3 合 1 `209 → 138` 令 `1088×1920` 解码 `4.8–5.9s → 3.37s`）+ `edit_input` CPU 预计算/缓存 + `ncnn #7304` + 16GB `Q4_SQ` TE 常驻策略修复（RTX 4070 Ti SUPER 8 步 1-Ref `1024²` 编辑 Prefill **2.10×**、冷态 `64.54s → 29.71s`、热态 **`13.36s`**，暗场/亮场多角度明暗度 `ΔYAVG < 1.2%`、`PSNR 28.58 dB`）
 - [x] **DeepSeek 视觉导演 Prompt Skill 引擎与多图工作流升级**：模块化 Midjourney 美学范式 Skill（七层视觉脚本、多图防特征串味与无痕重打光）+ 物理规律与前后逻辑自洽校验 Skill（含科幻/超现实显式豁免）+ 分模型参考图标记（Qwen `<image1>` / H3 `<Picture 1>` / FLUX.3 `<ref_image_0>` 完整 Full Scene Caption）+ `deepseek_web_search` 联网视觉常识开关 + 32K 精细长提示词（图像与视频分镜）+ 前端参考图拖拽重排
-- [x] **Codec-Native H3 编解码原生视频生成架构（$O(1)$ 显存分钟级 1080P & 2 分钟一镜到底）**：免训练将 H.265/AV1 机制下沉至 DiT 隐空间——**Dual-Slot DPB**（`--md-blend dpb --dpb-refresh-beat`，Slot-0 永久身份槽 + Slot-1 随 `||` 节拍热刷新场景槽 + STR，270 tokens 锁死 2 分钟身份并让旧道具干净退场）+ **方差守恒 CTU 动态跳过**（`--codec-skip`，单步 **`1.86×`** + $\sigma$-自适应运镜护栏 + 中点 P-Refresh）+ **GOP I/B 时间金字塔 & 24-ch 隐空间双向 MV Warping**（`--codec-gop 4`，Stage-1 单步 **`2.11×`** / 高速动作端到端 **`1.40×`**）+ **Chunked Audio VAE**（`284 MiB`）+ **Chunked RelayVSR 2×**（`361f` / 25 关键帧分块消除 OOM）+ **GOP 级断点续传 Checkpoint**（`--checkpoint-dir`）；Studio 后端、集群协议、`/openapi.json` 与 WebUI 已全量接入并放宽至 `4,325` 帧（3 分钟），单卡 16GB 实测通过 **20s 真 1080P（`1920×1088`）** 与 **2 分钟（`120.625s` / 2,895 帧）`1280×768`** 一镜到底（[论文](docs/codec-native-h3/README.md) · [交互式可视化](docs/codec-native-h3/index.html)）
+- [x] **Codec-Native H3 编解码原生视频生成架构 + 纯 C++17/Vulkan CodecOPSD（$O(1)$ 显存真 2 分钟 1080P 一镜到底）**：免训练将 H.265/AV1 机制下沉至 DiT 隐空间——**Dual-Slot DPB + A3 动作后场景锁定 + 定时 `Ns:`/`Nw:` 节拍调度 + `--dpb-id-image`**（彻底根治开关门/倒茶循环与长镜头人脸漂移）+ **方差守恒 CTU 动态跳过**（`--codec-skip`，单步 **`1.86×`**）+ **GOP I/B 时间金字塔 & 24-ch 隐空间双向 MV Warping**（`--codec-gop 4`，Stage-1 **`2.11×`** / 端到端 **`1.40×`**）+ **纯 C++17/Vulkan CodecOPSD 四件套**（`--codec-ref-prune` H.264 帧内/帧间残差剪枝、`--vlm-drop` VLM 联动裁剪、`--ref-lora` 仅参考行 PACK4 Shader、`--taeh3` 24-ch 极速编解码）+ **Chunked Audio VAE & RelayVSR 2× + GOP 断点续传**；单卡 16GB 实测通过 **真 2 分钟 1080P（`1920×1088` / `120.625s` / 2,895 帧 / 85 GOP / `11,170 MiB` 恒定显存 / 0 循环 / 全片人脸锐利）**（[论文](docs/codec-native-h3/README.md) · [交互式可视化](docs/codec-native-h3/index.html)）
 - [ ] **分钟级长视频交互与集群并行加速**：GOP 级实时流式预览推送、Vulkan 着色器版隐空间光流、以及多卡 Worker 流水线并行 GOP 解码（目标将 2 分钟高清成片压至 10 分钟内）
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
@@ -484,6 +484,7 @@ bun run build:native
   - [ ] **Level 2 中途热切换 Prompt**：在宏观运镜锁定后热替换 `text` 条件继续精修光影、道具与表演情绪
   - [ ] **Level 3 时空画笔局部锁定与重绘**：锁死满意的时间段/画面区域，仅对穿帮区重注噪声局部重绘
 - [ ] **H3-Image & H3-Video 全自动 SmoothQuant 校准管线**：补齐 DiT-only 校准文件并发布预校准 `Q4_SQ` 权重，让 H3-Image 2K 与 H3-Video 兼得 **1.5×–1.66× 速度** 与 **PSNR 30+ dB 无损画质**
+- [ ] **Wan2.2-5B 因果流式视频引擎与 `WearAct-480p` 虚拟试穿接入（零 Python `ncnn-vulkan`）**：基于 `Q4_SQ (W4A8-INT8)` + `window_chunk_sink` $O(1)$ 滚动 KV Cache + 48-ch 3D Causal VAE（`~2–3.2 FPS`）及轻量 `TAEW2.2` 极速编解码（目标单卡 16 GB **`11–16 FPS`** 准实时流式换装，权重遵循 `CC-BY-NC-ND-4.0` 仅限非商研究，详见 [可行性与 FPS 评估报告](docs/wearact-480p-ncnn-feasibility.md)）
 - [ ] **版本变更记录**：详见 [CHANGELOG.md](CHANGELOG.md)（每次 GitHub Release 自动同步提取对应版本说明）
 
 ---
@@ -496,6 +497,7 @@ bun run build:native
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan 深度对比调研](docs/sdcpp-vs-ncnn-research.md)
 - [BiRefNet_dynamic ncnn Vulkan 智能抠图与集群交接文档](docs/birefnet-ncnn-gpu-handoff.md)
+- [WearAct-480p（Wan2.2-5B 因果流式视频试穿）`ncnn-vulkan` 接入可行性与 FPS 评估](docs/wearact-480p-ncnn-feasibility.md)
 
 **致谢**：
 - 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）、FLUX.3 Image Klein、Z-Image-Turbo、MiniMax H3-Image / H3-Video、BiRefNet

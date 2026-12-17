@@ -19,7 +19,7 @@
 3. **GOP I/B 时间金字塔与 24 通道隐空间双向 MV Warping**：Stage 1 在精确原生 3D RoPE 时间戳上仅去噪半帧率 I 锚点（**单步 $2.11\times$ 提速**）；Stage 2 用纯 C++ 在 24 通道潜空间执行 $2\times 2$ 宏块双向运动估计 + $3\times 3$ 中值滤波 + 遮挡置信度平滑融合（**24.4 ms 合成 13 个 B 帧**），复用原噪声注入统一 `sigma_join` 轨迹；Stage 3 执行全帧率残差精修——即使在全帧高速奔马跟拍镜头上仍实现 **$1.40\times$ 端到端 DiT 提速**。
 4. **分钟级流式后处理与容错基础设施**：通过 **Chunked Audio VAE**（15s 分块 + 0.6s crossfade，恒定 `284 MiB`）、**Chunked RelayVSR $2\times$**（361 帧 / 25 Wan 关键帧分块超分，消灭 193-keyframe OOM，实测 `~6.8 GB`）、DWD RAM 护栏及原子落盘 **GOP Checkpoint 断点续传**，将端到端显存彻底锁死在 $O(1)$。
 
-在单卡 RTX 4070 Ti SUPER（16 GB）上，Codec-Native H3 实测一镜直出 **20 秒真 1080P（`1920×1088`）** 与 **2 分钟（`120.625s` / 2,895 帧 / 57 GOP / 8 场景节拍）`1280×768` 带立体声音频电影长镜头**，DiT 显存全程恒定 **`10.97–11.16 GiB`**（100% 驻留 VRAM，零 PCIe 交换），2 分钟首尾人物面孔、服饰与场景实现 100% 闭环。
+在单卡 RTX 4070 Ti SUPER（16 GB）上，Codec-Native H3 实测一镜直出 **20 秒真 1080P（`1920×1088`）** 与 **真·2 分钟 1080P（`120.625s` / 2,895 帧 / 85 GOP / 定时 `Ns:` 叙事节拍）`1920×1088` 带立体声音频旗舰电影长镜头**，DiT 显存全程恒定 **`11,170 MiB`（`10.91 GiB`）**（100% 驻留 VRAM，零 PCIe 交换），A3 动作后锁定彻底根治开关门/倒茶循环，2 分钟全程人脸锐利不崩、首尾 100% 闭环。
 
 ---
 
@@ -115,6 +115,19 @@ flowchart TD
 * **Chunked RelayVSR $2\times$**（`src/pipeline.cpp`）：超过 481 帧按 `361` 帧（25 Wan 关键帧）共享边界关键帧分块超分并逐块 `release()` 已超分 LQ 帧，消灭 193-keyframe OOM；
 * **DWD RAM 护栏 & GOP Checkpoint**（`--checkpoint-dir`）：超 12 万视频 token 自动旁路巨型全片 `dwd_hidden`；每 GOP 原子落盘 `dpb_state.bin`，中断秒级续跑。
 
+### 3.5 A3 动作后场景锁定、定时 `Ns:` 节拍调度与独立 ID 锚点（根治长镜头动作循环）
+在早期 2 分钟实验中，我们发现均分 `||` 节拍会使瞬时动作（如“推门入室”“提壶倒茶”）占据 15 秒窗口，诱发跨 7 个 GOP 的**动作循环复读**。我们在引擎层完成了三项根因修复：
+* **A3 Post-Action Scene-LTP Lock**：Slot-1 场景锚点不仅在节拍切换（`b_idx != prev_beat`）时刷新，还在进入新节拍 1 个 GOP 后（`w == beat_start_win + 1`）从非外推干净潜帧 `win_lat - 2` 二次锁定“动作已完成”的新环境态，彻底阻断旧动作回放；
+* **定时 `Ns:` / `Nw:` 节拍调度器**：在 `||` 脚本中直接标注精确时长前缀（如 `2.5s: 推开障子门入室 || 15s: 室内静坐赏茶`），按严格物理步长 `stride_sec = stride_lat * kVaeClipFrames / (kVaeClipLatents * kVideoFps)` 分配 GOP 窗口，将多余帧归入尾段不偏移任何前置边界；
+* **`--dpb-id-image PATH`**：支持传入无道具纯肖像锚点图独立锁死 Slot-0 ID-LTP（同时自动纳入 `plan_memory` 显存预算），不再强制绑死首帧构图。
+
+### 3.6 纯 C++17 / Vulkan CodecOPSD 参考帧压缩与轻量解码管线（零 Python）
+受 [CodecOPSD](https://github.com/Kiteretsu77/CodecOPSD) 参考帧稀疏编码启发，我们在纯 C++17 + Vulkan 中原生补齐了 4 项生产级能力：
+* **`--codec-ref-prune VALUE`（`src/codec_pruner.{h,cpp}`）**：H.264 风格 `16×16` 帧内（DC/V/H/Planar）+ 帧间块匹配运动估计残差剪枝，在确定性加噪后精确压实参考视频行并保留原始 3D RoPE 坐标；
+* **`--vlm-drop`（`src/text_encoder.{h,cpp}`）**：联动压缩 Qwen3-VL 32B 多模态视觉嵌入、M-RoPE 坐标、注意力掩码与 DeepStack 注入；
+* **`--ref-lora PATH --ref-lora-scale VALUE`（`src/ref_lora.{h,cpp}`）**：直接加载 diffusers safetensors 权重并动态编译匹配 BF16/FP16 的无竞态 PACK4 Vulkan Compute Shader，仅作用于参考帧行（激活时自动避开 HeadGroup 切片直通 6 路投影）；
+* **`--taeh3 PATH`（`src/taeh3.{h,cpp}`）**：纯 C++17 复现 24 通道 `TAEH3`（`TAEHV` MemBlock + TPool + pixel_unshuffle）极速预览编解码器。
+
 ---
 
 ## 4. 实验评估与视觉证据 (Experiments & Ablations)
@@ -153,7 +166,7 @@ flowchart TD
 
 ---
 
-### 4.3 实验三：20 秒真 1080P（`1920×1088`）一镜到底与动态 LTP 刷新（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm)）
+### 4.3 实验三：20 秒真 1080P（`1920×1088`）一镜到底与动态 LTP 刷新（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_20s_1920x1088.webm)）
 **配置**：原生 `960×544` $\times$ `481 帧 (20.04s)` + `--md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat --codec-gop 4` + `RelayVSR 2x` $\rightarrow$ **`1920×1088`**。
 
 * **显存锁死**：DiT core 恒定 **`11,163 MiB`**（14 个 GOP 全程 100% VRAM 驻留，0 PCIe 交换），单 GOP 恒定 **`38.22–38.41 s`**。
@@ -163,21 +176,21 @@ flowchart TD
 
 ---
 
-### 4.4 实验四：真·2 分钟（`120.625s` / 2,895 帧）全链路端到端压测（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm)）
-**配置**：原生 `640×384` $\times$ `2,895 帧 (120.625s)` + 8 段 `||` 电影节拍 + `Dual-Slot DPB`（270 tokens）+ `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **`1280×768`**（`101.2 MB` 带立体声 WebM）+ 57 窗原子 Checkpoint。
+### 4.4 实验四：真·2 分钟 1080P（`1920×1088` / `120.625s` / 2,895 帧）旗舰一镜到底（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_2min_1920x1088_flagship.webm)）
+**配置**：原生 `960×544` $\times$ `2,895 帧 (120.625s)` + `--md-window 56 --md-overlap 13`（85 GOP）+ 定时 `Ns:` 多节拍脚本 + `Dual-Slot DPB` + **A3 动作后场景锁定** + `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **真 1080P `1920×1088`**（`167.4 MB` 带立体声 WebM）+ 85 窗原子 Checkpoint。
 
-| 流水线阶段 | 2 分钟（2,895 帧）真机实测指标 | 显存 / 内存特征 |
+| 流水线阶段 | 真·2 分钟 1080P（2,895 帧）实测指标 | 显存 / 内存特征 |
 | :--- | :--- | :--- |
-| **DiT（57 个 GOP 窗口）** | 全程恒定 **`21.75–22.36 s / GOP`** | **`10,967 MiB` VRAM**（$O(1)$ 驻留，0 交换） |
-| **Dual-Slot DPB 锚点** | Slot-0 ID-LTP 永锁 + 7 次 Beat 刷新 Slot-1 Scene-LTP | `270 tokens`（KV 上限 `369 MiB`） |
-| **Chunked Audio VAE** | 120.625s 立体声无损分块解码（`ffprobe` 验证通过） | **`284 MiB` VRAM**（$O(1)$） |
-| **Streaming Video VAE** | 170 块流式解码，GPU 耗时 `245.13 s` | **`1,995 MiB` VRAM**（$O(1)$） |
-| **Chunked RelayVSR $2\times$** | **9 个分块**（`361f` / 25 关键帧，`~34–39 s/块`） | **`~6.8 GB` 实时 VRAM**（彻底根治 OOM） |
-| **端到端总计** | **`1,889.22 s`（31.5 分钟）出 2 分钟高清带原声成片** | **0 报错，0 OOM，GPU 温度 `62°C`** |
+| **DiT（85 个 GOP 窗口）** | 全程恒定 **`33.3–36.0 s / GOP`** | **`11,170 MiB` VRAM**（$O(1)$ 驻留，0 交换） |
+| **Dual-Slot DPB + A3 锁** | Slot-0 ID-LTP 永锁 + Beat 切换 & 动作后二次锁 Slot-1 | `270 tokens`（**0 开关门/倒茶循环**） |
+| **Chunked Audio VAE** | 120.625s 48kHz 立体声无损分块解码（`ffprobe` 验证） | **`284 MiB` VRAM**（$O(1)$） |
+| **Streaming Video VAE** | 170 块流式解码，GPU 耗时 `608.04 s` | **`1,995 MiB` VRAM**（$O(1)$） |
+| **Chunked RelayVSR $2\times$** | **9 个分块**（`361f` / 25 关键帧，`~74 s/块` $\rightarrow$ `1920×1088`） | **`~6.8 GB` 实时 VRAM**（0 OOM） |
+| **端到端总计** | **`4,255.34 s`（70.9 分钟）出 2 分钟真 1080P 带原声旗舰片** | **0 报错，0 OOM，全片人脸 100% 锐利不崩** |
 
-*覆盖 `0.5s → 119.2s` 的 12 帧（4×3）全景巡检图：第 1 行雨巷撑伞停驻；第 2 行（42s–75s）室内烛光沏茶与近景品茗，**油纸伞彻底退场零穿帮**；第 3 行（86s–119s）走出茶屋重回雨巷，**第 119 秒与第 0.5 秒的人物面孔、高髻发饰、靛蓝花卉和服与京都古巷 100% 闭环**：*
+*覆盖 `t=0s → t=110s` 的 12 帧（4×3）真 1080P 全景巡检图：第 1 行京都灯火檐下中近景开场与单次推门入室（**0 开关门循环**）；第 2 行室内暖灯近景品茗与雨雾庭院回廊（**0 倒茶循环、人脸丝毫未崩**）；第 3 行金屏风书桌赏竹轴与灯火长街回望终幕，**第 110 秒与第 0 秒的人物面孔、发饰、靛蓝花卉和服与京都檐廊 100% 闭环**：*
 
-![实验四：2 分钟 2895 帧 12 帧全景闭环图](./assets/exp4_kyoto_2min_12grid.png)
+![实验四：真 2 分钟 1080P 2895 帧 12 帧全景闭环图](./assets/exp4_kyoto_2min_12grid.png)
 
 ---
 

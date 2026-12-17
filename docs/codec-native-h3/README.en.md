@@ -18,7 +18,7 @@ We present **Codec-Native H3**, a **100% training-free** architectural refactori
 3. **GOP I/B Temporal Pyramid with 24-ch Latent Bidirectional MV Warping**: Stage 1 denoises half-rate I-anchors at exact native 3D RoPE timestamps (**$2.11\times$ step speedup**); Stage 2 synthesizes missing B-frames in **24.4 ms** via 24-channel $2\times 2$ macroblock bidirectional block matching, $3\times 3$ median filtering, and disocclusion-aware blending, re-noised onto the uniform `sigma_join` trajectory; Stage 3 performs full-FPS residual refinement—achieving **$1.40\times$ end-to-end DiT speedup** even on high-speed lateral tracking action shots.
 4. **Minute-Scale Streaming Infrastructure**: Eliminates post-DiT OOM cliffs via **Chunked Audio VAE** (15s chunks + 0.6s crossfade, constant `284 MiB` VRAM), **Chunked RelayVSR $2\times$** (361-frame / 25-keyframe streaming super-resolution, `~6.8 GB` live VRAM), DWD RAM guardrails, and atomic **GOP-level Checkpointing**.
 
-On a single 16 GB RTX 4070 Ti SUPER, Codec-Native H3 produces **20-second true 1080P (`1920×1088`)** and **2-minute (`120.625s`, 2,895 frames, 57 GOPs, 8 scene beats) `1280×768` synchronized audio-video single-take films** at a strictly constant **`10.97–11.16 GiB` DiT VRAM** (100% GPU-resident, zero PCIe paging), achieving 100% subject/wardrobe closure across the entire 2-minute arc.
+On a single 16 GB RTX 4070 Ti SUPER, Codec-Native H3 produces **20-second true 1080P (`1920×1088`)** and **True 2-Minute 1080P (`120.625s`, 2,895 frames, 85 GOPs, timed `Ns:` beats) `1920×1088` synchronized audio-video single-take flagship films** at a strictly constant **`11,170 MiB` (`10.91 GiB`) DiT VRAM** (100% GPU-resident, zero PCIe paging), with **A3 Post-Action Scene-LTP Lock** completely eliminating action loops and keeping faces razor-sharp across the entire 2-minute arc.
 
 ---
 
@@ -114,6 +114,19 @@ Implemented in `src/latent_motion.h` / `src/latent_motion.cpp` and fused into bo
 * **Chunked RelayVSR $2\times$** (`src/pipeline.cpp`): $>481$ frames super-resolve in `361`-frame (`25`-keyframe) chunks sharing 1 boundary keyframe with immediate LQ frame release, eliminating 193-keyframe OOM.
 * **DWD RAM Guardrail & Atomic GOP Checkpoints** (`--checkpoint-dir`): Auto-bypasses monolithic `dwd_hidden` above 120K tokens and persists atomic `dpb_state.bin` checkpoints per GOP for instant resume.
 
+### 3.5 A3 Post-Action Scene-LTP Lock, Timed `Ns:` Beat Scheduler & `--dpb-id-image` (Eliminating Action Looping)
+Earlier equal-split 2-minute runs stretched punctual actions (e.g., opening a shoji door, pouring tea) across 15-second beats, causing multi-GOP **action loops**. We fixed all three root causes in `h3-ncnn-vulkan`:
+* **A3 Post-Action Scene-LTP Lock**: Refreshes Slot-1 both on beat transition (`b_idx != prev_beat`) AND once 1 GOP after beat start (`w == beat_start_win + 1`) from non-extrapolated clean latent `win_lat - 2`, locking the post-action state so completed actions never replay;
+* **Timed `Ns:` / `Nw:` Beat Scheduler**: Parses explicit duration prefixes in `||` prompts (e.g., `2.5s: slide open shoji door || 15s: sit peacefully sipping tea`) using exact `stride_sec = stride_lat * kVaeClipFrames / (kVaeClipLatents * kVideoFps)`, assigning surplus frames to the final beat without shifting earlier boundaries;
+* **`--dpb-id-image PATH`**: Locks a clean, prop-free portrait into immutable Slot-0 ID-LTP without constraining Frame 0 (auto-budgeted in `plan_memory`).
+
+### 3.6 Pure-C++17 / Vulkan CodecOPSD Reference Compression & Fast Decoder (Zero Python)
+Inspired by [CodecOPSD](https://github.com/Kiteretsu77/CodecOPSD), we natively implemented four production capabilities in pure C++17 + Vulkan:
+* **`--codec-ref-prune VALUE`** (`src/codec_pruner.{h,cpp}`): H.264-style `16×16` Intra (DC/V/H/Planar) + Inter block-matching luma residual/MV pruner that compacts `condition_video_rows` after deterministic noise while preserving exact 3D RoPE;
+* **`--vlm-drop`** (`src/text_encoder.{h,cpp}`): Jointly compacts Qwen3-VL 32B embeddings, M-RoPE positions, attention mask, and deepstack additions;
+* **`--ref-lora PATH --ref-lora-scale VALUE`** (`src/ref_lora.{h,cpp}`): Loads diffusers safetensors and dynamically compiles race-free PACK4 BF16/FP16 Vulkan Compute Shaders applied exclusively to reference rows across all 6 projections;
+* **`--taeh3 PATH`** (`src/taeh3.{h,cpp}`): Pure-C++17 `TAEH3` (`TAEHV` 24-ch MemBlock + TPool + pixel_unshuffle) ultra-fast preview codec.
+
 ---
 
 ## 4. Experiments & Visual Evidence
@@ -150,7 +163,7 @@ Executed on a single **NVIDIA GeForce RTX 4070 Ti SUPER (16 GB)** using `models/
 
 ---
 
-### 4.3 Experiment 3: 20-Second True 1080P (`1920×1088`) Single-Take with Dynamic LTP Refresh ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm))
+### 4.3 Experiment 3: 20-Second True 1080P (`1920×1088`) Single-Take with Dynamic LTP Refresh ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_20s_1920x1088.webm))
 Native `960×544` $\times$ `481 frames (20.04s)` + `--md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat --codec-gop 4` + `RelayVSR 2x` $\rightarrow$ **`1920×1088`**:
 * **Constant VRAM**: **`11,163 MiB`** DiT VRAM (100% resident across all 14 GOPs, `38.22–38.41 s/GOP`).
 * **Clean Prop Exit & Sharp Faces**: Across 3 beat refreshes (latent frames `46 / 76 / 116`), the umbrella completely exits upon entering the teahouse (frames 4–6) while facial details remain razor-sharp at 19.4s:
@@ -159,21 +172,21 @@ Native `960×544` $\times$ `481 frames (20.04s)` + `--md-window 56 --md-overlap 
 
 ---
 
-### 4.4 Experiment 4: True 2-Minute (`120.625s`, 2,895 Frames) End-to-End Stress Test ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm))
-Native `640×384` $\times$ `2,895 frames (120.625s)` + 8 `||` narrative beats + `Dual-Slot DPB` (270 tokens) + `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **`1280×768`** (`101.2 MB` WebM with synchronized stereo Opus audio) + 57 atomic GOP Checkpoints:
+### 4.4 Experiment 4: True 2-Minute 1080P (`1920×1088`, `120.625s`, 2,895 Frames) Flagship Single-Take ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.1/kyoto_2min_1920x1088_flagship.webm))
+Native `960×544` $\times$ `2,895 frames (120.625s)` + `--md-window 56 --md-overlap 13` (85 GOPs) + timed `Ns:` narrative beats + `Dual-Slot DPB` + **A3 Post-Action Lock** + `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **True 1080P `1920×1088`** (`167.4 MB` WebM with synchronized stereo Opus audio) + 85 atomic GOP Checkpoints:
 
-| Pipeline Stage | 2-Minute (2,895f) Measured Metrics | Memory Profile |
+| Pipeline Stage | True 2-Min 1080P (2,895f) Measured Metrics | Memory Profile |
 | :--- | :--- | :--- |
-| **DiT (57 GOP Windows)** | Constant **`21.75–22.36 s / GOP`** across all 57 windows | **`10,967 MiB` VRAM** ($O(1)$ resident, 0 swap) |
-| **Dual-Slot DPB Anchors** | Immutable Slot-0 ID-LTP + 7 Beat refreshes on Slot-1 Scene-LTP | `270 tokens` (`369 MiB` KV cap) |
-| **Chunked Audio VAE** | 120.625s stereo decoded cleanly (`ffprobe` verified) | **`284 MiB` VRAM** ($O(1)$) |
-| **Streaming Video VAE** | 170 chunks, `245.13 s` GPU decode | **`1,995 MiB` VRAM** ($O(1)$) |
-| **Chunked RelayVSR $2\times$** | **9 chunks** (`361f` / 25 keyframes, `~34–39 s/chunk`) | **`~6.8 GB` live VRAM** (0 OOM) |
-| **End-to-End Total** | **`1,889.22 s` (31.5 min)** for 2.01-min HD audio-video film | **0 errors, 0 OOM, `62°C` GPU** |
+| **DiT (85 GOP Windows)** | Constant **`33.3–36.0 s / GOP`** across all 85 windows | **`11,170 MiB` VRAM** ($O(1)$ resident, 0 swap) |
+| **Dual-Slot DPB + A3 Lock** | Immutable Slot-0 ID-LTP + Beat & Post-Action Slot-1 Lock | `270 tokens` (**0 door/tea action loops**) |
+| **Chunked Audio VAE** | 120.625s 48kHz stereo decoded cleanly (`ffprobe` verified) | **`284 MiB` VRAM** ($O(1)$) |
+| **Streaming Video VAE** | 170 chunks, `608.04 s` GPU decode | **`1,995 MiB` VRAM** ($O(1)$) |
+| **Chunked RelayVSR $2\times$** | **9 chunks** (`361f` / 25 keyframes, `~74 s/chunk` $\rightarrow$ `1920×1088`) | **`~6.8 GB` live VRAM** (0 OOM) |
+| **End-to-End Total** | **`4,255.34 s` (70.9 min)** for 2.01-min True 1080P film | **0 errors, 0 OOM, 100% sharp faces** |
 
-*12-Frame Chronological Inspection (`0.5s → 119.2s`): Row 1 rain-alley umbrella walk & pause; Row 2 (42s–75s) indoor candlelit tea pouring & close-up sipping with **zero umbrella persistence** via Slot-1 Scene-LTP; Row 3 (86s–119s) returning to the rain alley with **100% identity, floral kimono, obi, and world closure** back to frame 1 via immutable Slot-0 ID-LTP:*
+*12-Frame Chronological Inspection (`t=0s → t=110s`, True 1080P): Row 1 Kyoto lantern eaves opening & single clean shoji door entry (**0 door loops**); Row 2 indoor close-up sipping & misty garden veranda (**0 tea loops, zero face collapse**); Row 3 golden-screen calligraphy desk admiring a bamboo scroll & serene lantern corridor finale with **100% identity, hair ornament, floral kimono, and world closure** back to `t=0s`:*
 
-![Experiment 4: 2-Minute 2895-Frame 12-Frame Chronological Grid](./assets/exp4_kyoto_2min_12grid.png)
+![Experiment 4: True 2-Minute 1080P 2895-Frame 12-Frame Chronological Grid](./assets/exp4_kyoto_2min_12grid.png)
 
 ---
 

@@ -558,7 +558,11 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     dpb_refresh_beat: {
                       type: "boolean",
                       default: false,
-                      description: "Refresh DPB LTP anchor at '||' multi-beat scene transitions so exited props (e.g. closed umbrella) do not persist into new indoor scenes.",
+                      description: "Enable Dual-Slot DPB (Slot-0 ID-LTP locked + Slot-1 Scene-LTP with A3 beat-start & 1-GOP post-action lock). Supports timed 'Ns:' / 'Nw:' prefixes in '||' multi-beat prompts (e.g., '2w: ... || 1w: slides open door || 4w: walking inside') to prevent punctual action looping.",
+                    },
+                    dpb_id_image_url: {
+                      type: "string",
+                      description: "Optional prop-free portrait/character reference URL or data URI locked into DPB Slot-0 (ID-LTP) without forcing it as Frame 0.",
                     },
                     codec_gop: {
                       type: "integer",
@@ -570,6 +574,17 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                       minimum: 0,
                       maximum: 0.9,
                       description: "Codec-Native CTU dynamic static-token skip ratio in [0, 0.9] (0=off; recommended 0.50-0.70 for static/dialogue shots; sigma-aware motion guardrail protects fast camera moves).",
+                    },
+                    codec_ref_prune: {
+                      type: "number",
+                      minimum: 0,
+                      maximum: 0.9,
+                      description: "CodecOPSD-style pure-C++ reference token pruning ratio in [0, 0.9] for ref2va (0=off; e.g. 0.65 drops redundant flat background tokens while keeping faces/edges at full resolution).",
+                    },
+                    vlm_drop: {
+                      type: "boolean",
+                      default: false,
+                      description: "Drop redundant reference vision tokens before Qwen3-VL 32B text encoder (auto-enabled with codec_ref_prune).",
                     },
                     first_frame_url: {
                       type: "string",
@@ -617,6 +632,7 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     md_overlap: { type: "integer" },
                     md_blend: { type: "string", enum: ["dpb", "pin", "warmup", "average"] },
                     dpb_refresh_beat: { type: "boolean", default: false },
+                    dpb_id_image: { type: "string", format: "binary", description: "Optional prop-free character portrait locked into DPB Slot-0 ID-LTP." },
                     codec_gop: { type: "integer" },
                     codec_skip: { type: "number", minimum: 0, maximum: 0.9 },
                     seed: { type: "integer" },

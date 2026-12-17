@@ -595,7 +595,7 @@
         <div class="kpi green">
           <div class="kpi-val">10.97 GiB</div>
           <div class="kpi-label">2 分钟 DiT 恒定显存</div>
-          <div class="kpi-sub">57 个 GOP 全程 100% 驻留，0 PCIe 交换</div>
+          <div class="kpi-sub">85 个 GOP 全程 100% 驻留，0 PCIe 交换</div>
         </div>
         <div class="kpi">
           <div class="kpi-val">1.86×</div>
@@ -610,7 +610,7 @@
         <div class="kpi amber">
           <div class="kpi-val">120.625 s</div>
           <div class="kpi-label">真机一镜到底成片</div>
-          <div class="kpi-sub">2,895 帧 · 8 场景节拍 · 1280×768 音画同步</div>
+          <div class="kpi-sub">2,895 帧 · 定时 Ns: 节拍 · 1920×1088 真 1080P</div>
         </div>
       </div>
 
@@ -618,7 +618,7 @@
       <section id="abstract">
         <h2><span class="sec-num">00</span>摘要 (Abstract)</h2>
         <p>当前主流视频 Diffusion Transformer（DiT）即便配合 4× 时间压缩的 3D VAE，在编解码视角下依然像隐空间里的 <strong>“高级版 MJPEG”</strong>：无论静态背景还是剧烈动作，均以均匀 Patch 网格将每一帧从纯噪声全量去噪，忽视了视频信号高达 90% 以上的时空冗余，同时在长视频下遭遇 O(T²) 显存爆炸与 10 秒后严重的身份漂移。</p>
-        <p>本文提出 <strong>Codec-Native H3</strong>——一套 <strong>100% 免训练（Training-Free）</strong> 的推理引擎架构重构方案，将现代视频编解码标准（H.265/HEVC 与 AV1）的四大核心数学机制神经化并下沉至预训练 Rectified Flow 视频 DiT 的隐空间，无需重训权重、零 Python 依赖，在单卡 16 GB 消费级显卡上实现了 <strong>20 秒真 1080P（1920×1088）</strong> 与 <strong>2 分钟（120.625s / 2,895 帧）1280×768</strong> 音画同步一镜到底生成。</p>
+        <p>本文提出 <strong>Codec-Native H3</strong>——一套 <strong>100% 免训练（Training-Free）</strong> 的推理引擎架构重构方案，将现代视频编解码标准（H.265/HEVC 与 AV1）的四大核心数学机制神经化并下沉至预训练 Rectified Flow 视频 DiT 的隐空间，无需重训权重、零 Python 依赖，在单卡 16 GB 消费级显卡上实现了 <strong>20 秒真 1080P（1920×1088）</strong> 与 <strong>真·2 分钟 1080P（120.625s / 2,895 帧 / 85 GOP）1920×1088</strong> 音画同步旗舰一镜到底生成（A3 动作后锁定彻底根治循环，全片人脸锐利不崩）。</p>
       </section>
 
       <!-- Section 1 -->
@@ -947,57 +947,57 @@
           </figcaption>
         </figure>
 
-        <h3>4.4 实验四：真·2 分钟（120.625s / 2,895 帧）全链路端到端压测</h3>
+        <h3>4.4 实验四：真·2 分钟 1080P（1920×1088 / 120.625s / 2,895 帧）旗舰一镜到底</h3>
         <div tabindex="0" role="region" aria-labelledby="cap-exp4" class="table-wrapper">
           <table>
-            <caption id="cap-exp4">表 4：2 分钟（2,895 帧 / 57 GOP / 8 节拍）1280×768 端到端压测实测数据</caption>
+            <caption id="cap-exp4">表 4：真·2 分钟 1080P（2,895 帧 / 85 GOP / 定时 Ns: 节拍 + A3 锁）1920×1088 实测数据</caption>
             <thead>
               <tr>
                 <th scope="col">流水线阶段</th>
-                <th scope="col">2 分钟真机实测指标</th>
+                <th scope="col">真 2 分钟 1080P 实测指标</th>
                 <th scope="col">显存 / 内存表现</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th scope="row">DiT (57 个 GOP 窗口)</th>
-                <td>单窗全程恒定 <strong>21.75–22.36 s / GOP</strong></td>
-                <td><strong>10,967 MiB VRAM</strong>（O(1) 驻留，0 交换）</td>
+                <th scope="row">DiT (85 个 GOP 窗口)</th>
+                <td>单窗全程恒定 <strong>33.3–36.0 s / GOP</strong></td>
+                <td><strong>11,170 MiB VRAM</strong>（O(1) 驻留，0 交换）</td>
               </tr>
               <tr>
-                <th scope="row">Dual-Slot DPB 锚点</th>
-                <td>Slot-0 永锁 + 7 次 Beat 刷新 Slot-1</td>
-                <td>270 tokens（KV 上限 369 MiB）</td>
+                <th scope="row">Dual-Slot DPB + A3 锁</th>
+                <td>Slot-0 永锁 + Beat 切换 &amp; 动作后二次锁定 Slot-1</td>
+                <td>270 tokens（0 开关门/倒茶循环）</td>
               </tr>
               <tr>
                 <th scope="row">Chunked Audio VAE</th>
-                <td>120.625s 立体声分块无损解码（ffprobe 验证）</td>
+                <td>120.625s 48kHz 立体声分块无损解码（ffprobe 验证）</td>
                 <td><strong>284 MiB VRAM</strong>（O(1)）</td>
               </tr>
               <tr>
                 <th scope="row">Streaming Video VAE</th>
-                <td>170 块流式解码，GPU 耗时 245.13 s</td>
+                <td>170 块流式解码，GPU 耗时 608.04 s</td>
                 <td><strong>1,995 MiB VRAM</strong>（O(1)）</td>
               </tr>
               <tr>
                 <th scope="row">Chunked RelayVSR 2×</th>
-                <td>9 个分块（361f / 25 关键帧，~34–39 s/块）</td>
+                <td>9 个分块（361f / 25 关键帧，~74 s/块 → 1920×1088）</td>
                 <td><strong>~6.8 GB 实时 VRAM</strong>（彻底消灭 OOM）</td>
               </tr>
               <tr>
                 <th scope="row">端到端总计</th>
-                <td><strong>1,889.22 s（31.5 分钟）出 101.2 MB 成片</strong></td>
-                <td><span class="badge-pass">0 报错 · 0 OOM · 62°C</span></td>
+                <td><strong>4,255.34 s（70.9 分钟）出 167.4 MB 真 1080P 旗舰片</strong></td>
+                <td><span class="badge-pass">0 报错 · 0 OOM · 人脸 100% 锐利</span></td>
               </tr>
             </tbody>
           </table>
         </div>
         <figure>
-          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp4_kyoto_2min_12grid.png" data-lightbox-title="实验四：2 分钟 (120.625s / 2895 帧) 1280×768 跨 57 GOP 12 帧全景闭环图">
-            <img src="./assets/exp4_kyoto_2min_12grid.png" alt="实验四：2 分钟 2895 帧 12 帧全景闭环巡检图" loading="lazy" />
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp4_kyoto_2min_12grid.png" data-lightbox-title="实验四：真 2 分钟 1080P (120.625s / 2895 帧 / 1920×1088) 跨 85 GOP 12 帧全景闭环图">
+            <img src="./assets/exp4_kyoto_2min_12grid.png" alt="实验四：真 2 分钟 1080P 2895 帧 12 帧全景闭环巡检图" loading="lazy" />
           </button>
           <figcaption>
-            <span><strong>图 5（实验四）</strong>：0.5s → 119.2s 全程 12 帧巡检——第 2 行室内喝茶零伞穿帮，第 3 行重回雨巷第 119 秒与第 0.5 秒 100% 闭环。</span>
+            <span><strong>图 5（实验四）</strong>：t=0s → t=110s 真 1080P 全程 12 帧巡检——单次推门入室 0 循环、室内近景品茗人脸锐利不崩、金屏书桌赏竹轴、第 110 秒与第 0 秒 100% 闭环。</span>
             <span class="zoom-hint">点击放大原图 🔍</span>
           </figcaption>
         </figure>
