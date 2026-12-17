@@ -153,7 +153,7 @@ flowchart TD
 
 ---
 
-### 4.3 实验三：20 秒真 1080P（`1920×1088`）一镜到底与动态 LTP 刷新
+### 4.3 实验三：20 秒真 1080P（`1920×1088`）一镜到底与动态 LTP 刷新（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm)）
 **配置**：原生 `960×544` $\times$ `481 帧 (20.04s)` + `--md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat --codec-gop 4` + `RelayVSR 2x` $\rightarrow$ **`1920×1088`**。
 
 * **显存锁死**：DiT core 恒定 **`11,163 MiB`**（14 个 GOP 全程 100% VRAM 驻留，0 PCIe 交换），单 GOP 恒定 **`38.22–38.41 s`**。
@@ -163,7 +163,7 @@ flowchart TD
 
 ---
 
-### 4.4 实验四：真·2 分钟（`120.625s` / 2,895 帧）全链路端到端压测
+### 4.4 实验四：真·2 分钟（`120.625s` / 2,895 帧）全链路端到端压测（[🎬 原片 WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm)）
 **配置**：原生 `640×384` $\times$ `2,895 帧 (120.625s)` + 8 段 `||` 电影节拍 + `Dual-Slot DPB`（270 tokens）+ `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **`1280×768`**（`101.2 MB` 带立体声 WebM）+ 57 窗原子 Checkpoint。
 
 | 流水线阶段 | 2 分钟（2,895 帧）真机实测指标 | 显存 / 内存特征 |

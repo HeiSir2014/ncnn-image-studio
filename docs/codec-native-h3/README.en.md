@@ -150,7 +150,7 @@ Executed on a single **NVIDIA GeForce RTX 4070 Ti SUPER (16 GB)** using `models/
 
 ---
 
-### 4.3 Experiment 3: 20-Second True 1080P (`1920×1088`) Single-Take with Dynamic LTP Refresh
+### 4.3 Experiment 3: 20-Second True 1080P (`1920×1088`) Single-Take with Dynamic LTP Refresh ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm))
 Native `960×544` $\times$ `481 frames (20.04s)` + `--md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat --codec-gop 4` + `RelayVSR 2x` $\rightarrow$ **`1920×1088`**:
 * **Constant VRAM**: **`11,163 MiB`** DiT VRAM (100% resident across all 14 GOPs, `38.22–38.41 s/GOP`).
 * **Clean Prop Exit & Sharp Faces**: Across 3 beat refreshes (latent frames `46 / 76 / 116`), the umbrella completely exits upon entering the teahouse (frames 4–6) while facial details remain razor-sharp at 19.4s:
@@ -159,7 +159,7 @@ Native `960×544` $\times$ `481 frames (20.04s)` + `--md-window 56 --md-overlap 
 
 ---
 
-### 4.4 Experiment 4: True 2-Minute (`120.625s`, 2,895 Frames) End-to-End Stress Test
+### 4.4 Experiment 4: True 2-Minute (`120.625s`, 2,895 Frames) End-to-End Stress Test ([🎬 Full WebM](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm))
 Native `640×384` $\times$ `2,895 frames (120.625s)` + 8 `||` narrative beats + `Dual-Slot DPB` (270 tokens) + `GOP-4` + `Chunked Audio VAE` + `Chunked RelayVSR 2x` $\rightarrow$ **`1280×768`** (`101.2 MB` WebM with synchronized stereo Opus audio) + 57 atomic GOP Checkpoints:
 
 | Pipeline Stage | 2-Minute (2,895f) Measured Metrics | Memory Profile |

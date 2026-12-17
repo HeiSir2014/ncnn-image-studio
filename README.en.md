@@ -30,13 +30,13 @@
 
 > Brings four core H.265/AV1 codec primitives into pretrained video DiT latent space **100% training-free**: **Dual-Slot DPB** (immutable Slot-0 ID-LTP + beat-refreshed Slot-1 Scene-LTP + STR), **Variance-Preserving CTU Skip** (`1.86×` per skipped step), **GOP I/B Temporal Pyramid with 24-ch Bidirectional MV Warping** (`2.11×` Stage-1 / `1.40×` end-to-end on fast action), plus **Chunked Audio VAE**, **Chunked RelayVSR 2×**, and atomic **GOP Checkpointing**. Read the full paper & ablations: [📄 Technical Paper (Markdown)](docs/codec-native-h3/README.en.md) · [🌐 Interactive Visualizer (HTML)](docs/codec-native-h3/index.en.html).
 
-**1. True 2-Minute (`120.625s` / `2,895f` / 57 GOPs / 8 Beats) `1280×768` One-Take (Constant `10,967 MiB` DiT VRAM, 0 PCIe Swap)**
+**1. True 2-Minute (`120.625s` / `2,895f` / 57 GOPs / 8 Beats) `1280×768` One-Take (Constant `10,967 MiB` DiT VRAM, 0 PCIe Swap)** · [🎬 Download / Watch Full Video (`101.2 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm)
 
 <img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="2-Minute 2895-Frame 12-Frame Chronological Grid" width="96%" />
 
 > 0.5s–32s rain-alley umbrella walk → 42s–75s indoor candlelit tea pouring & close-up sipping (Slot-1 refresh cleanly exits the umbrella) → 86s–119s returning to the rain alley with 100% identity & kimono closure back to frame 1 via immutable Slot-0 ID-LTP.
 
-**2. 20-Second True 1080P (`1920×1088` · Base `960×544` + `RelayVSR 2x` · Constant `11,163 MiB` DiT VRAM)**
+**2. 20-Second True 1080P (`1920×1088` · Base `960×544` + `RelayVSR 2x` · Constant `11,163 MiB` DiT VRAM)** · [🎬 Download / Watch Full Video (`30.0 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm)
 
 <img src="docs/codec-native-h3/assets/exp3_kyoto_20s_1080p_grid.png" alt="20-Second 1920x1088 True 1080P 6-Frame Grid" width="96%" />
 

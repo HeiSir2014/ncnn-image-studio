@@ -30,13 +30,13 @@
 
 > 将现代视频编解码（H.265/AV1）四大核心机制**免训练**下沉至预训练视频 DiT 隐空间：**Dual-Slot DPB（Slot-0 永久身份 + Slot-1 随 `||` 节拍刷新场景）+ 方差守恒 CTU 动态跳过（单步 `1.86×`）+ GOP I/B 双向 MV Warping 金字塔（Stage-1 `2.11×` / 端到端 `1.40×`）+ 分块流式 Audio VAE & RelayVSR 2× + GOP 断点续传**。完整数学推导与消融实验见：[📄 技术论文 (Markdown)](docs/codec-native-h3/README.md) · [🌐 交互式可视化页 (HTML)](docs/codec-native-h3/index.html)。
 
-**① 真·2 分钟（`120.625s` / `2,895 帧` / 57 GOP / 8 场景节拍）`1280×768` 一镜到底（DiT 显存恒定 `10,967 MiB`，0 PCIe 交换）**
+**① 真·2 分钟（`120.625s` / `2,895 帧` / 57 GOP / 8 场景节拍）`1280×768` 一镜到底（DiT 显存恒定 `10,967 MiB`，0 PCIe 交换）** · [🎬 原片下载/播放 (`101.2 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_2min_1280x768.webm)
 
 <img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="2 分钟 2895 帧 12 帧全景闭环图" width="96%" />
 
 > 0.5s→32s 雨巷撑伞停驻 → 42s→75s 室内烛光沏茶品茗（Slot-1 刷新让油纸伞彻底退场零穿帮）→ 86s→119s 重回雨巷，Slot-0 永久身份槽跨越 57 个 GOP 将第 119 秒与第 0.5 秒 100% 闭环。
 
-**② 20 秒真 1080P（`1920×1088` · 原生 `960×544` + `RelayVSR 2x` · DiT 恒定 `11,163 MiB`）**
+**② 20 秒真 1080P（`1920×1088` · 原生 `960×544` + `RelayVSR 2x` · DiT 恒定 `11,163 MiB`）** · [🎬 原片下载/播放 (`30.0 MB WebM`)](https://github.com/HeiSir2014/ncnn-image-studio/releases/download/v0.9.0/kyoto_20s_1920x1088.webm)
 
 <img src="docs/codec-native-h3/assets/exp3_kyoto_20s_1080p_grid.png" alt="20 秒真 1080P 6 帧巡检图" width="96%" />
 
