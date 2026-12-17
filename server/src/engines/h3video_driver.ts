@@ -5,6 +5,7 @@ import path from "node:path";
 
 export type H3VideoMode = "t2va" | "fl2va" | "ref2va";
 export type H3VideoSampler = "res_multistep" | "euler" | "lcm";
+export type H3VideoMdBlend = "pin" | "dpb" | "warmup" | "average";
 
 const PIKA_6STEP_SIGMAS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0";
 
@@ -33,6 +34,12 @@ export interface VideoGenerateOptions {
   useLatentUpscaler?: boolean;
   useRelayVsr2x?: boolean;
   vsrDetail?: number;
+  mdWindow?: number;
+  mdOverlap?: number;
+  mdBlend?: H3VideoMdBlend;
+  dpbRefreshBeat?: boolean;
+  codecSkip?: number;
+  codecGop?: number;
   firstFrameBuffer?: Buffer;
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
@@ -222,7 +229,7 @@ export class H3VideoRunner implements VideoRunner {
         : Math.floor(Math.random() * 2147483647);
     const width = Math.max(256, Math.min(1280, Math.round(options.width / 32) * 32));
     const height = Math.max(256, Math.min(1280, Math.round(options.height / 32) * 32));
-    const frames = Math.max(24, Math.min(362, Math.round(options.frames)));
+    const frames = Math.max(24, Math.min(4325, Math.round(options.frames)));
     const wantPika6 = Boolean(options.model && options.model.toLowerCase().includes("pika"));
     const canUsePika6 =
       wantPika6 &&
@@ -293,6 +300,39 @@ export class H3VideoRunner implements VideoRunner {
       }
       if (roughMode > 0) {
         args.push("--rough-mode", String(roughMode));
+      }
+
+      // Codec-Native H3 controls: DPB streaming GOP (O(1) VRAM), Beat LTP refresh, CTU dynamic skip, GOP I/B pyramid.
+      let mdWindow =
+        typeof options.mdWindow === "number" && Number.isFinite(options.mdWindow) && options.mdWindow > 0
+          ? Math.floor(options.mdWindow)
+          : 0;
+      let mdOverlap =
+        typeof options.mdOverlap === "number" && Number.isFinite(options.mdOverlap) && options.mdOverlap > 0
+          ? Math.floor(options.mdOverlap)
+          : 0;
+      let mdBlend: H3VideoMdBlend | undefined = options.mdBlend;
+      // Auto-engage DPB O(1) streaming GOP when generating long takes (>175f / >7.3s) without an explicit window.
+      if (frames > 175 && mdWindow === 0) {
+        const isHighRes = width * height >= 900 * 500;
+        mdWindow = isHighRes ? 56 : 73;
+        if (mdOverlap === 0) mdOverlap = isHighRes ? 13 : 17;
+        if (!mdBlend) mdBlend = "dpb";
+      }
+      if (mdWindow > 0) {
+        args.push("--md-window", String(mdWindow));
+        if (mdOverlap > 0) args.push("--md-overlap", String(mdOverlap));
+        if (mdBlend) args.push("--md-blend", mdBlend);
+        if (options.dpbRefreshBeat && (mdBlend ?? "pin") === "dpb") {
+          args.push("--dpb-refresh-beat");
+        }
+      }
+      if (typeof options.codecSkip === "number" && Number.isFinite(options.codecSkip) && options.codecSkip > 0) {
+        const skipVal = Math.max(0, Math.min(0.9, options.codecSkip));
+        args.push("--codec-skip", String(skipVal));
+      }
+      if (typeof options.codecGop === "number" && Number.isFinite(options.codecGop) && options.codecGop > 0) {
+        args.push("--codec-gop", String(Math.floor(options.codecGop)));
       }
 
       // Coarse-to-Fine + FP16 CoopMat 3D Latent Upscaler (commercial 2-step refine default for 720P).

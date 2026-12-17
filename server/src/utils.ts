@@ -256,6 +256,12 @@ export function mapVideoDurationToFrames(durationSec: number): number {
     [3.7, 88],
     [5.2, 124],
     [6.6, 158],
+    [10.0, 240],
+    [15.0, 360],
+    [20.0, 480],
+    [30.0, 720],
+    [60.0, 1440],
+    [120.0, 2880],
   ];
   let bestFrames = 73;
   let bestDiff = Infinity;

@@ -432,6 +432,27 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
               estimated_seconds_rtx4070tis: 165,
               dit_vram_gib: 12.1,
             },
+            {
+              name: "native8_1080p_20s_dpb_longtake",
+              model: "minimax-h3-video",
+              mode: "t2va",
+              width: 960,
+              height: 544,
+              output_resolution: "1920x1088",
+              frames: 480,
+              duration_sec: 20.0,
+              steps: 8,
+              sampler: "res_multistep",
+              md_window: 56,
+              md_overlap: 13,
+              md_blend: "dpb",
+              dpb_refresh_beat: true,
+              codec_gop: 4,
+              vsr_2x: true,
+              vsr_detail: 1.0,
+              estimated_seconds_rtx4070tis: 785,
+              dit_vram_gib: 11.2,
+            },
           ],
           requestBody: {
             required: true,
@@ -473,7 +494,7 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     },
                     duration: {
                       type: "number",
-                      description: "Optional duration in seconds (2.3 | 3.0 | 3.7 | 5.2 | 6.6), auto-mapped to nearest H3 24fps frame bucket (56/73/88/124/158). Overridden by explicit `frames`.",
+                      description: "Optional duration in seconds (2.3 | 3.0 | 3.7 | 5.2 | 6.6 | 10 | 15 | 20 | 30 | 60 | 120), auto-mapped to nearest H3 24fps frame bucket (56..2880). Durations >7.3s (>175f) auto-engage DPB O(1) streaming GOP + Chunked Audio VAE + Chunked RelayVSR 2x. Overridden by explicit `frames`.",
                     },
                     width: {
                       type: "integer",
@@ -486,8 +507,8 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     frames: {
                       type: "integer",
                       minimum: 24,
-                      maximum: 362,
-                      description: "Optional explicit frames override at 24fps (56=2.3s, 73=3.0s, 88=3.7s, 124=5.2s, 158=6.6s). Omit when using `duration`.",
+                      maximum: 4325,
+                      description: "Optional explicit frames override at 24fps (up to 4325 = 3 min in DPB mode; e.g. 480=20s, 720=30s, 1440=60s, 2880=120s). Frames >175 auto-enable DPB O(1) VRAM streaming GOP.",
                     },
                     steps: {
                       type: "integer",
@@ -519,6 +540,37 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     },
                     seed: { type: "integer", description: "Deterministic RNG seed for reproducibility." },
                     rough_mode: { type: "integer", enum: [0, 1, 2, 3], default: 0 },
+                    md_window: {
+                      type: "integer",
+                      minimum: 0,
+                      description: "Codec-Native DPB / MultiDiffusion sliding window in video frames (0=off; e.g. 56 for 960x544 or 73 for 768x448). Auto-set when frames > 175 for O(1) VRAM.",
+                    },
+                    md_overlap: {
+                      type: "integer",
+                      minimum: 0,
+                      description: "Short-term reference (STR) overlap in video frames between consecutive GOP windows (e.g. 13 or 17).",
+                    },
+                    md_blend: {
+                      type: "string",
+                      enum: ["dpb", "pin", "warmup", "average"],
+                      description: "Long-video window strategy: dpb (Recommended: O(1) VRAM + 252-tok LTP long-term anchor + STR clean-history), pin, warmup, or average.",
+                    },
+                    dpb_refresh_beat: {
+                      type: "boolean",
+                      default: false,
+                      description: "Refresh DPB LTP anchor at '||' multi-beat scene transitions so exited props (e.g. closed umbrella) do not persist into new indoor scenes.",
+                    },
+                    codec_gop: {
+                      type: "integer",
+                      minimum: 0,
+                      description: "Codec-Native GOP I/B temporal pyramid: Stage-1 half-FPS I-anchor steps (0=off; recommended 4 for 8-step or 2-3 for 6-step; ~1.4x speedup on fast motion via 24-ch latent bidirectional MV warping).",
+                    },
+                    codec_skip: {
+                      type: "number",
+                      minimum: 0,
+                      maximum: 0.9,
+                      description: "Codec-Native CTU dynamic static-token skip ratio in [0, 0.9] (0=off; recommended 0.50-0.70 for static/dialogue shots; sigma-aware motion guardrail protects fast camera moves).",
+                    },
                     first_frame_url: {
                       type: "string",
                       description:
@@ -561,6 +613,12 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                     sigmas: { type: "string" },
                     vsr_2x: { type: "boolean", default: true },
                     vsr_detail: { type: "number", default: 1.0 },
+                    md_window: { type: "integer" },
+                    md_overlap: { type: "integer" },
+                    md_blend: { type: "string", enum: ["dpb", "pin", "warmup", "average"] },
+                    dpb_refresh_beat: { type: "boolean", default: false },
+                    codec_gop: { type: "integer" },
+                    codec_skip: { type: "number", minimum: 0, maximum: 0.9 },
                     seed: { type: "integer" },
                     first_frame: { type: "string", format: "binary" },
                     last_frame: { type: "string", format: "binary" },

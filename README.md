@@ -13,28 +13,39 @@
 [h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
 [qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
 [zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
-[v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)
+[Codec-Native H3 论文](docs/codec-native-h3/README.md) ·
+[Latest Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases)
 
 <img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — 零 Python · 消费级显卡全能影音引擎" width="92%" />
 
 </div>
 
-> 单张 **16 GB 消费级显卡**、**0 MiB 内存分页（不走 PCIe 交换）**，本地离线直出 **2K 电影级静帧**、**单次 20 秒 48kHz 音画同步视频** 与 **`< 3ms` 实时去噪预览**。
+> 单张 **16 GB 消费级显卡**、**0 MiB 内存分页（不走 PCIe 交换）**，本地离线直出 **2K 电影级静帧**、**单次 20 秒真 1080P（`1920×1088`）乃至 2 分钟（2,895 帧）$O(1)$ 显存 48kHz 音画同步一镜到底** 与 **`< 3ms` 实时去噪预览**。
 
 ---
 
 ## 🎬 效果展示（RTX 4070 Ti SUPER 16 GB · 100% 本地零 Python 实测）
 
-### 1. `v0.5.0` 单次 20 秒纯显存长视频（`h3-turbo8-q4sq` · `896×512` · `--strict-vram` 零换页）
+### 1. Codec-Native H3：$O(1)$ 显存 20s 真 1080P & 2 分钟高清一镜到底突破
 
-> 单次命令直出 **20 秒（481 帧 @ 24fps）原生音画同步视频**（`--md-window 121 --md-overlap 33 --md-blend pin` + `||` 节拍提示词 + 原版 7-latent 重叠平滑 Video VAE），页面内可直接播放，高码率原片见 [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)：
+> 将现代视频编解码（H.265/AV1）四大核心机制**免训练**下沉至预训练视频 DiT 隐空间：**Dual-Slot DPB（Slot-0 永久身份 + Slot-1 随 `||` 节拍刷新场景）+ 方差守恒 CTU 动态跳过（单步 `1.86×`）+ GOP I/B 双向 MV Warping 金字塔（Stage-1 `2.11×` / 端到端 `1.40×`）+ 分块流式 Audio VAE & RelayVSR 2× + GOP 断点续传**。完整数学推导与消融实验见：[📄 技术论文 (Markdown)](docs/codec-native-h3/README.md) · [🌐 交互式可视化页 (HTML)](docs/codec-native-h3/index.html)。
+
+**① 真·2 分钟（`120.625s` / `2,895 帧` / 57 GOP / 8 场景节拍）`1280×768` 一镜到底（DiT 显存恒定 `10,967 MiB`，0 PCIe 交换）**
+
+<img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="2 分钟 2895 帧 12 帧全景闭环图" width="96%" />
+
+> 0.5s→32s 雨巷撑伞停驻 → 42s→75s 室内烛光沏茶品茗（Slot-1 刷新让油纸伞彻底退场零穿帮）→ 86s→119s 重回雨巷，Slot-0 永久身份槽跨越 57 个 GOP 将第 119 秒与第 0.5 秒 100% 闭环。
+
+**② 20 秒真 1080P（`1920×1088` · 原生 `960×544` + `RelayVSR 2x` · DiT 恒定 `11,163 MiB`）**
+
+<img src="docs/codec-native-h3/assets/exp3_kyoto_20s_1080p_grid.png" alt="20 秒真 1080P 6 帧巡检图" width="96%" />
+
+<details>
+<summary><b>▶️ 展开观看更多 20 秒内嵌视频演示（战损机甲 / 1971 追车 / 游隼俯冲 / 清晨花店）</b></summary>
 
 **① 180m 战损红机甲 vs 四足巨兽（`mech-at-the-intersection` · 20s 单路口零漂移）**
 
 https://github.com/user-attachments/assets/2a11c83a-a8bd-4279-afd2-3ac7d4fc0db7
-
-<details>
-<summary><b>▶️ 展开观看更多 3 条 20 秒内嵌演示（1971 追车 / 游隼俯冲集市 / 清晨花店一镜到底）</b></summary>
 
 **② 1971 旧金山白天追车（`seventies-car-chase` · 35mm 胶片）**
 
@@ -103,7 +114,22 @@ bun start
 
 1. 前往 [Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases) 下载对应平台的预编译包（如 `ncnn-image-studio-native-win32-x64.zip`）；
 2. 将压缩包内所有文件（`qwenimage_c.dll`、`zimage_c.dll`、`h3image_c.dll`、`h3-ncnn-vulkan.exe`、`qwenimage_native.node` 等）解压到仓库根目录 `bin/`；
-3. 按下方「模型准备与转换指南」将所需模型放入 `models/`，执行 `bun start` 即可自动识别所有可用引擎。
+3. 按下方「原始精度 `.safetensors` 纯 Rust 转换指南」将所需模型放入 `models/`，执行 `bun start` 即可自动识别所有可用引擎。
+
+### 方式 C：🤖 一键复制 Prompt，让你的 AI Agent 自动搭环境并转换原始 `.safetensors`
+
+> 如果你使用 **Claude Code / Antigravity / Cursor / Codex**，直接复制下方整段 Prompt 发给你的 Agent（把 `<你的本地模型目录>` 替换成你存放 ComfyUI / HuggingFace `.safetensors` 的路径，若没有可留空自动下载 starter 包）：
+
+```text
+请帮我在当前机器部署 ncnn-image-studio（严格零 Python、纯 Vulkan 推理栈）并完成原始 safetensors 模型转换与自检：
+1. 环境检查：检查显卡与显存（nvidia-smi 或 Vulkan 信息）、Bun (>=1.2) 与 Rust/Cargo（如需转换本地 safetensors）。不要安装 Python / PyTorch / Conda。
+2. 克隆与拉取原生引擎：如当前不在仓库目录，执行 `git clone https://github.com/HeiSir2014/ncnn-image-studio.git && cd ncnn-image-studio`，然后运行 `bun run setup`（国内网络加 `HF_ENDPOINT=https://hf-mirror.com`）拉取当前平台预编译 `bin/`。
+3. 原始精度 safetensors 转换（可选，我本地原始权重目录：<你的本地模型目录>）：
+   - 如检测到 Qwen-Image-2.1 原始 safetensors（DiT / VAE / Qwen3-VL-8B），运行 `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4`（如有 4-Step LoRA 可加 `--lora <lora>:1.0`）。
+   - 如检测到 MiniMax H3-Video 原始 safetensors（FL2VA / Ref2VA / Video VAE / Audio VAE），先运行 `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image --dit-quant q4 --out models/h3-turbo8`（如有 Turbo/Pika LoRA 加 `--fl2va-lora` / `--ref2va-lora`），再用 `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq` 离线烘焙原生 Q4_SQ (0=5) 权重。
+   - 如检测到 RelayVSR 2x 的两个 safetensors，无需转换，直接复制到 `models/relayvsr/`。
+4. 启动与自检：运行 `bun start` 启动 Studio（http://127.0.0.1:8787），调用 `GET /v1/models` 确认所有已转换模型在线；如已配置 H3-Video，顺便用 `bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -p "smoke test" -s 768,448 -f 73 -l 9 --estimate-memory` 验证 100% 显存驻留并向我汇报结果。
+```
 
 ---
 
@@ -120,46 +146,52 @@ models/
 ├── qwenimage21-q4-base-4step/                      # Qwen-Image-2.1 4-Step 主力生图
 ├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo（支持 Q8_SQ / W8A8-INT8）
 ├── z-image-turbo/                                  # Z-Image-Turbo 9-Step 写实极速
-├── h3image/                                        # MiniMax H3-Image 2K 生图（含共享 text_encoder / vision）
-├── h3-turbo8/                                      # MiniMax H3-Video 8-Step（推荐 Q4_SQ 4.26 bpw）
-├── h3-latent-upscaler/                             # MiniMax H3 3D Latent Upscaler（1344×768 超分必备）
+├── h3image-q4sq/                                   # MiniMax H3-Image 2K 生图（含共享 text_encoder / vision）
+├── h3-turbo8-q4sq/                                 # MiniMax H3-Video 8-Step 原生 Q4_SQ (0=5) 全模式
+├── h3-pika6-q4sq/                                  # MiniMax H3-Video Pika 6-Step 原生 Q4_SQ (0=5) Ref2VA 极速
+├── relayvsr/                                       # RelayVSR 2x 原始 safetensors（无需转换，直接放入即可）
+│   ├── relayvsr_x2_lightx2v_int8_convrot.safetensors
+│   └── relayvsr_flash_vae_x2_fp32.safetensors
 └── birefnet-dynamic/                               # BiRefNet_dynamic Vulkan 智能抠图
 ```
 
-### 1. Qwen-Image-2.1 转换与 SmoothQuant 量化（`Q8_SQ` / `Q4_SQ`）
+### 1. Qwen-Image-2.1：从原始精度 `.safetensors` 转换与 SmoothQuant 量化
 
 ```bash
-# ① 从 ComfyUI safetensors 转为 ncnn BF16
-cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --help
+# ① 从原始 BF16/FP8 ComfyUI safetensors 纯 Rust 零 Python 转换（支持 --lora 离线融合）
+cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- \
+  --dit /path/to/qwen_image_2.1_bf16.safetensors \
+  --vae /path/to/qwen_image_vae.safetensors \
+  --text-encoder /path/to/qwen_3_vl_8b_bf16.safetensors \
+  --dit-quant q4 --te-quant q4 \
+  --lora models/loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors:1.0 \
+  --out models/qwenimage21-q4-base-4step
 
-# ② 采集真实通道激活统计（1 次推理即得 ~10 MB 校准文件，零额外模型下载）
+# ② （可选 SmoothQuant 进阶）采集 1 次真实激活统计（~10 MB 校准文件）并量化为 q8-sq / dynamic-q4-sq
 QWEN_CALIB_OUT=calib.bin bin/qwenimage-ncnn-vulkan -m models/qwenimage21-q8-turbo -p "A cinematic portrait" -s 1024,1024 -r 42 -o tmp.png
-
-# ③ 纯 Rust SmoothQuant 量化（自动启用 16×16×32 INT8 Tensor Core，2.04× 加速！）
-#   - 16 GB 显卡推荐 q8-sq（6.51 GB，PSNR 34.54 dB / SSIM 0.9834，近乎无损 + 2.04× 提速）
-#   - 8~12 GB 显卡推荐 dynamic-q4-sq（3.84 GB，4.26 bpw，比 Q4_1 更小更快）
-#   - 加 --lora models/loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors 可离线融合 4-Step LoRA
 cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
   q8-sq models/qwenimage21-turbo/transformer/blocks.ncnn.param models/qwenimage21-turbo/transformer/blocks.ncnn.bin \
   out/blocks.ncnn.param out/blocks.ncnn.bin 0.995 --calib calib.bin --alpha 0.5
 ```
 
-### 2. MiniMax H3-Video 转换与 `Q4_SQ` 一键无损重打包（推荐默认）
+### 2. MiniMax H3-Video：从原始 `.safetensors` 转换 + 一键离线烘焙原生 `Q4_SQ (0=5)`（推荐默认）
 
 ```bash
-# ① 从 ComfyUI safetensors 转换 H3-Video（支持 --fl2va-lora / --ref2va-lora 融合 4/8-Step，自动复用 models/h3image 的 TE/Vision）
-cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --help
+# ① 从原始精度 ComfyUI safetensors 转换 H3-Video（自动链接复用 models/h3image 的 TE/Vision，支持 --fl2va-lora / --ref2va-lora 融合）
+cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
+  --fl2va /path/to/h3_fl2va_bf16.safetensors \
+  --ref2va /path/to/h3_ref2va_bf16.safetensors \
+  --video-vae /path/to/h3_video_vae.safetensors \
+  --audio-vae /path/to/h3_audio_vae.safetensors \
+  --h3image-dir models/h3image-q4sq \
+  --dit-quant q4 --vae-quant q4 \
+  --fl2va-lora /path/to/h3_turbo8_lora.safetensors --lora-scale 1.0 \
+  --out models/h3-turbo8
 
-# ② 转换 3D Latent Upscaler（FP16 CoopMat，1344×768 超分仅 ~4.5s）
-cargo run --release --manifest-path tools/h3video-upscaler-convert/Cargo.toml -- --help
+# ② 一键离线烘焙为原生 Q4_SQ (0=5) 权重（同时烘焙 LoRA 与 vae/decoder，加载零 CPU 重排、自动全开 W4A8-INT8 + SageAttention）
+bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 
-# ③ 零下载将本地 Q4_1 DiT 重打包为 Q4_SQ（4.26 bpw，显存直降 2.34 GB + DiT 提速 1.48×，加载零开销！）
-cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
-  repack-q4-sq \
-  models/h3-turbo8/transformer/fl2va/transformer-core.ncnn.param \
-  models/h3-turbo8/transformer/fl2va/transformer-core.ncnn.bin \
-  models/h3-turbo8-q4sq/transformer/fl2va/transformer-core.ncnn.param \
-  models/h3-turbo8-q4sq/transformer/fl2va/transformer-core.ncnn.bin
+# ③ RelayVSR 2x 无需转换：直接将两个官方 .safetensors 放入 models/relayvsr/ 即可由 Vulkan 引擎原生加载
 ```
 
 ### 3. MiniMax H3-Image & Z-Image-Turbo 转换
@@ -179,7 +211,7 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 
 ## ⚡ 实测性能基准（RTX 4070 Ti SUPER 16 GB · INT8 `16×16×32` CoopMat + SmoothQuant）
 
-> v0.4.0 新增 **`INT8 16×16×32 → INT32` Cooperative Matrix** 与 **SmoothQuant（`Q8_SQ` / `Q4_SQ`）** 引擎，在 NVIDIA Ada / Ampere / Blackwell 等支持 INT8 Tensor Core 的显卡上直接释放 **4× 矩阵峰值算力（RTX 4070 Ti SUPER: 353 TOPS INT8 vs 88 TFLOPs FP16→FP32）**，K 循环全程零浮点、零反量化、零图改写。
+> 全系引擎采用 **`INT8 16×16×32 → INT32` Cooperative Matrix** 与 **SmoothQuant（`Q8_SQ` / `Q4_SQ`）**，在 NVIDIA Ada / Ampere / Blackwell 等支持 INT8 Tensor Core 的显卡上直接释放 **4× 矩阵峰值算力（RTX 4070 Ti SUPER: 353 TOPS INT8 vs 88 TFLOPs FP16→FP32）**，K 循环全程零浮点、零反量化、零图改写。
 
 ### 1. INT8 `16×16×32` CoopMat + SmoothQuant 提速实测
 
@@ -191,6 +223,8 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image 4-Step Base (`1024×1024`)** | `~7.2 s` (`1,800 ms/step`, Q4_1) | **`~4.3 s`** (`1,052 ms/step`, `q8-sq`) | **`1.68×`** | 8.8 GB 100% 常驻 | 手部/细节优于原版 Q4_1 |
 | **MiniMax H3-Video (`960×544 56f 8-step`)** | `85.78 s` (`11.82 s/step`, Q4_1) | **`59.93 s`** (`7.83–8.48 s/step`, `Q4_SQ`) | **`1.43× – 1.51×`** | DiT VRAM **`14,386 → 11,993 MiB`** (**-2.34 GB**) | 离线零加载开销（`28.87s`） |
 | **MiniMax H3-Video 1080P (`1792×1024 73f Pika 6-step + RelayVSR 2x`)** | ComfyUI `--sage`: `103.46 s` (`~15.2 GiB` + PCIe 卸载) | **`81.92 s`**（`--serve` **`~74.4 s`**，原生 `Q4_SQ` + `15 KB` 3-WG/SM + `H3AdaLN` + `VaeFused` + `.raw.mkv`） | **反超 ComfyUI `-21% ~ -28%`** | DiT VRAM 仅 **`11.0 GiB`**（`0 PCIe` 交换；124f 仅 `11.5 GiB`） | `PSNR 39.57 dB`（15 KB SMEM 优化比特级 `PSNR inf`） |
+| **Codec-Native H3 CTU / GOP I/B (`768×448 90f 8-step`)** | 全密度基线：`45.62s` (静态) / `48.00s` (奔马) | **`35.64 s`** (`--codec-skip 0.70`, 跳过步 `2.92s`) / **`34.41 s`** (`--codec-gop 4`, Stage-1 `2.70s`) | **单步 `1.86×` / `2.11×` · 总计 `1.40×`** | **零额外显存**（24ms 合成 13 帧双向 MV B 帧） | 零块效应、零多腿鬼影、高速跟拍锐利 |
+| **Codec-Native H3 分钟级长镜头 (`20s 1080P` / `2m 1280×768`)** | 传统单窗：OOM 无法运行 | **20s (`1920×1088` 481f)** 单 GOP `38.2s`；**2 分钟 (`120.625s` 2,895f)** 57 GOP 单窗恒定 `21.8s` | **显存 $O(T^2) \to O(1)$** | **DiT 恒定 `10.97–11.16 GiB`**；Chunked VSR `~6.8 GB`；Audio `284 MiB` | Dual-Slot DPB 2 分钟首尾 100% 闭环、道具干净退场 |
 | **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`W4A8-INT8`) | **`1.57× – 1.66×`** | 11.72 → 9.99 GB | 需配合 SmoothQuant 校准 |
 | **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB`（全量 `6.2 GB`） | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
 | **Z-Image-Turbo (`1024×1024 9-step`)** | `W8A16` (Q8_0) | `W8A8-INT8` (`ZIMAGE_W8A8_INT8=1`) | 暖态 DiT **~2×** | 显存不变 | `0.9205` / `23.82 dB`（未校准） |
@@ -250,19 +284,19 @@ bin/h3-ncnn-vulkan -m models/h3-pika6-q4sq \
 # 原生 8-Step 全模式（T2VA / FL2VA / Ref2VA）只需切换 -m models/h3-turbo8-q4sq -l 9 --sampler res_multistep
 ```
 
-> 若仅做 768p（`1344×768`）且无需 RelayVSR，仍可沿用旧版 1.5× 3D Latent Upscaler：
+> **Codec-Native H3 长镜头黄金配方（20s 真 1080P ~13 min / 2 分钟 `1280×768` ~31.5 min，16 GB 显存严格 $O(1)$，强烈建议搭配 `--checkpoint-dir` 断点续传）**：
 
 ```bash
+# 20 秒真 1080P（960×544 → 1920×1088，DiT 恒定 11.16 GiB）；2 分钟 1280×768 实测用 -s 640,384 -f 2880 --md-window 73 --md-overlap 17
 bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
-  -t fl2va -i keyframe.png \
-  -p "你的镜头视听描述（含动作、运镜与对白/环境音）" \
-  -s 896,512 -f 121 -l 8 -r 42 \
-  --draft-scale 0.5 --draft-steps 5 \
-  --latent-upscaler models/h3-latent-upscaler --upscale-scale 1.5 \
-  -o output_1344x768.webm
+  -p "Beat 1 || Beat 2 || Beat 3 || Beat 4" \
+  -s 960,544 -f 480 -l 9 --sampler res_multistep \
+  --md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat \
+  --codec-gop 4 --checkpoint-dir ./ckpt_long \
+  --vsr-2x models/relayvsr/relayvsr_x2_lightx2v_int8_convrot.safetensors \
+  --vsr-vae models/relayvsr/relayvsr_flash_vae_x2_fp32.safetensors --vsr-detail 1.0 \
+  --vram-budget 13200 -r 42 -o output_20s_1080p.webm
 ```
-
-- **实测效果**：峰值显存仅 `~12.5–14.7 GiB`（100% 显存常驻，`0 MiB` 磁盘分页），第 2 次 3D 潜空间超分（`56×32 → 84×48`）仅耗时 **`4.45 s`**，输出 `1344×768` 1:1 人脸锐利清晰、零水波纹，且比换页直跑 `1280×704` 更快！
 
 ### 3. 核心加速与调优环境变量
 
@@ -442,6 +476,8 @@ bun run build:native
 - [x] **Qwen-Image 2.1 KIVI INT8 KV 缓存 + 异步预取 + 16GB 多轮编辑显存护航**：KIVI INT8 前缀 KV 缓存与 Vulkan Transfer Queue 异步预取、隔离 Transformer Workspace 分配器消除 `VkBlobAllocator` 误释放、T2I ↔ Edit 动态显存预算初始化与按权重动态卸载、VAE 解码显存自动兜底重试，以及 Native Vulkan ICD 防 `FreeLibrary` 死锁
 - [x] **Qwen-Image 2.1 全栈算力跑满与零驱逐加速（`v0.8.1`）**：`QuantGemm` `15.0 KB` SMEM（3-WG/SM）+ W4A8 SWAR + W4A8/W8A8 `GROUP_M=8` L2 Swizzle + 全局 Pipeline Cache（冷加载 **4×**）+ 零 `.bin` 改动运行时图融合（DiT `1,293 → 877` 层：`QwenAdaLN` 单行广播消灭每步 `256–534 MB` PCIe 拷贝、`QwenSwiGLU`/`QwenPrepV`/`QwenAttnUnpack`/`QwenPermuteRope`、全 INT8 `16×16×32` `QwenSageAttention` 两段零拷贝 Prefix KV；TE `1,101 → 1,029`；VAE 3 合 1 `209 → 138` 令 `1088×1920` 解码 `4.8–5.9s → 3.37s`）+ `edit_input` CPU 预计算/缓存 + `ncnn #7304` + 16GB `Q4_SQ` TE 常驻策略修复（RTX 4070 Ti SUPER 8 步 1-Ref `1024²` 编辑 Prefill **2.10×**、冷态 `64.54s → 29.71s`、热态 **`13.36s`**，暗场/亮场多角度明暗度 `ΔYAVG < 1.2%`、`PSNR 28.58 dB`）
 - [x] **DeepSeek 视觉导演 Prompt Skill 引擎与多图工作流升级**：模块化 Midjourney 美学范式 Skill（七层视觉脚本、多图防特征串味与无痕重打光）+ 物理规律与前后逻辑自洽校验 Skill（含科幻/超现实显式豁免）+ 分模型参考图标记（Qwen `<image1>` / H3 `<Picture 1>` / FLUX.3 `<ref_image_0>` 完整 Full Scene Caption）+ `deepseek_web_search` 联网视觉常识开关 + 32K 精细长提示词（图像与视频分镜）+ 前端参考图拖拽重排
+- [x] **Codec-Native H3 编解码原生视频生成架构（$O(1)$ 显存分钟级 1080P & 2 分钟一镜到底）**：免训练将 H.265/AV1 机制下沉至 DiT 隐空间——**Dual-Slot DPB**（`--md-blend dpb --dpb-refresh-beat`，Slot-0 永久身份槽 + Slot-1 随 `||` 节拍热刷新场景槽 + STR，270 tokens 锁死 2 分钟身份并让旧道具干净退场）+ **方差守恒 CTU 动态跳过**（`--codec-skip`，单步 **`1.86×`** + $\sigma$-自适应运镜护栏 + 中点 P-Refresh）+ **GOP I/B 时间金字塔 & 24-ch 隐空间双向 MV Warping**（`--codec-gop 4`，Stage-1 单步 **`2.11×`** / 高速动作端到端 **`1.40×`**）+ **Chunked Audio VAE**（`284 MiB`）+ **Chunked RelayVSR 2×**（`361f` / 25 关键帧分块消除 OOM）+ **GOP 级断点续传 Checkpoint**（`--checkpoint-dir`）；Studio 后端、集群协议、`/openapi.json` 与 WebUI 已全量接入并放宽至 `4,325` 帧（3 分钟），单卡 16GB 实测通过 **20s 真 1080P（`1920×1088`）** 与 **2 分钟（`120.625s` / 2,895 帧）`1280×768`** 一镜到底（[论文](docs/codec-native-h3/README.md) · [交互式可视化](docs/codec-native-h3/index.html)）
+- [ ] **分钟级长视频交互与集群并行加速**：GOP 级实时流式预览推送、Vulkan 着色器版隐空间光流、以及多卡 Worker 流水线并行 GOP 解码（目标将 2 分钟高清成片压至 10 分钟内）
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局
@@ -454,6 +490,7 @@ bun run build:native
 
 ## 📚 深度技术文档与致谢
 
+- **[Codec-Native DiT 技术论文（$O(1)$ 显存分钟级视频生成架构）](docs/codec-native-h3/README.md)** · **[🌐 交互式可视化论文页](docs/codec-native-h3/index.html)**
 - [系统技术架构总览](docs/architecture.md) · [文档总索引](docs/README.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader 调优基准报告](docs/bf16-profiling-report.md)
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)

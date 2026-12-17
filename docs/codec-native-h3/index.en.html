@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Codec-Native DiT · Technical Paper &amp; Interactive Visualizer</title>
+  <style>
+    :root {
+      --bg-light: #f8fafc;
+      --bg-dark: #090d16;
+      --surface-light: #ffffff;
+      --surface-dark: #111827;
+      --surface2-light: #f1f5f9;
+      --surface2-dark: #1e293b;
+      --border-light: #cbd5e1;
+      --border-dark: #2a374f;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #94a3b8;
+      --accent-light: #2563eb;
+      --accent-dark: #38bdf8;
+      --green-light: #15803d;
+      --green-dark: #4ade80;
+      --amber-light: #b45309;
+      --amber-dark: #fbbf24;
+      --red-light: #b91c1c;
+      --red-dark: #f87171;
+      --purple-light: #7c3aed;
+      --purple-dark: #c084fc;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface2: var(--surface2-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --green: var(--green-light);
+      --amber: var(--amber-light);
+      --red: var(--red-light);
+      --purple: var(--purple-light);
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface2: var(--surface2-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+        --green: var(--green-dark);
+        --amber: var(--amber-dark);
+        --red: var(--red-dark);
+        --purple: var(--purple-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface2: light-dark(var(--surface2-light), var(--surface2-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --green: light-dark(var(--green-light), var(--green-dark));
+        --amber: light-dark(var(--amber-light), var(--amber-dark));
+        --red: light-dark(var(--red-light), var(--red-dark));
+        --purple: light-dark(var(--purple-light), var(--purple-dark));
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      font-size: 15.5px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .nav-links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--surface2); }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 32px 20px 80px;
+    }
+
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 32px 28px;
+      margin-bottom: 28px;
+    }
+    .pill-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--surface2);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .pill.green { color: var(--green); }
+    .pill.purple { color: var(--purple); }
+    .pill.amber { color: var(--amber); }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(1.45rem, 2.6vw, 2.05rem);
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+    }
+    .subtitle { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .meta-grid strong { color: var(--text); display: block; margin-bottom: 2px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin: 22px 0 32px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-val { font-size: 1.7rem; font-weight: 800; line-height: 1.15; color: var(--accent); font-variant-numeric: tabular-nums; }
+    .kpi.green .kpi-val { color: var(--green); }
+    .kpi.purple .kpi-val { color: var(--purple); }
+    .kpi.amber .kpi-val { color: var(--amber); }
+    .kpi-label { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+    .kpi-sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      margin: 0 0 16px;
+      font-size: 1.3rem;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    h2 .sec-num { font-size: 0.9rem; color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    h3 { margin: 22px 0 10px; font-size: 1.06rem; color: var(--text); }
+    p { margin: 0 0 12px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--surface2);
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    }
+
+    .math-box {
+      background: var(--surface2);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 12px 0 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      overflow-x: auto;
+    }
+    .callout {
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      font-size: 14px;
+    }
+    .callout.warn { border-left: 4px solid var(--red); }
+    .callout.ok { border-left: 4px solid var(--green); }
+
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 14px 0 18px;
+      container-type: inline-size;
+    }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+    caption {
+      text-align: left;
+      padding: 10px 14px;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--muted);
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+    }
+    thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--surface2);
+      color: var(--text);
+      text-align: left;
+      padding: 10px 12px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td, tbody th {
+      padding: 10px 12px;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      vertical-align: top;
+      text-align: left;
+    }
+    tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
+    tbody th { font-weight: 600; background: var(--surface); }
+    .badge-pass { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+    .badge-fail { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+
+    .viz-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin: 16px 0; }
+    .viz-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    .viz-title { font-weight: 700; font-size: 14px; }
+    .btn {
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .dpb-timeline { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 12px 0; }
+    .beat-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 6px;
+      background: var(--surface);
+      cursor: pointer;
+      text-align: center;
+      font-size: 12px;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .beat-box:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .beat-box.active { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+    .beat-box strong { display: block; font-size: 12.5px; }
+    .beat-box span { color: var(--muted); font-size: 11px; }
+    .slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+    .slot-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px; }
+    .slot-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-bottom: 6px; background: var(--surface2); color: var(--accent); }
+    .slot-tag.lock { color: var(--green); }
+    .slot-tag.dyn { color: var(--purple); }
+    .slot-tag.str { color: var(--amber); }
+
+    figure { margin: 18px 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .fig-trigger { display: block; width: 100%; padding: 0; border: none; background: transparent; cursor: zoom-in; border-radius: 8px; overflow: hidden; }
+    figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
+    figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .zoom-hint { font-size: 12px; color: var(--accent); white-space: nowrap; }
+
+    dialog#lightbox {
+      max-width: min(96vw, 1440px);
+      max-height: 92vh;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    dialog#lightbox::backdrop { background: rgba(5, 8, 16, 0.78); backdrop-filter: blur(4px); }
+    .lb-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .lb-head strong { font-size: 14px; }
+    .lb-img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; border-radius: 8px; }
+
+    .arch-svg { width: 100%; height: auto; display: block; }
+    .bar-row { display: grid; grid-template-columns: 215px 1fr 78px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+    .bar-track { height: 22px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 5px; }
+    .bar-fill.green { background: var(--green); }
+    .bar-fill.purple { background: var(--purple); }
+    .bar-fill.muted { background: var(--muted); opacity: 0.55; }
+
+    @media (max-width: 720px) {
+      .dpb-timeline { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .bar-row { grid-template-columns: 1fr; gap: 4px; }
+      section { padding: 18px 16px; }
+      .hero { padding: 20px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">Codec-Native H3 · Technical Paper</a>
+      <nav class="nav-links" aria-label="Paper navigation">
+        <a href="#abstract">Abstract</a>
+        <a href="#sec1">1. Intro</a>
+        <a href="#sec2">2. Boundaries</a>
+        <a href="#sec3">3. Architecture</a>
+        <a href="#sec4">4. Experiments</a>
+        <a href="#sec5">5. Limitations</a>
+        <a href="./README.en.md">Markdown</a>
+        <a href="./index.html" style="color:var(--accent);font-weight:600;">中文版</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <article>
+      <header class="hero">
+        <div class="pill-row">
+          <span class="pill">Training-Free Neural Codec</span>
+          <span class="pill green">O(1) VRAM · 10.97 GiB</span>
+          <span class="pill purple">Pure C++17 + Vulkan · Zero Python</span>
+          <span class="pill amber">20s True 1080P &amp; 2-Min HD Verified</span>
+        </div>
+        <h1>Codec-Native DiT: Training-Free Neural Video Codec Architecture for O(1)-VRAM, 20s 1080P &amp; Minute-Scale HD Audio-Video Generation on Consumer Vulkan GPUs</h1>
+        <p class="subtitle">Bringing Dual-Slot DPB, Variance-Preserving CTU Dynamic Skip, GOP I/B Bidirectional MV Warping, and Chunked Streaming Post-Processing into Pretrained Rectified Flow Video DiTs.</p>
+        <div class="meta-grid">
+          <div><strong>Inference Engine</strong><code>h3-ncnn-vulkan</code> (Q4_SQ W4A8-INT8 + Vulkan SageAttention)</div>
+          <div><strong>Base Model</strong>MiniMax H3-Video (50-layer Joint DiT, D=5376, 3D RoPE, 4× 3D VAE)</div>
+          <div><strong>Benchmark GPU</strong>NVIDIA GeForce RTX 4070 Ti SUPER (16 GB VRAM, Windows WDDM)</div>
+          <div><strong>Aligned Docs</strong><a href="./README.en.md" style="color:var(--accent);">README.en.md</a> · <a href="./index.html" style="color:var(--accent);">中文可视化版</a></div>
+        </div>
+      </header>
+
+      <div class="kpi-grid" aria-label="Key measured benchmarks">
+        <div class="kpi green">
+          <div class="kpi-val">10.97 GiB</div>
+          <div class="kpi-label">Constant 2-Min DiT VRAM</div>
+          <div class="kpi-sub">100% resident across 57 GOPs · 0 PCIe swap</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">1.86×</div>
+          <div class="kpi-label">CTU Skipped-Step Speedup</div>
+          <div class="kpi-sub">5.44s → 2.92s · Zero seams + P-Refresh</div>
+        </div>
+        <div class="kpi purple">
+          <div class="kpi-val">2.11× / 1.40×</div>
+          <div class="kpi-label">GOP I/B Action Speedup</div>
+          <div class="kpi-sub">Stage-1 2.11× · 24.4ms 24-ch MV warp</div>
+        </div>
+        <div class="kpi amber">
+          <div class="kpi-val">120.625 s</div>
+          <div class="kpi-label">Single-Take Film Verified</div>
+          <div class="kpi-sub">2,895 frames · 8 beats · 1280×768 stereo</div>
+        </div>
+      </div>
+
+      <section id="abstract">
+        <h2><span class="sec-num">00</span>Abstract</h2>
+        <p>Modern video Diffusion Transformers (DiTs)—even with 4× temporally compressed 3D VAEs—operate in latent space like <strong>high-bitrate MJPEG</strong>: denoising every frame uniformly from pure noise, ignoring &gt;90% spatiotemporal redundancy while hitting O(T²) VRAM explosion and identity drift past 10 seconds.</p>
+        <p>We introduce <strong>Codec-Native H3</strong>, a <strong>100% training-free</strong> refactoring of <code>h3-ncnn-vulkan</code> that neuralizes four core H.265/AV1 primitives directly in latent space without retraining weights or touching Python—delivering <strong>20-second true 1080P (1920×1088)</strong> and <strong>2-minute (120.625s / 2,895 frames) 1280×768</strong> synchronized audio-video single-take films on a single 16 GB consumer GPU.</p>
+      </section>
+
+      <section id="sec1">
+        <h2><span class="sec-num">01</span>Introduction &amp; Motivation</h2>
+        <p>Predicting raw H.264/AV1 bitstreams directly breaks under non-rigid deformations (water, fire, hair) and hardware-decoder error avalanche. The real breakthrough lies in <strong>neuralizing codec primitives inside continuous latent space</strong> while respecting pretrained DiT and 3D VAE distributions.</p>
+        <div tabindex="0" role="region" aria-labelledby="cap-paradigm" class="table-wrapper">
+          <table>
+            <caption id="cap-paradigm">Table 1: Mapping Traditional H.265/AV1 Primitives to Training-Free Codec-Native H3</caption>
+            <thead>
+              <tr>
+                <th scope="col">Video Codec Primitive (H.265 / AV1)</th>
+                <th scope="col">Conventional Video DiT Bottleneck</th>
+                <th scope="col">Codec-Native H3 (Training-Free)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Inter-Frame Prediction (I/P/B + MV)</th>
+                <td>Full-rate denoising from pure noise on every frame</td>
+                <td><strong>GOP I/B Temporal Pyramid + 24-ch Bidirectional MV Warping</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">CTU Quadtree + Skip Mode</th>
+                <td>Uniform dense patches for flat skies &amp; detailed faces</td>
+                <td><strong>Variance-Preserving CTU Skip + Flow Velocity Reuse</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">Decoded Picture Buffer (DPB)</th>
+                <td>O(T²) global attention or sliding windows drifting past 10s</td>
+                <td><strong>Dual-Slot DPB (Immutable ID-LTP + Dynamic Scene-LTP + STR)</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">Streaming Bitstream Decoding</th>
+                <td>Monolithic Audio VAE / VSR keyframe OOM on &gt;30s clips</td>
+                <td><strong>Chunked Audio VAE + Chunked RelayVSR 2× + GOP Checkpoints</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="sec2">
+        <h2><span class="sec-num">02</span>Negative Results &amp; Physical Boundary Analysis</h2>
+
+        <h3>2.1 The 50-Layer Video KV-Cache Memory Wall</h3>
+        <div class="math-box">VRAM_KV(N) = N × 50 × (2 × 56 × 128 × 2 bytes) ≈ 1.367 MiB / token</div>
+        <div class="callout warn">
+          <strong>Finding 1:</strong> Caching 6,000 static video tokens across 50 blocks consumes <strong>8.2 GiB</strong>—overflowing 16 GB GPUs—and drifts semantically under bidirectional self-attention. Never cache 50-layer K/V for video bodies; remove redundant tokens from compute directly and limit persistent context to compact anchors (≤288 tokens).
+        </div>
+
+        <h3>2.2 Noise-Variance Collapse in Naive CTU Mean Pooling</h3>
+        <div class="math-box">x̄_σ = (1 - σ)·x̄_0 + σ · (1/4 · Σ_{m=1..4} ε^(m))   ⇒   Var(ε̄) = 1/4,  Std(ε̄) = 0.5  (SNR/AdaLN Mismatch!)</div>
+        <div class="callout ok">
+          <strong>Design Rule 2 (Variance Preservation):</strong> Never spatially average noisy tokens fed into a pretrained DiT. Retain <strong>1 unaveraged native token r₀</strong> (Var(ε) ≡ 1.0) per static CTU, and let the 3 skipped siblings reuse their own cached Rectified Flow velocities plus damped first-order local drift from r₀.
+        </div>
+
+        <h3>2.3 Spatial Non-Uniform Timesteps &amp; Facial Token Budget</h3>
+        <ul>
+          <li><strong>Uniform-t Rule</strong>: Mixing timesteps within a frame triggers AdaLN scale/shift seams on weights not trained with token-wise t. Keep free tokens strictly uniform t and inject priors via Rectified Flow re-noising.</li>
+          <li><strong>Facial Token Budget</strong>: At <code>768×448</code> wide full-body framing, a human face spans ~35 px (~1 DiT token). Raising base resolution to <code>960×544</code> via DPB + medium close-up framing yields razor-sharp facial fidelity.</li>
+        </ul>
+      </section>
+
+      <section id="sec3">
+        <h2><span class="sec-num">03</span>Architecture: Codec-Native H3</h2>
+
+        <div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">Figure 1: End-to-End O(1)-VRAM Neural Streaming Decoder Pipeline</span>
+            <span style="font-size:12px;color:var(--muted);">Pure C++17 + Vulkan · 16 GB Consumer GPU Resident</span>
+          </div>
+          <svg class="arch-svg" viewBox="0 0 980 285" role="img" aria-label="Codec-Native H3 end-to-end architecture diagram">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+              </marker>
+            </defs>
+            <rect x="215" y="16" width="505" height="252" rx="12" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 4" fill="color-mix(in srgb, var(--accent) 4%, transparent)" />
+            <text x="230" y="38" fill="var(--accent)" font-size="12" font-weight="700">Per-GOP Streaming Loop (56–73 Frames · O(1) VRAM ≈ 10.97 GiB)</text>
+
+            <rect x="16" y="88" width="165" height="92" rx="10" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="98" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">Multi-Beat '||' Script</text>
+            <text x="98" y="135" text-anchor="middle" fill="var(--muted)" font-size="11">Text / Vision Encoder</text>
+            <text x="98" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">Optional Refs &amp; Audio</text>
+
+            <rect x="235" y="54" width="465" height="44" rx="8" fill="var(--surface)" stroke="var(--green)" stroke-width="1.5" />
+            <text x="467" y="74" text-anchor="middle" fill="var(--green)" font-size="12" font-weight="700">Dual-Slot DPB: Slot-0 Immutable ID-LTP (135t) + Slot-1 Scene-LTP (135t) + STR</text>
+            <text x="467" y="90" text-anchor="middle" fill="var(--muted)" font-size="10.5">Bounded Native ref2va 3D RoPE · Beat Refresh Releases Exited Props Without Identity Drift</text>
+
+            <rect x="235" y="114" width="142" height="74" rx="8" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.5" />
+            <text x="306" y="136" text-anchor="middle" fill="var(--purple)" font-size="12" font-weight="700">Stage 1: GOP-I</text>
+            <text x="306" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">Half-FPS I-Anchors</text>
+            <text x="306" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">2.11× Step Speedup</text>
+
+            <rect x="396" y="114" width="142" height="74" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="467" y="136" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Stage 2: MV Warp</text>
+            <text x="467" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">24-ch Bidirectional</text>
+            <text x="467" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">24ms B-Frame Synth</text>
+
+            <rect x="557" y="114" width="143" height="74" rx="8" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.5" />
+            <text x="628" y="136" text-anchor="middle" fill="var(--amber)" font-size="12" font-weight="700">Stage 3: Refine+CTU</text>
+            <text x="628" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">Full-FPS + Skip</text>
+            <text x="628" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Midpoint P-Refresh</text>
+
+            <rect x="235" y="206" width="465" height="44" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="467" y="226" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Atomic GOP-Level Checkpoint (dpb_state.bin)</text>
+            <text x="467" y="242" text-anchor="middle" fill="var(--muted)" font-size="10.5">Persists video/audio latents &amp; Dual-Slot LTP per window for instant resume</text>
+
+            <rect x="756" y="28" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="860" y="52" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Chunked Audio VAE</text>
+            <text x="860" y="72" text-anchor="middle" fill="var(--green)" font-size="11">15s + 0.6s Fade · 284 MiB</text>
+
+            <rect x="756" y="110" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="860" y="134" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Streaming Video VAE</text>
+            <text x="860" y="154" text-anchor="middle" fill="var(--green)" font-size="11">17-Frame Chunks · 1,995 MiB</text>
+
+            <rect x="756" y="192" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="860" y="216" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Chunked RelayVSR 2×</text>
+            <text x="860" y="236" text-anchor="middle" fill="var(--muted)" font-size="11">361f / 25 Keyframes · ~6.8 GB</text>
+
+            <g stroke="var(--muted)" stroke-width="1.6" fill="none" color="var(--muted)" marker-end="url(#arrow)">
+              <line x1="181" y1="134" x2="213" y2="134" />
+              <line x1="377" y1="151" x2="394" y2="151" />
+              <line x1="538" y1="151" x2="555" y2="151" />
+              <line x1="720" y1="74" x2="754" y2="59" />
+              <line x1="720" y1="141" x2="754" y2="141" />
+              <line x1="860" y1="172" x2="860" y2="190" />
+            </g>
+          </svg>
+        </div>
+
+        <h3>3.1 Interactive 2-Minute Dual-Slot DPB Timeline (Click Any Beat)</h3>
+        <div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">2-Minute (57 GOPs / 8 Beats) Dual-Slot DPB State Explorer</span>
+            <span id="dpb-sim-meta" style="font-size:12px;color:var(--muted);">Active: Beat 1 · Rain Alley</span>
+          </div>
+          <div class="dpb-timeline" id="dpb-timeline" role="group" aria-label="Select one of the 8 beats in the 2-minute video"></div>
+          <div class="slot-grid">
+            <div class="slot-card">
+              <span class="slot-tag lock">Slot-0 · Immutable ID-LTP</span>
+              <div id="slot0-desc">Locked to frame 0: protagonist face, updo hair ornaments, deep indigo floral kimono &amp; cream obi (135 tokens, immutable across all 57 GOPs).</div>
+            </div>
+            <div class="slot-card">
+              <span class="slot-tag dyn">Slot-1 · Dynamic Scene-LTP</span>
+              <div id="slot1-desc">Initialized to frame 0: Kyoto rain-slicked lantern alley + translucent paper umbrella (135 tokens).</div>
+            </div>
+            <div class="slot-card">
+              <span class="slot-tag str">STR · Short-Term Reference</span>
+              <div id="str-desc">Window 1 establishes initial motion; subsequent GOPs pin trailing 17 clean frames (t=0.999).</div>
+            </div>
+          </div>
+        </div>
+
+        <h3>3.2 Variance-Preserving CTU Dynamic Skip (<code>--codec-skip</code>)</h3>
+        <p>Dense bookends (steps 0, 1, N-1) plus midpoint P-Refresh (for N ≥ 7). Inter-frame normalized L1 motion is clamped by <code>τ_skip = min(Q_q(E_rel), 0.22 + 0.32σ)</code> with 4-neighbor halo dilation. Static CTUs retain 1 unaveraged representative token <code>r₀</code> while skipped siblings reuse per-token Rectified Flow velocities plus <code>0.5×(v_new(r₀) - v_cached(r₀))</code> damped drift compensation.</p>
+
+        <h3>3.3 GOP I/B Temporal Pyramid &amp; 24-ch Bidirectional MV Warping (<code>--codec-gop N</code>)</h3>
+        <p>Implemented in <code>latent_motion.cpp</code> and fused into both single-shot and DPB loops: Stage 1 denoises half-rate I-anchors at exact native 3D RoPE timestamps (<strong>2.11×/step</strong>); Stage 2 synthesizes missing B-frames in <strong>24.4 ms</strong> via 24-ch 2×2 macroblock bidirectional matching (±48 px) + 3×3 median filtering + disocclusion blending onto uniform <code>sigma_join</code>; Stage 3 refines full-FPS residuals.</p>
+
+        <h3>3.4 Minute-Scale Streaming Infrastructure</h3>
+        <ul>
+          <li><strong>Chunked Audio VAE</strong> (<code>audio_vae.cpp</code>): 15s (600-latent) chunks + 0.6s linear crossfade, constant <code>284 MiB</code> VRAM.</li>
+          <li><strong>Chunked RelayVSR 2×</strong> (<code>pipeline.cpp</code>): 361-frame (25 Wan keyframe) chunks sharing 1 boundary keyframe with immediate LQ release, eliminating 193-keyframe OOM.</li>
+          <li><strong>DWD RAM Guardrail &amp; GOP Checkpointing</strong> (<code>--checkpoint-dir</code>): Auto-bypasses monolithic <code>dwd_hidden</code> above 120K tokens and persists atomic <code>dpb_state.bin</code> checkpoints per GOP.</li>
+        </ul>
+      </section>
+
+      <section id="sec4">
+        <h2><span class="sec-num">04</span>Experiments &amp; Visual Evidence</h2>
+        <p>All benchmarks executed on a single <strong>NVIDIA GeForce RTX 4070 Ti SUPER (16 GB)</strong> with <code>models/h3-turbo8-q4sq</code> (8-step <code>res_multistep</code>, Q4_SQ 4.26 bpw, Vulkan SageAttention). <strong>Click any figure to inspect full-resolution frames in lightbox.</strong></p>
+
+        <div class="viz-card">
+          <div class="viz-head"><span class="viz-title">DiT Total Time Comparison (768×448 · 90 Frames · 8 Steps)</span></div>
+          <div class="bar-row"><span>Static Baseline (Dense 8-step)</span><div class="bar-track"><div class="bar-fill muted" style="width:95%;"></div></div><strong>45.62 s</strong></div>
+          <div class="bar-row"><span>CTU v4 (+ Midpoint P-Refresh)</span><div class="bar-track"><div class="bar-fill green" style="width:74%;"></div></div><strong>35.64 s</strong></div>
+          <div class="bar-row"><span>Galloping Horse Baseline</span><div class="bar-track"><div class="bar-fill muted" style="width:100%;"></div></div><strong>48.00 s</strong></div>
+          <div class="bar-row"><span>GOP I/B Pyramid (codec-gop 4)</span><div class="bar-track"><div class="bar-fill purple" style="width:71.7%;"></div></div><strong>34.41 s</strong></div>
+        </div>
+
+        <h3>4.1 Experiment 1: CTU Dynamic Skip Ablation</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp1" class="table-wrapper">
+          <table>
+            <caption id="cap-exp1">Table 2: 768×448 / 90-Frame Static Tea Room CTU Ablation (seed=42)</caption>
+            <thead>
+              <tr><th scope="col">Variant</th><th scope="col">Mid-Step Tokens</th><th scope="col">Mid-Step Time</th><th scope="col">Total DiT Time</th><th scope="col">Visual QA</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Baseline (<code>--codec-skip 0</code>)</th><td>9,072</td><td>5.44 s</td><td>45.62 s (1.00×)</td><td>Reference</td></tr>
+              <tr><th scope="row">Naive 2×2 Mean Pooling (v1)</th><td>5,115 (-43.6%)</td><td>2.94 s (1.85×)</td><td>32.96 s (1.38×)</td><td><span class="badge-fail">FAIL</span> 64×64 blocky noise</td></tr>
+              <tr><th scope="row">Variance-Preserving CTU (v2)</th><td>5,115 (-43.6%)</td><td>2.93 s (1.86×)</td><td>32.84 s (1.39×)</td><td><span class="badge-pass">PASS</span> Crisp, zero seams</td></tr>
+              <tr><th scope="row"><strong>+ σ-Guardrail + P-Refresh (v4)</strong></th><td><strong>5,115 (-43.6%)</strong></td><td><strong>2.92 s (1.86×)</strong></td><td><strong>35.64 s (1.28×)</strong></td><td><span class="badge-pass">PASS</span> Matches dense lighting</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp1_ctu_compare_v4.png" data-lightbox-title="Exp 1: Left Dense Baseline (45.62s) vs Right Variance-Preserving CTU v4 + Midpoint P-Refresh (35.64s)">
+            <img src="./assets/exp1_ctu_compare_v4.png" alt="Experiment 1: CTU v4 vs Dense Baseline visual comparison" loading="lazy" />
+          </button>
+          <figcaption><span><strong>Figure 2 (Exp 1)</strong>: Left Dense Baseline (45.62 s) vs Right CTU v4 + P-Refresh (35.64 s, 1.86× per skipped step).</span><span class="zoom-hint">Click to zoom 🔍</span></figcaption>
+        </figure>
+
+        <h3>4.2 Experiment 2: GOP I/B Pyramid on High-Speed Action</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp2" class="table-wrapper">
+          <table>
+            <caption id="cap-exp2">Table 3: 768×448 / 90-Frame Galloping Stallion Tracking Shot (seed=42)</caption>
+            <thead>
+              <tr><th scope="col">Method</th><th scope="col">Stage-1 Tokens</th><th scope="col">Stage-1 Step</th><th scope="col">13-Frame MV Warp</th><th scope="col">Total DiT Time</th><th scope="col">Speedup</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Baseline (<code>--codec-gop 0</code>)</th><td>9,072</td><td>5.71 s</td><td>—</td><td>48.00 s</td><td>1.00×</td></tr>
+              <tr><th scope="row"><strong>GOP I/B (<code>--codec-gop 4</code>)</strong></th><td><strong>4,704 (-48.1%)</strong></td><td><strong>2.70 s (2.11×)</strong></td><td><strong>24.41 ms</strong> (avg MV 0.86)</td><td><strong>34.41 s</strong></td><td><span class="badge-pass">1.40×</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp2_gop_compare.png" data-lightbox-title="Exp 2: Left Dense Baseline (48.00s) vs Right GOP I/B Pyramid + 24-ch Bidirectional MV Warping (34.41s)">
+            <img src="./assets/exp2_gop_compare.png" alt="Experiment 2: GOP I/B galloping stallion comparison" loading="lazy" />
+          </button>
+          <figcaption><span><strong>Figure 3 (Exp 2)</strong>: Left Baseline (48.00 s) vs Right GOP I/B (34.41 s, 1.40× faster)—clean leg anatomy, crisp spray &amp; wet-sand reflections.</span><span class="zoom-hint">Click to zoom 🔍</span></figcaption>
+        </figure>
+
+        <h3>4.3 Experiment 3: 20-Second True 1080P (1920×1088) with Dynamic LTP Refresh</h3>
+        <p>Base <code>960×544</code> × 481 frames + <code>DPB + --dpb-refresh-beat + GOP-4 + RelayVSR 2×</code> → <strong>1920×1088</strong>: constant <strong>11,163 MiB</strong> DiT VRAM across 14 GOPs (<code>38.22–38.41 s/GOP</code>), umbrella cleanly exits indoors (frames 4–6), sharp facial detail at 19.4s.</p>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp3_kyoto_20s_1080p_grid.png" data-lightbox-title="Exp 3: 20-Second 1920×1088 True 1080P 6-Frame Chronological Grid">
+            <img src="./assets/exp3_kyoto_20s_1080p_grid.png" alt="Experiment 3: 20s 1920x1088 true 1080P 6-frame grid" loading="lazy" />
+          </button>
+          <figcaption><span><strong>Figure 4 (Exp 3)</strong>: 20s True 1080P (1920×1088) across 14 GOPs &amp; 3 dynamic LTP refreshes—zero umbrella indoors, sharp facial close-up at 19.4s.</span><span class="zoom-hint">Click to zoom 🔍</span></figcaption>
+        </figure>
+
+        <h3>4.4 Experiment 4: True 2-Minute (120.625s / 2,895 Frames) End-to-End Stress Test</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp4" class="table-wrapper">
+          <table>
+            <caption id="cap-exp4">Table 4: 2-Minute (2,895f / 57 GOPs / 8 Beats) 1280×768 End-to-End Metrics</caption>
+            <thead>
+              <tr><th scope="col">Pipeline Stage</th><th scope="col">Measured Metrics</th><th scope="col">Memory Profile</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">DiT (57 GOP Windows)</th><td>Constant <strong>21.75–22.36 s / GOP</strong></td><td><strong>10,967 MiB VRAM</strong> (O(1) resident, 0 swap)</td></tr>
+              <tr><th scope="row">Dual-Slot DPB</th><td>Immutable Slot-0 + 7 Beat refreshes on Slot-1</td><td>270 tokens (369 MiB KV cap)</td></tr>
+              <tr><th scope="row">Chunked Audio VAE</th><td>120.625s stereo decoded cleanly (ffprobe verified)</td><td><strong>284 MiB VRAM</strong> (O(1))</td></tr>
+              <tr><th scope="row">Streaming Video VAE</th><td>170 chunks, 245.13 s GPU decode</td><td><strong>1,995 MiB VRAM</strong> (O(1))</td></tr>
+              <tr><th scope="row">Chunked RelayVSR 2×</th><td>9 chunks (361f / 25 keyframes, ~34–39 s/chunk)</td><td><strong>~6.8 GB live VRAM</strong> (0 OOM)</td></tr>
+              <tr><th scope="row">End-to-End Total</th><td><strong>1,889.22 s (31.5 min) · 101.2 MB WebM</strong></td><td><span class="badge-pass">0 Errors · 0 OOM · 62°C</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp4_kyoto_2min_12grid.png" data-lightbox-title="Exp 4: 2-Minute (120.625s / 2,895f) 1280×768 12-Frame Chronological Closure Grid">
+            <img src="./assets/exp4_kyoto_2min_12grid.png" alt="Experiment 4: 2-minute 2895-frame 12-frame chronological grid" loading="lazy" />
+          </button>
+          <figcaption><span><strong>Figure 5 (Exp 4)</strong>: 0.5s → 119.2s across 57 GOPs—Row 2 indoor tea ceremony with zero umbrella persistence; Row 3 returns to rain alley with 100% identity &amp; kimono closure back to frame 1.</span><span class="zoom-hint">Click to zoom 🔍</span></figcaption>
+        </figure>
+      </section>
+
+      <section id="sec5">
+        <h2><span class="sec-num">05</span>Limitations &amp; Future Work</h2>
+        <ol>
+          <li><strong>Beat-Boundary Occlusion Sensitivity</strong>: If the trailing frame before a <code>||</code> beat transition captures a turned back or heavy occlusion, Slot-1 Scene-LTP offers weaker framing guidance (mitigated by immutable Slot-0 ID-LTP).</li>
+          <li><strong>Ultra-Short 4-Step Models</strong>: Only 1 intermediate step exists between dense bookends, limiting CTU skip gains (while GOP I/B remains effective at 4–6 steps).</li>
+          <li><strong>Minute-Scale Interactive Latency</strong>: Future work includes live GOP-by-GOP progressive streaming preview, Vulkan compute shader latent optical flow, and multi-GPU pipeline-parallel GOP decoding.</li>
+        </ol>
+      </section>
+    </article>
+  </main>
+
+  <dialog id="lightbox" closedby="any" aria-labelledby="lb-title">
+    <div class="lb-head">
+      <strong id="lb-title">Full-Resolution Preview</strong>
+      <button type="button" class="btn" id="lb-close">Close (Esc)</button>
+    </div>
+    <img id="lb-img" class="lb-img" src="" alt="" />
+  </dialog>
+
+  <script>
+    const BEATS = [
+      { id: 1, time: "0–15s", title: "Rain Alley", gop: "Win 1–8", scene: "Kyoto lantern alley in twilight rain · holding translucent paper umbrella (initial lock)", str: "Window 1 establishes motion; subsequent windows pin trailing 17 clean frames (t=0.999)" },
+      { id: 2, time: "15–30s", title: "Lower Umbrella", gop: "Win 9–15", scene: "Beat 1→2 refreshes Slot-1 (latent 126): pauses beneath teahouse lantern, lowering closed umbrella", str: "Pins Win 8 tail 17 frames for smooth stopping & umbrella-lowering motion" },
+      { id: 3, time: "30–45s", title: "Enter Teahouse", gop: "Win 16–22", scene: "Beat 2→3 refreshes Slot-1 (latent 231): empty hands slide open shoji door; umbrella cleanly exits", str: "Pins doorway transition tail as warm amber candlelight fills the frame" },
+      { id: 4, time: "45–60s", title: "Pour Tea", gop: "Win 23–29", scene: "Beat 3→4 refreshes Slot-1 (latent 336): indoor tatami candlelit tea pouring, zero umbrella persistence", str: "Pins indoor entry tail for smooth teapot & hand pouring kinematics" },
+      { id: 5, time: "60–75s", title: "Sip Tea", gop: "Win 30–36", scene: "Beat 4→5 refreshes Slot-1 (latent 441): intimate close-up sipping tea with rising steam", str: "Pins tea-pouring tail while Slot-0 ID-LTP locks facial features & updo" },
+      { id: 6, time: "75–90s", title: "Open Veranda", gop: "Win 37–43", scene: "Beat 5→6 refreshes Slot-1 (latent 546): slides open veranda screen to misty bamboo garden", str: "Pins close-up tail for smooth transition back to medium framing" },
+      { id: 7, time: "90–105s", title: "Watch Rain", gop: "Win 44–50", scene: "Beat 6→7 refreshes Slot-1 (latent 651): cool blue twilight rain meets warm indoor lantern glow", str: "Pins veranda opening tail with continuous falling rain trajectories" },
+      { id: 8, time: "105–120s", title: "Alley Closure", gop: "Win 51–57", scene: "Beat 7→8 refreshes Slot-1 (latent 756): returns to Kyoto rain alley with 100% closure back to 0.5s", str: "At GOP 57/57, immutable Slot-0 ID-LTP preserves exact face, floral kimono & obi" }
+    ];
+
+    const timelineEl = document.getElementById("dpb-timeline");
+    const metaEl = document.getElementById("dpb-sim-meta");
+    const slot1El = document.getElementById("slot1-desc");
+    const strEl = document.getElementById("str-desc");
+
+    function selectBeat(idx) {
+      const b = BEATS[idx];
+      metaEl.textContent = `Active: Beat ${b.id}/8 · ${b.time} (${b.gop})`;
+      slot1El.textContent = b.scene;
+      strEl.textContent = b.str;
+      timelineEl.querySelectorAll(".beat-box").forEach((el, i) => {
+        el.classList.toggle("active", i === idx);
+        el.setAttribute("aria-pressed", String(i === idx));
+      });
+    }
+
+    BEATS.forEach((b, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "beat-box" + (i === 0 ? " active" : "");
+      btn.setAttribute("aria-pressed", String(i === 0));
+      btn.innerHTML = `<strong>B${b.id} · ${b.title}</strong><span>${b.time}</span>`;
+      btn.addEventListener("click", () => selectBeat(i));
+      timelineEl.appendChild(btn);
+    });
+    selectBeat(0);
+
+    const dialog = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lb-img");
+    const lbTitle = document.getElementById("lb-title");
+    document.getElementById("lb-close").addEventListener("click", () => dialog.close());
+
+    document.querySelectorAll("[data-lightbox-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lbImg.src = btn.dataset.lightboxSrc;
+        lbImg.alt = btn.dataset.lightboxTitle || "";
+        lbTitle.textContent = btn.dataset.lightboxTitle || "Full-Resolution Preview";
+        dialog.showModal();
+      });
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
+  </script>
+</body>
+</html>

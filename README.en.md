@@ -13,28 +13,39 @@
 [h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
 [qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
 [zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
-[v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0)
+[Codec-Native H3 Paper](docs/codec-native-h3/README.en.md) ·
+[Latest Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases)
 
 <img src="docs/showcase/qwen_02_studio_poster.webp" alt="NCNN IMAGE STUDIO — Zero-Python Consumer-GPU Image & Video Studio" width="92%" />
 
 </div>
 
-> On a single **16 GB consumer GPU** with **0 MiB RAM/PCIe paging**, generate **2K cinematic stills**, **single-call 20s 48kHz audio-synced videos**, and **`< 3ms` live denoising previews** completely offline.
+> On a single **16 GB consumer GPU** with **0 MiB RAM/PCIe paging**, generate **2K cinematic stills**, **single-take 20s true 1080P (`1920×1088`) up to 2-minute (2,895f) $O(1)$-VRAM 48kHz audio-synced videos**, and **`< 3ms` live denoising previews** completely offline.
 
 ---
 
 ## 🎬 Showcase (RTX 4070 Ti SUPER 16 GB · 100% Local Zero-Python)
 
-### 1. `v0.5.0` Single-Call 20s Flat-VRAM Long Video (`h3-turbo8-q4sq` · `896×512` · `--strict-vram` Zero Paging)
+### 1. Codec-Native H3: $O(1)$-VRAM 20s True 1080P & 2-Minute HD Single-Take Breakthrough
 
-> Single-command **20s (481f @ 24fps) audio-synced video** (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE). Click to play inline; high-bitrate originals in [v0.5.0 Release](https://github.com/HeiSir2014/ncnn-image-studio/releases/tag/v0.5.0):
+> Brings four core H.265/AV1 codec primitives into pretrained video DiT latent space **100% training-free**: **Dual-Slot DPB** (immutable Slot-0 ID-LTP + beat-refreshed Slot-1 Scene-LTP + STR), **Variance-Preserving CTU Skip** (`1.86×` per skipped step), **GOP I/B Temporal Pyramid with 24-ch Bidirectional MV Warping** (`2.11×` Stage-1 / `1.40×` end-to-end on fast action), plus **Chunked Audio VAE**, **Chunked RelayVSR 2×**, and atomic **GOP Checkpointing**. Read the full paper & ablations: [📄 Technical Paper (Markdown)](docs/codec-native-h3/README.en.md) · [🌐 Interactive Visualizer (HTML)](docs/codec-native-h3/index.en.html).
+
+**1. True 2-Minute (`120.625s` / `2,895f` / 57 GOPs / 8 Beats) `1280×768` One-Take (Constant `10,967 MiB` DiT VRAM, 0 PCIe Swap)**
+
+<img src="docs/codec-native-h3/assets/exp4_kyoto_2min_12grid.png" alt="2-Minute 2895-Frame 12-Frame Chronological Grid" width="96%" />
+
+> 0.5s–32s rain-alley umbrella walk → 42s–75s indoor candlelit tea pouring & close-up sipping (Slot-1 refresh cleanly exits the umbrella) → 86s–119s returning to the rain alley with 100% identity & kimono closure back to frame 1 via immutable Slot-0 ID-LTP.
+
+**2. 20-Second True 1080P (`1920×1088` · Base `960×544` + `RelayVSR 2x` · Constant `11,163 MiB` DiT VRAM)**
+
+<img src="docs/codec-native-h3/assets/exp3_kyoto_20s_1080p_grid.png" alt="20-Second 1920x1088 True 1080P 6-Frame Grid" width="96%" />
+
+<details>
+<summary><b>▶️ Expand 4 classic 20s inline demos (Battle Mech / 1971 Car Chase / Falcon Dive / Flower Shop)</b></summary>
 
 **1. 180m Battle-Damaged Red Mech vs. Quadruped Kaiju (`mech-at-the-intersection` · 20s zero drift)**
 
 https://github.com/user-attachments/assets/2a11c83a-a8bd-4279-afd2-3ac7d4fc0db7
-
-<details>
-<summary><b>▶️ Expand 3 more 20s inline demos (1971 Car Chase / Falcon Market Dive / Chinese Flower Shop)</b></summary>
 
 **2. 1971 San Francisco Daytime Car Chase (`seventies-car-chase` · 35mm film)**
 
@@ -104,6 +115,47 @@ bun start
 2. Extract all native files (`qwenimage_c.dll`, `zimage_c.dll`, `h3image_c.dll`, `h3-ncnn-vulkan.exe`, `qwenimage_native.node`, etc.) into `bin/`.
 3. Place converted models under `models/` and run `bun start`.
 
+### Option C: 🤖 One-Click AI Agent Setup & Original `.safetensors` Conversion Prompt
+
+> Using **Claude Code / Antigravity / Cursor / Codex**? Paste the prompt below directly into your AI Agent (replace `<LOCAL_SAFETENSORS_DIR>` with your ComfyUI / HuggingFace raw weights folder, or leave blank to pull the starter pack):
+
+```text
+Please set up ncnn-image-studio on this machine (strictly zero-Python Vulkan stack), convert my original-precision safetensors weights if present, and run a smoke test:
+1. Environment check: verify GPU/VRAM (nvidia-smi or Vulkan 1.3 info), Bun (>=1.2), and Rust/Cargo (only needed for local safetensors conversion). Do NOT install Python, PyTorch, or Conda.
+2. Clone & fetch prebuilt binaries: if not already in the repo, run `git clone https://github.com/HeiSir2014/ncnn-image-studio.git && cd ncnn-image-studio`, then run `bun run setup` to populate `bin/` and starter weights.
+3. Convert raw safetensors (optional, my local raw weights dir: <LOCAL_SAFETENSORS_DIR>):
+   - If Qwen-Image-2.1 raw safetensors exist (DiT / VAE / Qwen3-VL-8B), run `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4` (append `--lora <lora>:1.0` if merging a 4-Step LoRA).
+   - If MiniMax H3-Video raw safetensors exist (FL2VA / Ref2VA / Video VAE / Audio VAE), run `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image-q4sq --dit-quant q4 --vae-quant q4 --out models/h3-turbo8` (append `--fl2va-lora` / `--ref2va-lora` for Turbo/Pika LoRAs), then offline-bake native Q4_SQ (0=5) via `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq`.
+   - If RelayVSR 2x safetensors exist (`relayvsr_x2_lightx2v_int8_convrot.safetensors` & `relayvsr_flash_vae_x2_fp32.safetensors`), copy them directly into `models/relayvsr/` (no conversion needed).
+4. Start & verify: launch `bun start` (http://127.0.0.1:8787), check `GET /v1/models` to confirm all engines are online, and if H3-Video is ready run `bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -p "smoke test" -s 768,448 -f 73 -l 9 --estimate-memory` to confirm 100% VRAM residency.
+```
+
+### Converting Original-Precision `.safetensors` (Pure Rust, Zero Python)
+
+```bash
+# 1) Qwen-Image-2.1 (BF16/FP8 safetensors -> ncnn Q4 + optional offline LoRA merge)
+cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- \
+  --dit /path/to/qwen_image_2.1_bf16.safetensors \
+  --vae /path/to/qwen_image_vae.safetensors \
+  --text-encoder /path/to/qwen_3_vl_8b_bf16.safetensors \
+  --dit-quant q4 --te-quant q4 \
+  --lora models/loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors:1.0 \
+  --out models/qwenimage21-q4-base-4step
+
+# 2) MiniMax H3-Video (raw safetensors -> ncnn -> native Q4_SQ (0=5) offline bake)
+cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
+  --fl2va /path/to/h3_fl2va_bf16.safetensors \
+  --ref2va /path/to/h3_ref2va_bf16.safetensors \
+  --video-vae /path/to/h3_video_vae.safetensors \
+  --audio-vae /path/to/h3_audio_vae.safetensors \
+  --h3image-dir models/h3image-q4sq \
+  --dit-quant q4 --vae-quant q4 \
+  --fl2va-lora /path/to/h3_turbo8_lora.safetensors --lora-scale 1.0 \
+  --out models/h3-turbo8
+bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
+# RelayVSR 2x: drop both official .safetensors directly into models/relayvsr/ (no conversion required)
+```
+
 ---
 
 ## 🖥️ Standalone Tauri v2 Desktop Client & 🧊 3D Box Stage
@@ -128,6 +180,8 @@ bun start
 | **Qwen-Image-2.1** (1024×1024, 8-step) | `Dynamic Q4_SQ` (4.26 bpw) | `3.84 GB` | **`12.11 s`** | **1.45×** vs Q4_1 | PSNR `26.77 dB` (> Q4_1 `25.54 dB`) |
 | **MiniMax H3-Video** (960×544, 56f, 8-step) | `Q4_SQ` (default) | `9.99 GB` | **`59.93 s`** | **1.43×–1.51×** | **DiT VRAM -2.34 GB** (`14.0 → 11.7 GB`) |
 | **MiniMax H3-Video 1080P** (`1792×1024`, 73f, Pika 6-step + RelayVSR 2x) | Native `Q4_SQ` + `15 KB` 3-WG/SM + `H3AdaLN` + `VaeFused` | `10.1 GB` DiT | **`81.92 s`** (`~74.4s` warm serve) | **Beats ComfyUI `103.46s` (-21%–28%)** | **`11.0 GiB` DiT VRAM (0 PCIe swap)** · 124f `11.5 GiB` |
+| **Codec-Native H3 CTU / GOP I/B** (`768×448`, 90f, 8-step) | Variance-Preserving CTU (`0.70`) / GOP-4 + 24-ch MV Warp | Zero extra weights | **`35.64 s`** (CTU) / **`34.41 s`** (GOP-4) | **`1.86×` / `2.11×` step** · **`1.40×` total** | Zero seams, zero extra limbs on fast tracking action (`24.4 ms` MV warp) |
+| **Codec-Native H3 Minute-Scale** (`20s 1080P` / `2m 1280×768`) | Dual-Slot DPB + GOP-4 + Chunked Audio/VSR + Checkpoints | `270` LTP tokens | `38.2 s/GOP` (20s) · `21.8 s/GOP` (2m, 57 GOPs) | **VRAM $O(T^2) \to O(1)$** | **`10.97–11.16 GiB` DiT VRAM** · Chunked VSR `~6.8 GB` · Audio `284 MiB` |
 | **MiniMax H3-Image** (2K `1920×1088`, 6-step) | `Q4_SQ` | `9.99 GB` | **`10.54–11.16 s`** | **1.57×–1.66×** | Zero load overhead |
 | **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` + SageINT8 + TaylorSeer | `3.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
 | **Z-Image-Turbo** (1024×1024, 8-step) | `W8A8-INT8` + SQ | — | **~2× faster** | **~2.0×** | SSIM `0.9205` |
@@ -166,7 +220,7 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 | **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `Z-Image-Turbo` | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
 | **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q4_SQ` (`9.60s` 1K / 2K / 4K) · `H3-Image Q4_SQ` | `768×448` · 40–56 frames · `Q4_SQ` |
 | **16 GB VRAM** | All 5 image engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~74.4s` warm 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
-| **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16) | `1280×720`+ native 80–120f + 2× 3D Latent Upscaler |
+| **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16) | `1280×704`+ native 80–120f + `RelayVSR 2x` / Codec-Native DPB long takes |
 
 ---
 
@@ -256,6 +310,8 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 - [x] **Qwen-Image 2.1 KIVI INT8 KV Cache, Async Prefetch & 16GB Multi-Turn Edit Stability**: KIVI INT8 prefix KV cache with async Vulkan Transfer Queue prefetch, isolated transformer workspace allocator fixing `VkBlobAllocator` wild-free crashes, dynamic weight-aware eviction before edit `text_encoder`, T2I ↔ Edit memory budget init fix, automatic VAE decode OOM fallback retry, and native Vulkan ICD `FreeLibrary` deadlock prevention
 - [x] **Qwen-Image 2.1 Full-Stack Vulkan Acceleration & Zero-Eviction Residency (`v0.8.1`)**: `QuantGemm` `15.0 KB` SMEM (3-WG/SM) + W4A8 2-lane SWAR + W4A8/W8A8 `GROUP_M=8` L2 tile swizzling + global pipeline cache (**4×** cold load) + zero-weight-change runtime graph fusion (DiT `1,293 → 877` layers: single-row broadcast `QwenAdaLN` eliminating `256–534 MB/step` PCIe copies, `QwenSwiGLU`/`QwenPrepV`/`QwenAttnUnpack`/`QwenPermuteRope`, full INT8 `16×16×32` `QwenSageAttention` with zero-copy two-segment Prefix KV; TE `1,101 → 1,029`; 3-in-1 `QwenVaeNormScaleSwish` `209 → 138` cutting `1088×1920` VAE decode `4.8–5.9s → 3.37s`) + `edit_input` CPU precomputation/caching + `ncnn #7304` + 16GB `Q4_SQ` TE residency fix (RTX 4070 Ti SUPER 8-step 1-Ref `1024²` Edit: Prefill **2.10×**, cold `64.54s → 29.71s`, warm **`13.36s`**, dark/bright multi-angle `ΔYAVG < 1.2%`, `PSNR 28.58 dB`)
 - [x] **DeepSeek Visual Director Prompt Skill Engine & Multi-Ref UX**: Modular Midjourney-grade aesthetics skill (7-layer visual script, multi-ref anti-contamination & relighting) + physical/causal logic consistency skill (with explicit sci-fi/surreal exemption) + per-model ref tag registry (Qwen `<image1>`, H3 `<Picture 1>`, FLUX.3 0-based `<ref_image_0>` Full Scene Caption) + `deepseek_web_search` visual common-sense toggle + 32K detailed image & video prompts + drag-and-drop reference image reordering
+- [x] **Codec-Native H3 Architecture ($O(1)$-VRAM 1080P 20s & 2-Minute Single-Take Video)**: Training-free neuralization of H.265/AV1 primitives in video DiT latent space — **Dual-Slot DPB** (`--md-blend dpb --dpb-refresh-beat`: immutable Slot-0 ID-LTP + beat-refreshed Slot-1 Scene-LTP + STR, `270` tokens total), **Variance-Preserving CTU Skip** (`--codec-skip`: **`1.86×`** skipped-step speedup + $\sigma$-aware motion guardrail + midpoint P-Refresh), **GOP I/B Temporal Pyramid with 24-ch Bidirectional MV Warping** (`--codec-gop 4`: **`2.11×`** Stage-1 / **`1.40×`** end-to-end speedup on fast action), **Chunked Audio VAE** (`284 MiB`), **Chunked RelayVSR 2×** (`361f` / 25 keyframes eliminating OOM), and atomic **GOP Checkpointing** (`--checkpoint-dir`); fully wired into Studio backend, cluster protocol, `/openapi.json`, and WebUI up to `4,325` frames (3 min), verified on a single 16 GB GPU with **20s true 1080P (`1920×1088`)** and **2-minute (`120.625s` / 2,895f) `1280×768`** one-takes ([Paper](docs/codec-native-h3/README.en.md) · [Interactive Visualizer](docs/codec-native-h3/index.en.html))
+- [ ] **Minute-Scale Interactive Preview & Multi-GPU GOP Pipelining**: Live GOP-by-GOP progressive video streaming preview, Vulkan compute shader latent optical flow, and multi-GPU pipeline-parallel GOP decoding across cluster workers
 - [ ] **Live Denoising Preview & Mid-Denoise Interactive Steering**:
   - [x] `< 3ms` VAE-free live preview (0-VAE linear `Latent2RGB` projection): shipped across all 4 native engines (`h3` / `h3image` / `qwenimage` / `zimage`, atomic writes) + Studio WebUI 1.2s live polling
   - [ ] **Level 1 Early Abort & Latent Branching**: cancel bad seeds at Step 1 or fork multiple endings from a Step 2 `x_t` snapshot
@@ -267,6 +323,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
 ## 📚 Technical Docs & Credits
 
+- **[Codec-Native DiT Technical Paper ($O(1)$-VRAM Minute-Scale Video)](docs/codec-native-h3/README.en.md)** · **[🌐 Interactive Visualizer](docs/codec-native-h3/index.en.html)**
 - [System Architecture](docs/architecture.md) · [Docs Index](docs/README.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA Profiling Report](docs/bf16-profiling-report.md)
 - [10-Item SOTA Evaluation Report](docs/sota-evaluation-report.md)

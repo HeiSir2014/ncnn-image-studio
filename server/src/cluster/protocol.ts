@@ -283,6 +283,12 @@ export interface VideoDispatchHeader extends EnvelopeHeader {
   roughMode?: number;
   useRelayVsr2x?: boolean;
   vsrDetail?: number;
+  mdWindow?: number;
+  mdOverlap?: number;
+  mdBlend?: "pin" | "dpb" | "warmup" | "average";
+  dpbRefreshBeat?: boolean;
+  codecSkip?: number;
+  codecGop?: number;
   refCount: number;
   hasFirstFrame?: boolean;
   hasLastFrame?: boolean;

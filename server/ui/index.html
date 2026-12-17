@@ -5667,12 +5667,17 @@
               <span>时长 (24fps)</span>
               <span id="vid-pop-frames-hint" style="font-weight:400;color:var(--text-3);">73 帧</span>
             </div>
-            <div class="spec-seg-bar" id="vid-frames-bar">
+            <div class="spec-seg-bar" id="vid-frames-bar" style="flex-wrap:wrap;">
               <button type="button" class="spec-seg-btn" data-vid-frames="56">2.3s</button>
               <button type="button" class="spec-seg-btn active" data-vid-frames="73">3.0s</button>
               <button type="button" class="spec-seg-btn" data-vid-frames="88">3.7s</button>
               <button type="button" class="spec-seg-btn" data-vid-frames="124">5.2s</button>
               <button type="button" class="spec-seg-btn" data-vid-frames="158">6.6s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="240" title="自动开启 DPB O(1) 显存长镜头">10s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="480" title="自动开启 DPB O(1) 显存长镜头，支持 || 多节拍">20s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="720" title="自动开启 DPB O(1) 显存长镜头，支持 || 多节拍">30s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="1440" title="60s 长镜头（DPB 双槽锚点 + 分块音频/超分）">60s</button>
+              <button type="button" class="spec-seg-btn" data-vid-frames="2880" title="120s 两分钟一镜到底（DPB 双槽锚点 + 分块音频/超分）">120s</button>
             </div>
           </div>
 
@@ -5683,6 +5688,26 @@
               <button type="button" class="spec-seg-btn active" data-vid-steps="8">8步 · 标准</button>
               <button type="button" class="spec-seg-btn" data-vid-steps="16">16步 · 精细</button>
             </div>
+          </div>
+
+          <div class="spec-section">
+            <div class="spec-section-head">
+              <span>神经编解码加速 (Codec-Native)</span>
+              <span id="vid-pop-codec-hint" style="font-weight:400;color:var(--text-3);">默认全密度</span>
+            </div>
+            <div class="spec-seg-bar" id="vid-gop-bar" style="margin-bottom:6px;">
+              <button type="button" class="spec-seg-btn active" data-vid-gop="0">GOP 关闭</button>
+              <button type="button" class="spec-seg-btn" data-vid-gop="4" title="半帧率 I 锚点 + 24-ch 双向 MV Warping，高速运动 ~1.4× 提速">GOP I/B · 1.4×</button>
+            </div>
+            <div class="spec-seg-bar" id="vid-skip-bar" style="margin-bottom:6px;">
+              <button type="button" class="spec-seg-btn active" data-vid-skip="0">CTU 关闭</button>
+              <button type="button" class="spec-seg-btn" data-vid-skip="0.5" title="静态块跳过 + Sigma 运镜护栏">CTU 平衡</button>
+              <button type="button" class="spec-seg-btn" data-vid-skip="0.7" title="静态机位/对话镜头单步 1.86× 提速">CTU 静态</button>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;">
+              <input type="checkbox" id="vid-dpb-refresh-cb" checked>
+              <span>长镜头 <code>||</code> 切节拍时刷新 DPB 锚点（道具自然退场）</span>
+            </label>
           </div>
 
           <div class="spec-footer">
@@ -6812,7 +6837,8 @@
                 <table class="doc-table">
                   <thead><tr><th>接口 / 参数</th><th>说明与推荐配置（RTX 4070 Ti SUPER 16GB 实测）</th></tr></thead>
                   <tbody>
-                    <tr><td><code>POST /v1/videos/generations</code></td><td>核心参数：<code>model</code>（<code>minimax-h3-video</code> 原生8步 | <code>minimax-h3-video-pika6</code> Pika 6步）、<code>mode</code>（<code>t2va|fl2va|ref2va</code>）、<code>width</code>/<code>height</code>（推荐 <code>896×512</code> 配合 <code>vsr_2x: true</code> 直出 <strong>1792×1024 1080P</strong>）、<code>frames</code>（24fps：<code>73</code>=3.0s / <code>124</code>=5.2s）、<code>steps</code>（Pika 6 / 原生 8）、<code>vsr_2x</code>（默认 <code>true</code>）、<code>vsr_detail</code>（<code>1.0</code>）、<code>ref_image_urls</code>（1–5 张）、<code>ref_audio_url</code>（音色克隆）、<code>stream: true</code></td></tr>
+                    <tr><td><code>POST /v1/videos/generations</code></td><td>核心参数：<code>model</code>（<code>minimax-h3-video</code> 原生8步 | <code>minimax-h3-video-pika6</code> Pika 6步）、<code>mode</code>（<code>t2va|fl2va|ref2va</code>）、<code>width</code>/<code>height</code>（推荐 <code>896×512</code>/<code>960×544</code> 配合 <code>vsr_2x: true</code> 直出 <strong>1080P</strong>）、<code>frames</code>（24fps：<code>56..725</code>，&gt;175 帧自动启用 DPB $O(1)$ 长镜头）、<code>steps</code>、<code>vsr_2x</code>、<code>md_blend</code>（<code>dpb|pin|warmup|average</code>）、<code>dpb_refresh_beat</code>、<code>codec_gop</code>（推荐 <code>4</code>）、<code>codec_skip</code>（<code>0..0.9</code>）、<code>ref_image_urls</code>、<code>ref_audio_url</code>、<code>stream: true</code></td></tr>
+                    <tr><td><strong>Codec-Native 长镜头加速</strong></td><td><strong>20s 真 1080P 一镜到底</strong>：<code>960×544 → 1920×1088</code>，<code>frames: 480</code>，<code>md_blend: "dpb"</code> + <code>dpb_refresh_beat: true</code> + <code>codec_gop: 4</code>，DiT 恒定 <strong>11.2 GiB</strong>（零 PCIe 交换），支持 <code>||</code> 多节拍剧情推进与道具自然退场。</td></tr>
                     <tr><td><strong>Agent 推荐耗时档位</strong></td><td><strong>Pika 6-Step 1080P (Ref2VA)</strong>：<code>896×512 → 1792×1024</code>，<code>73f</code> 约 <strong>81–88s</strong>（DiT 11.0 GiB），<code>124f</code> 批渲染约 <strong>124s/镜</strong>（11.5 GiB）；<strong>原生 8-Step 1080P (全模式)</strong>：<code>73f</code> 约 <strong>105s</strong>，<code>124f</code> 约 <strong>155s</strong></td></tr>
                     <tr><td><strong>短剧关键帧 &amp; 提示词范式</strong></td><td>① 先用 <code>qwen-image-2.1-turbo</code>（8步, <code>1920x1088</code>）多图融合出首帧（<code>[3D白模, 主风格锚点, 人物锚点]</code>，道具首帧在手）；② 视频提示词采用官方 6 段式英文 <code>Camera / Scene &amp; Lighting / Action / Dialogue(&lt;d&gt;[Chinese] ...&lt;/d&gt;) / Soundscape / Music: None</code>，零服饰复述、零慢词（无 <code>slowly/gently/softly/smoothly</code>）、零否定句，拼接时去首 0.25s。</td></tr>
                     <tr><td><code>POST /v1/videos/concat</code></td><td>Body <code>{"clips": ["/files/vid_1.webm", "/files/vid_2.webm"]}</code>，由 FFmpeg 合成带 <code>+faststart</code> 的完整 MP4 成片</td></tr>
@@ -7531,8 +7557,19 @@
       document.querySelectorAll("[data-vid-ratio]").forEach((b) => b.classList.toggle("active", b.dataset.vidRatio === ratio));
       document.querySelectorAll("[data-vid-frames]").forEach((b) => b.classList.toggle("active", Number(b.dataset.vidFrames) === Number(shot.frames || 73)));
       document.querySelectorAll("[data-vid-steps]").forEach((b) => b.classList.toggle("active", Number(b.dataset.vidSteps) === Number(shot.steps || 8)));
+      document.querySelectorAll("[data-vid-gop]").forEach((b) => b.classList.toggle("active", Number(b.dataset.vidGop) === Number(shot.codecGop || 0)));
+      document.querySelectorAll("[data-vid-skip]").forEach((b) => b.classList.toggle("active", Math.abs(Number(b.dataset.vidSkip) - Number(shot.codecSkip || 0)) < 1e-3));
+      if ($("vid-dpb-refresh-cb")) $("vid-dpb-refresh-cb").checked = shot.dpbRefreshBeat !== false;
       if ($("vid-pop-tier-hint")) $("vid-pop-tier-hint").textContent = entry.hint;
-      if ($("vid-pop-frames-hint")) $("vid-pop-frames-hint").textContent = `${Number(shot.frames) || 73} 帧`;
+      const curFrames = Number(shot.frames) || 73;
+      if ($("vid-pop-frames-hint")) $("vid-pop-frames-hint").textContent = curFrames > 175 ? `${curFrames} 帧 · DPB O(1) 长镜头` : `${curFrames} 帧`;
+      if ($("vid-pop-codec-hint")) {
+        const parts = [];
+        if (curFrames > 175) parts.push("DPB");
+        if (Number(shot.codecGop) > 0) parts.push(`GOP-${shot.codecGop}`);
+        if (Number(shot.codecSkip) > 0) parts.push(`CTU-${shot.codecSkip}`);
+        $("vid-pop-codec-hint").textContent = parts.length ? parts.join(" + ") : "默认全密度";
+      }
       if ($("vid-pop-base")) $("vid-pop-base").textContent = entry.vsr2x ? `DiT ${bw}×${bh} + RelayVSR 2x` : `DiT ${bw}×${bh} 直出`;
       if ($("vid-pop-out")) $("vid-pop-out").textContent = `输出 ${outW} × ${outH}`;
     }
@@ -7549,6 +7586,9 @@
       shot.vsr2x = entry.vsr2x;
       if (patch.frames != null) shot.frames = Number(patch.frames);
       if (patch.steps != null) shot.steps = Number(patch.steps);
+      if (patch.codecGop != null) shot.codecGop = Number(patch.codecGop);
+      if (patch.codecSkip != null) shot.codecSkip = Number(patch.codecSkip);
+      if (patch.dpbRefreshBeat != null) shot.dpbRefreshBeat = Boolean(patch.dpbRefreshBeat);
       syncVideoSpecPopover(shot);
       renderVideoShots();
       window.__onVideoDraftChanged?.();
@@ -7578,6 +7618,24 @@
         applyVideoSpecToShot(shot, { steps: Number(btn.dataset.vidSteps) });
       };
     });
+    document.querySelectorAll("[data-vid-gop]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { codecGop: Number(btn.dataset.vidGop) });
+      };
+    });
+    document.querySelectorAll("[data-vid-skip]").forEach((btn) => {
+      btn.onclick = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { codecSkip: Number(btn.dataset.vidSkip) });
+      };
+    });
+    if ($("vid-dpb-refresh-cb")) {
+      $("vid-dpb-refresh-cb").onchange = () => {
+        const shot = videoState.shots.find((s) => s.id === activeVidSpecShotId) || getActiveShot();
+        applyVideoSpecToShot(shot, { dpbRefreshBeat: $("vid-dpb-refresh-cb").checked });
+      };
+    }
 
     // Negative prompt CFG helper (distilled 4-step / turbo models should stay at CFG=1.0)
     function isDistilledModelSelected() {
@@ -13182,6 +13240,12 @@ console.log(speech.url, speech.duration_ms);`,
           stream: true,
         };
         if (shot.seed !== "" && Number.isFinite(Number(shot.seed))) body.seed = Number(shot.seed);
+        if (Number(body.frames) > 175) {
+          body.md_blend = "dpb";
+          body.dpb_refresh_beat = shot.dpbRefreshBeat !== false;
+        }
+        if (Number(shot.codecGop) > 0) body.codec_gop = Number(shot.codecGop);
+        if (Number(shot.codecSkip) > 0) body.codec_skip = Number(shot.codecSkip);
         if (shot.firstFrame) body.first_frame_url = shot.firstFrame;
         if (shot.lastFrame) body.last_frame_url = shot.lastFrame;
         if (shot.refImages.length > 0) body.ref_image_urls = shot.refImages;

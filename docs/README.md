@@ -6,7 +6,8 @@
 
 | 文档 | 内容摘要 | 状态 |
 | :--- | :--- | :---: |
-| [architecture.md](architecture.md) | **最新系统技术架构总览**：四层原生多引擎架构（Qwen / Z-Image / H3-Image / H3-Video / BiRefNet）、异构多模型集群调度、Encode→Denoise 拆解（QIC1 + LAN 直传）、视频工坊与浏览器 WASM 抠图 | 最新 (v0.3.0) |
+| [codec-native-h3/README.md](codec-native-h3/README.md) · [可视化页](codec-native-h3/index.html) | **Codec-Native DiT 技术论文与交互式可视化**：Dual-Slot DPB、方差守恒 CTU 动态跳过（`1.86×`）、GOP I/B 双向 MV Warping（`1.40×`）、Chunked Audio/RelayVSR 2× 与 20s 真 1080P / 2 分钟真机实测 | 最新 |
+| [architecture.md](architecture.md) | **系统技术架构总览**：四层原生多引擎架构（Qwen / Z-Image / H3-Image / H3-Video / BiRefNet）、异构多模型集群调度、Encode→Denoise 拆解（QIC1 + LAN 直传）、视频工坊与浏览器 WASM 抠图 | 已落地 |
 | [bf16-profiling-report.md](bf16-profiling-report.md) | 16 GB 消费级 Vulkan GPU 上 BF16 / Q8 / Dynamic-Q4 / 4-Step LoRA / Shader 调优全量基准测试（T2I、Edit、VRAM/KV Cache 溢出与硬件 CoopMat 探测） | 已完成 |
 | [sota-evaluation-report.md](sota-evaluation-report.md) | 10 项 SOTA 文生图与多图参考编辑综合评测报告 | 已完成 |
 | [quantization-and-api-plan.md](quantization-and-api-plan.md) | Qwen-Image-2.1 真实 `.ncnn.param` 图结构分析、W8A16 / Dynamic W4A16 量化方案、Vulkan Shader 演进与零 Python API 设计里程碑 | 已落地 |

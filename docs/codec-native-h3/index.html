@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Codec-Native DiT · 编解码原生视频生成架构技术论文与可视化实测</title>
+  <style>
+    :root {
+      --bg-light: #f8fafc;
+      --bg-dark: #090d16;
+      --surface-light: #ffffff;
+      --surface-dark: #111827;
+      --surface2-light: #f1f5f9;
+      --surface2-dark: #1e293b;
+      --border-light: #cbd5e1;
+      --border-dark: #2a374f;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #94a3b8;
+      --accent-light: #2563eb;
+      --accent-dark: #38bdf8;
+      --green-light: #15803d;
+      --green-dark: #4ade80;
+      --amber-light: #b45309;
+      --amber-dark: #fbbf24;
+      --red-light: #b91c1c;
+      --red-dark: #f87171;
+      --purple-light: #7c3aed;
+      --purple-dark: #c084fc;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface2: var(--surface2-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --green: var(--green-light);
+      --amber: var(--amber-light);
+      --red: var(--red-light);
+      --purple: var(--purple-light);
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface2: var(--surface2-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+        --green: var(--green-dark);
+        --amber: var(--amber-dark);
+        --red: var(--red-dark);
+        --purple: var(--purple-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface2: light-dark(var(--surface2-light), var(--surface2-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --green: light-dark(var(--green-light), var(--green-dark));
+        --amber: light-dark(var(--amber-light), var(--amber-dark));
+        --red: light-dark(var(--red-light), var(--red-dark));
+        --purple: light-dark(var(--purple-light), var(--purple-dark));
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.72;
+      font-size: 15.5px;
+    }
+
+    /* Top Sticky Navigation */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .nav-links {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-links a:hover {
+      color: var(--text);
+      background: var(--surface2);
+    }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 32px 20px 80px;
+    }
+
+    /* Paper Header */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 32px 28px;
+      margin-bottom: 28px;
+    }
+    .pill-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--surface2);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .pill.green { color: var(--green); }
+    .pill.purple { color: var(--purple); }
+    .pill.amber { color: var(--amber); }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+      line-height: 1.28;
+      letter-spacing: -0.015em;
+    }
+    .subtitle {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14.5px;
+      font-style: italic;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .meta-grid strong { color: var(--text); display: block; margin-bottom: 2px; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin: 22px 0 32px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-val {
+      font-size: 1.7rem;
+      font-weight: 800;
+      line-height: 1.15;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi.green .kpi-val { color: var(--green); }
+    .kpi.purple .kpi-val { color: var(--purple); }
+    .kpi.amber .kpi-val { color: var(--amber); }
+    .kpi-label {
+      margin-top: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .kpi-sub {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      margin: 0 0 16px;
+      font-size: 1.32rem;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    h2 .sec-num {
+      font-size: 0.9rem;
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    h3 {
+      margin: 22px 0 10px;
+      font-size: 1.08rem;
+      color: var(--text);
+    }
+    p { margin: 0 0 12px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--surface2);
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    }
+
+    /* Math & Callout Boxes */
+    .math-box {
+      background: var(--surface2);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 12px 0 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      overflow-x: auto;
+    }
+    .callout {
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      font-size: 14px;
+    }
+    .callout.warn { border-left: 4px solid var(--red); }
+    .callout.ok { border-left: 4px solid var(--green); }
+    .callout.info { border-left: 4px solid var(--accent); }
+
+    /* Responsive Accessible Tables (Modern Web Guidance) */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 14px 0 18px;
+      container-type: inline-size;
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13.5px;
+    }
+    caption {
+      text-align: left;
+      padding: 10px 14px;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--muted);
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+    }
+    thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--surface2);
+      color: var(--text);
+      text-align: left;
+      padding: 10px 12px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td, tbody th {
+      padding: 10px 12px;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      vertical-align: top;
+      text-align: left;
+    }
+    tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
+    tbody th {
+      font-weight: 600;
+      background: var(--surface);
+    }
+    .badge-pass {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--green);
+      background: color-mix(in srgb, var(--green) 14%, transparent);
+    }
+    .badge-fail {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--red);
+      background: color-mix(in srgb, var(--red) 14%, transparent);
+    }
+
+    /* Interactive Visualizers */
+    .viz-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin: 16px 0;
+    }
+    .viz-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .viz-title {
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .btn-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .btn[aria-pressed="true"], .btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .dpb-timeline {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 6px;
+      margin: 12px 0;
+    }
+    .beat-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 6px;
+      background: var(--surface);
+      cursor: pointer;
+      text-align: center;
+      font-size: 12px;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .beat-box:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .beat-box.active {
+      border: 2px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    }
+    .beat-box strong { display: block; font-size: 12.5px; }
+    .beat-box span { color: var(--muted); font-size: 11px; }
+    .slot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .slot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 13px;
+    }
+    .slot-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+      background: var(--surface2);
+      color: var(--accent);
+    }
+    .slot-tag.lock { color: var(--green); }
+    .slot-tag.dyn { color: var(--purple); }
+    .slot-tag.str { color: var(--amber); }
+
+    /* Figures & Lightbox */
+    figure {
+      margin: 18px 0;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .fig-trigger {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: none;
+      background: transparent;
+      cursor: zoom-in;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+    figcaption {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .zoom-hint {
+      font-size: 12px;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    /* Native Modal Dialog Lightbox (Modern Web Guidance) */
+    dialog#lightbox {
+      max-width: min(96vw, 1440px);
+      max-height: 92vh;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    dialog#lightbox::backdrop {
+      background: rgba(5, 8, 16, 0.78);
+      backdrop-filter: blur(4px);
+    }
+    .lb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .lb-head strong { font-size: 14px; }
+    .lb-img {
+      display: block;
+      max-width: 100%;
+      max-height: 78vh;
+      margin: 0 auto;
+      border-radius: 8px;
+    }
+
+    /* SVG Arch Diagram */
+    .arch-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Speedup Bar Chart */
+    .bar-row {
+      display: grid;
+      grid-template-columns: 185px 1fr 78px;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .bar-track {
+      height: 22px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 5px;
+      transition: width 0.3s ease;
+    }
+    .bar-fill.green { background: var(--green); }
+    .bar-fill.purple { background: var(--purple); }
+    .bar-fill.muted { background: var(--muted); opacity: 0.55; }
+
+    @media (max-width: 720px) {
+      .dpb-timeline { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .bar-row { grid-template-columns: 1fr; gap: 4px; }
+      section { padding: 18px 16px; }
+      .hero { padding: 20px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">Codec-Native H3 · Technical Paper</a>
+      <nav class="nav-links" aria-label="论文章节导航">
+        <a href="#abstract">摘要</a>
+        <a href="#sec1">1. 引言</a>
+        <a href="#sec2">2. 负样本排雷</a>
+        <a href="#sec3">3. 架构设计</a>
+        <a href="#sec4">4. 真机实验</a>
+        <a href="#sec5">5. 局限与展望</a>
+        <a href="./README.md">Markdown 原文</a>
+        <a href="./index.en.html" style="color:var(--accent);font-weight:600;">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <article>
+      <header class="hero">
+        <div class="pill-row">
+          <span class="pill">Training-Free Neural Codec</span>
+          <span class="pill green">O(1) VRAM · 10.97 GiB</span>
+          <span class="pill purple">Pure C++17 + Vulkan · Zero Python</span>
+          <span class="pill amber">20s 1080P &amp; 2-Min HD Verified</span>
+        </div>
+        <h1>Codec-Native DiT: 面向消费级 Vulkan GPU 的免训练 O(1) 显存 20s 1080P / 分钟级高清音画同步视频生成架构</h1>
+        <p class="subtitle">Codec-Native DiT: Training-Free Neural Video Codec Architecture for O(1)-VRAM, 20s 1080P &amp; Minute-Scale HD Audio-Video Generation on Consumer Vulkan GPUs</p>
+        <div class="meta-grid">
+          <div><strong>推理引擎</strong><code>h3-ncnn-vulkan</code> (Q4_SQ W4A8-INT8 + Vulkan SageAttention)</div>
+          <div><strong>基座模型</strong>MiniMax H3-Video (50 层联合 DiT, D=5376, 3D RoPE, 4× 3D VAE)</div>
+          <div><strong>实测显卡</strong>NVIDIA GeForce RTX 4070 Ti SUPER (16 GB VRAM, Windows WDDM)</div>
+          <div><strong>文档同步</strong>与 <a href="./README.md" style="color:var(--accent);">docs/codec-native-h3/README.md</a> 逐章 1:1 对齐</div>
+        </div>
+      </header>
+
+      <div class="kpi-grid" aria-label="核心实测指标">
+        <div class="kpi green">
+          <div class="kpi-val">10.97 GiB</div>
+          <div class="kpi-label">2 分钟 DiT 恒定显存</div>
+          <div class="kpi-sub">57 个 GOP 全程 100% 驻留，0 PCIe 交换</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">1.86×</div>
+          <div class="kpi-label">CTU 跳过步单步提速</div>
+          <div class="kpi-sub">5.44s → 2.92s · 零接缝 + 中点 P-Refresh</div>
+        </div>
+        <div class="kpi purple">
+          <div class="kpi-val">2.11× / 1.40×</div>
+          <div class="kpi-label">GOP I/B 高速运动提速</div>
+          <div class="kpi-sub">Stage-1 2.11× · 24ms 合成 13 帧双向光流 B 帧</div>
+        </div>
+        <div class="kpi amber">
+          <div class="kpi-val">120.625 s</div>
+          <div class="kpi-label">真机一镜到底成片</div>
+          <div class="kpi-sub">2,895 帧 · 8 场景节拍 · 1280×768 音画同步</div>
+        </div>
+      </div>
+
+      <!-- Abstract -->
+      <section id="abstract">
+        <h2><span class="sec-num">00</span>摘要 (Abstract)</h2>
+        <p>当前主流视频 Diffusion Transformer（DiT）即便配合 4× 时间压缩的 3D VAE，在编解码视角下依然像隐空间里的 <strong>“高级版 MJPEG”</strong>：无论静态背景还是剧烈动作，均以均匀 Patch 网格将每一帧从纯噪声全量去噪，忽视了视频信号高达 90% 以上的时空冗余，同时在长视频下遭遇 O(T²) 显存爆炸与 10 秒后严重的身份漂移。</p>
+        <p>本文提出 <strong>Codec-Native H3</strong>——一套 <strong>100% 免训练（Training-Free）</strong> 的推理引擎架构重构方案，将现代视频编解码标准（H.265/HEVC 与 AV1）的四大核心数学机制神经化并下沉至预训练 Rectified Flow 视频 DiT 的隐空间，无需重训权重、零 Python 依赖，在单卡 16 GB 消费级显卡上实现了 <strong>20 秒真 1080P（1920×1088）</strong> 与 <strong>2 分钟（120.625s / 2,895 帧）1280×768</strong> 音画同步一镜到底生成。</p>
+      </section>
+
+      <!-- Section 1 -->
+      <section id="sec1">
+        <h2><span class="sec-num">01</span>引言与动机 (Introduction &amp; Motivation)</h2>
+        <p>直接让 AI 输出原始 H.264/AV1 比特流会因非刚体形变（水花、火焰、发丝）与硬解码器误差雪崩而失效；真正的破局点是将编解码的数学结构<strong>神经化并下沉到连续隐空间</strong>，同时严格守住预训练 DiT 与 3D VAE 的分布边界。</p>
+        <div tabindex="0" role="region" aria-labelledby="cap-paradigm" class="table-wrapper">
+          <table>
+            <caption id="cap-paradigm">表 1：传统视频编解码机制向 Codec-Native H3 免训练生成范式的映射</caption>
+            <thead>
+              <tr>
+                <th scope="col">传统视频编解码机制 (H.265 / AV1)</th>
+                <th scope="col">当前视频 DiT 的核心痛点</th>
+                <th scope="col">Codec-Native H3 神经编解码范式（免训练）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">帧间预测（I/P/B 帧 + MV + 残差）</th>
+                <td>每帧从纯噪声全量去噪，重复绘制平移物体与背景</td>
+                <td><strong>GOP I/B 时间金字塔 + 24-ch 隐空间双向 MV Warping</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">CTU 自适应四叉树 + Skip 模式</th>
+                <td>均匀 Patch 网格，静态墙面与复杂人脸消耗同等算力</td>
+                <td><strong>方差守恒 CTU 动态跳过 + Rectified Flow 速度复用</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">DPB 解码参考帧缓存池</th>
+                <td>长视频依赖 O(T²) 全局注意力或 10 秒后漂移的滑窗</td>
+                <td><strong>双槽 DPB（Slot-0 永久身份 + Slot-1 动态场景 + STR）</strong></td>
+              </tr>
+              <tr>
+                <th scope="row">流式码流解码</th>
+                <td>&gt;30 秒长视频在 Audio VAE / VSR 关键帧处瞬间 OOM</td>
+                <td><strong>分块 Audio VAE + 分块 RelayVSR 2× + GOP 断点续传</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Section 2 -->
+      <section id="sec2">
+        <h2><span class="sec-num">02</span>负样本发现与物理边界分析 (Negative Results &amp; Boundary Analysis)</h2>
+
+        <h3>2.1 50 层视频 KV Cache 的显存墙</h3>
+        <p>直觉上容易想到用 <code>ReferenceKVCache</code> 跨步缓存静态视频块的 K/V。但对 H3（50 层、56 heads、d=128、FP16 K+V）：</p>
+        <div class="math-box">VRAM_KV(N) = N × 50 × (2 × 56 × 128 × 2 bytes) ≈ 1.367 MiB / token</div>
+        <div class="callout warn">
+          <strong>排雷结论 1：</strong>缓存 6,000 个静态视频 token 就需要 <strong>8.2 GiB</strong> 显存，16 GB 显卡瞬间溢出；且视频 token 处于双向自注意力下，跨步缓存 K/V 会产生语义漂移。因此<strong>绝不为视频主体跨步缓存 50 层 K/V</strong>，而是直接将冗余 token 移出 50 层计算序列，仅对紧凑锚点（≤288 tokens）保留跨窗口参考。
+        </div>
+
+        <h3>2.2 朴素 CTU 均值池化的“噪声方差坍缩定理”</h3>
+        <p>第一版 CTU 原型将静态 2×2 token 块（64×64 像素）求平均送入 DiT 并广播预测速度，实测立即出现满屏 64×64 块状破碎噪点。其精确数学根因为：</p>
+        <div class="math-box">x̄_σ = (1 - σ)·x̄_0 + σ · (1/4 · Σ_{m=1..4} ε^(m))   ⇒   Var(ε̄) = 1/4,  Std(ε̄) = 0.5  (SNR/AdaLN 严重错配!)</div>
+        <div class="callout ok">
+          <strong>设计铁律 2（方差守恒）：</strong>严禁对进入 DiT 的带噪 token 做空间平均。静态 CTU 保留 <strong>1 个未平均原始代表 token r₀</strong>（Var(ε) ≡ 1.0），其余 3 个静态 sibling 复用各自缓存的逐 token Rectified Flow 速度并叠加阻尼一阶局部漂移补偿，彻底抵消每个 token 自身的独立噪声 ε^(m)。
+        </div>
+
+        <h3>2.3 同帧非均匀时间步与人脸像素预算下限</h3>
+        <ul>
+          <li><strong>全程 Uniform t 铁律</strong>：未经过 token-wise t 训练的预训练权重在同帧不同 t 交界处会产生 AdaLN 尺度跳变与块伪影。所有自由 token 严格保持统一 t，用 Rectified Flow 加噪 <code>x_σ = (1-σ)x_0 + σ·ε</code> 维持同分布。</li>
+          <li><strong>人脸 Token 预算</strong>：在 16× 空间 VAE + 2×2 patchify 下，<code>768×448</code> 全身远景中人脸宽仅 ~35 px（约 <strong>1 个 DiT token</strong>），信息论上无法承载清晰五官。借 DPB 将原生分辨率拉升至 <code>960×544</code> 并配合半身中近景运镜，即可获得电影级锐利五官。</li>
+        </ul>
+      </section>
+
+      <!-- Section 3 -->
+      <section id="sec3">
+        <h2><span class="sec-num">03</span>系统架构设计 (Architecture: Codec-Native H3)</h2>
+
+        <!-- Architecture SVG Diagram -->
+        <div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">图 1：Codec-Native H3 端到端 O(1) 显存神经流式解码架构</span>
+            <span style="font-size:12px;color:var(--muted);">纯 C++17 + Vulkan · 16 GB 单卡全栈驻留</span>
+          </div>
+          <svg class="arch-svg" viewBox="0 0 980 285" role="img" aria-label="Codec-Native H3 端到端系统架构图">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+              </marker>
+            </defs>
+            <g fill="none" stroke="var(--border)" stroke-width="1.5">
+              <!-- Container GOP -->
+              <rect x="215" y="16" width="505" height="252" rx="12" stroke="var(--accent)" stroke-dasharray="6 4" fill="color-mix(in srgb, var(--accent) 4%, transparent)" />
+            </g>
+            <text x="230" y="38" fill="var(--accent)" font-size="12" font-weight="700">Per-GOP 流式解码循环 (56–73 帧 · O(1) VRAM ≈ 10.97 GiB)</text>
+
+            <!-- Node: Prompt -->
+            <rect x="16" y="88" width="165" height="92" rx="10" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="98" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">多节拍 '||' 脚本</text>
+            <text x="98" y="135" text-anchor="middle" fill="var(--muted)" font-size="11">Text / Vision Encoder</text>
+            <text x="98" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">可选参考图 / 音色</text>
+
+            <!-- Node: Dual-Slot DPB -->
+            <rect x="235" y="54" width="465" height="44" rx="8" fill="var(--surface)" stroke="var(--green)" stroke-width="1.5" />
+            <text x="467" y="74" text-anchor="middle" fill="var(--green)" font-size="12" font-weight="700">Dual-Slot DPB: Slot-0 永久 ID-LTP (135t) + Slot-1 动态 Scene-LTP (135t) + STR</text>
+            <text x="467" y="90" text-anchor="middle" fill="var(--muted)" font-size="10.5">原生有界 ref2va 3D RoPE · 跨 Beat 刷新 Slot-1 释放旧道具，Slot-0 永不覆写</text>
+
+            <!-- Node: Stage 1 -->
+            <rect x="235" y="114" width="142" height="74" rx="8" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.5" />
+            <text x="306" y="136" text-anchor="middle" fill="var(--purple)" font-size="12" font-weight="700">Stage 1: GOP-I</text>
+            <text x="306" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">半帧率 I 锚点</text>
+            <text x="306" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">单步 2.11× 提速</text>
+
+            <!-- Node: Stage 2 -->
+            <rect x="396" y="114" width="142" height="74" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="467" y="136" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Stage 2: MV Warp</text>
+            <text x="467" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">24-ch 双向块匹配</text>
+            <text x="467" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">24ms 合成 B 帧</text>
+
+            <!-- Node: Stage 3 -->
+            <rect x="557" y="114" width="143" height="74" rx="8" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.5" />
+            <text x="628" y="136" text-anchor="middle" fill="var(--amber)" font-size="12" font-weight="700">Stage 3: 精修+CTU</text>
+            <text x="628" y="154" text-anchor="middle" fill="var(--muted)" font-size="11">全帧率残差 + 跳过</text>
+            <text x="628" y="172" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">中点 P-Refresh</text>
+
+            <!-- Node: Checkpoint -->
+            <rect x="235" y="206" width="465" height="44" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="467" y="226" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">GOP 级原子断点续传 (dpb_state.bin)</text>
+            <text x="467" y="242" text-anchor="middle" fill="var(--muted)" font-size="10.5">每窗自动落盘 video/audio 潜帧与双槽 LTP · 中断秒级续跑</text>
+
+            <!-- Post-Processing Right Column -->
+            <rect x="756" y="28" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="860" y="52" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Chunked Audio VAE</text>
+            <text x="860" y="72" text-anchor="middle" fill="var(--green)" font-size="11">15s 分块 + 0.6s 交叉 · 284 MiB</text>
+
+            <rect x="756" y="110" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="860" y="134" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Streaming Video VAE</text>
+            <text x="860" y="154" text-anchor="middle" fill="var(--green)" font-size="11">17 帧流式分块 · 1,995 MiB</text>
+
+            <rect x="756" y="192" width="208" height="62" rx="9" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" />
+            <text x="860" y="216" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Chunked RelayVSR 2×</text>
+            <text x="860" y="236" text-anchor="middle" fill="var(--muted)" font-size="11">361f / 25 关键帧 · ~6.8 GB</text>
+
+            <!-- Connectors -->
+            <g stroke="var(--muted)" stroke-width="1.6" fill="none" color="var(--muted)" marker-end="url(#arrow)">
+              <line x1="181" y1="134" x2="213" y2="134" />
+              <line x1="377" y1="151" x2="394" y2="151" />
+              <line x1="538" y1="151" x2="555" y2="151" />
+              <line x1="720" y1="74" x2="754" y2="59" />
+              <line x1="720" y1="141" x2="754" y2="141" />
+              <line x1="860" y1="172" x2="860" y2="190" />
+            </g>
+          </svg>
+        </div>
+
+        <h3>3.1 双槽 DPB 交互式时间轴演示（点击任意 Beat 观察双槽变化）</h3>
+        <div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">2 分钟（57 GOP / 8 节拍）Dual-Slot DPB 状态模拟器</span>
+            <span id="dpb-sim-meta" style="font-size:12px;color:var(--muted);">当前：Beat 1 · 室外雨巷</span>
+          </div>
+          <div class="dpb-timeline" id="dpb-timeline" role="group" aria-label="选择 2 分钟长镜头的 8 个节拍"></div>
+          <div class="slot-grid">
+            <div class="slot-card">
+              <span class="slot-tag lock">Slot-0 · 永久身份槽 (ID-LTP)</span>
+              <div id="slot0-desc">锁定第 0 帧：东亚女子高髻发饰、左肩粉白花卉深靛蓝和服、米黄腰带（135 tokens，57 个 GOP 全程永不覆写）。</div>
+            </div>
+            <div class="slot-card">
+              <span class="slot-tag dyn">Slot-1 · 动态场景槽 (Scene-LTP)</span>
+              <div id="slot1-desc">初始化同第 0 帧：京都雨夜灯笼巷 + 米黄竹骨油纸伞（135 tokens）。</div>
+            </div>
+            <div class="slot-card">
+              <span class="slot-tag str">STR · 短期运动槽 (Pinned History)</span>
+              <div id="str-desc">Window 1 为首窗，无前置 STR；后续窗口钉住上一 GOP 尾 17 帧干净历史（t=0.999）。</div>
+            </div>
+          </div>
+        </div>
+
+        <h3>3.2 方差守恒 CTU 动态跳过（<code>--codec-skip</code>）</h3>
+        <p>在 <code>CtuPlan</code>（<code>pipeline.cpp</code>）中：首 2 步与末 1 步全密度，步数 ≥7 时在中点执行全密度 <strong>P-Refresh</strong>；中间步按 <code>τ_skip = min(Q_q(E_rel), 0.22 + 0.32σ)</code> 钳制跳过阈值并外扩 4 邻域 Halo。静态 64×64 CTU 保留 1 个未平均代表 token <code>r₀</code>，其余 3 个静态 sibling 复用逐 token 速度缓存并叠加 <code>0.5×(v_new(r₀) - v_cached(r₀))</code> 阻尼校准。</p>
+
+        <h3>3.3 GOP I/B 时间金字塔与 24-ch 隐空间双向 MV Warping（<code>--codec-gop N</code>）</h3>
+        <p>实现于 <code>latent_motion.cpp</code> 并融合进单镜头与 DPB 双路径：Stage 1 抽取半帧率偶数 I 锚点并保留原位 3D RoPE 时间戳（单步提速 <strong>2.11×</strong>）；Stage 2 在 24 通道潜帧上做 2×2 宏块双向块匹配（搜索半径 ±3 潜像素 = ±48 像素）+ 3×3 中值滤波 + 遮挡置信度平滑融合，仅耗时 <strong>24.4 ms</strong> 合成 13 个 B 帧并复用原噪声投影至统一 <code>sigma_join</code>；Stage 3 执行全帧率残差精修。</p>
+
+        <h3>3.4 分钟级流式后处理与容错设施</h3>
+        <ul>
+          <li><strong>Chunked Audio VAE</strong>（<code>audio_vae.cpp</code>）：超过 15 秒（600 潜帧）自动分块解码 + 0.6s 线性 crossfade，显存恒定 <code>284 MiB</code>。</li>
+          <li><strong>Chunked RelayVSR 2×</strong>（<code>pipeline.cpp</code>）：超过 481 帧按 361 帧（25 Wan 关键帧）共享边界关键帧分块超分并立即释放已超分 LQ 帧，消灭 193-keyframe OOM。</li>
+          <li><strong>DWD RAM 护栏 &amp; GOP Checkpoint</strong>（<code>--checkpoint-dir</code>）：超 12 万视频 token 自动旁路巨型全片 <code>dwd_hidden</code>；每 GOP 原子落盘 <code>dpb_state.bin</code> 支持中断秒续。</li>
+        </ul>
+      </section>
+
+      <!-- Section 4 -->
+      <section id="sec4">
+        <h2><span class="sec-num">04</span>实验评估与视觉证据 (Experiments &amp; Ablations)</h2>
+        <p>所有基准均在单卡 <strong>NVIDIA GeForce RTX 4070 Ti SUPER (16 GB)</strong> 上使用 <code>models/h3-turbo8-q4sq</code>（8 步 <code>res_multistep</code>，Q4_SQ 4.26 bpw，Vulkan SageAttention）实测完成。<strong>点击任意实测图可打开全屏灯箱放大检验细节。</strong></p>
+
+        <!-- Speedup Visual Chart -->
+        <div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">单步 / 总 DiT 耗时加速直观对比（768×448 · 90 帧 · 8 步）</span>
+          </div>
+          <div class="bar-row">
+            <span>静态基线 (全密度 8 步)</span>
+            <div class="bar-track"><div class="bar-fill muted" style="width:95%;"></div></div>
+            <strong>45.62 s</strong>
+          </div>
+          <div class="bar-row">
+            <span>CTU v4 (+中点 P-Refresh)</span>
+            <div class="bar-track"><div class="bar-fill green" style="width:74%;"></div></div>
+            <strong>35.64 s</strong>
+          </div>
+          <div class="bar-row">
+            <span>高速奔马基线 (全密度 8 步)</span>
+            <div class="bar-track"><div class="bar-fill muted" style="width:100%;"></div></div>
+            <strong>48.00 s</strong>
+          </div>
+          <div class="bar-row">
+            <span>GOP I/B 金字塔 (codec-gop 4)</span>
+            <div class="bar-track"><div class="bar-fill purple" style="width:71.7%;"></div></div>
+            <strong>34.41 s</strong>
+          </div>
+        </div>
+
+        <h3>4.1 实验一：CTU 动态跳过消融与画质对比</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp1" class="table-wrapper">
+          <table>
+            <caption id="cap-exp1">表 2：768×448 / 90 帧静态茶室镜头 CTU 消融实验（seed=42）</caption>
+            <thead>
+              <tr>
+                <th scope="col">实验方案</th>
+                <th scope="col">中间步 Token</th>
+                <th scope="col">中间步单步耗时</th>
+                <th scope="col">DiT 总耗时</th>
+                <th scope="col">肉眼抽帧质检</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Baseline (<code>--codec-skip 0</code>)</th>
+                <td>9,072</td>
+                <td>5.44 s</td>
+                <td>45.62 s (1.00×)</td>
+                <td>全密度基准</td>
+              </tr>
+              <tr>
+                <th scope="row">朴素 2×2 均值池化 (v1)</th>
+                <td>5,115 (-43.6%)</td>
+                <td>2.94 s (1.85×)</td>
+                <td>32.96 s (1.38×)</td>
+                <td><span class="badge-fail">FAIL</span> 64×64 块状噪点（方差坍缩）</td>
+              </tr>
+              <tr>
+                <th scope="row">方差守恒 CTU (v2)</th>
+                <td>5,115 (-43.6%)</td>
+                <td>2.93 s (1.86×)</td>
+                <td>32.84 s (1.39×)</td>
+                <td><span class="badge-pass">PASS</span> 纹理锐利、零接缝</td>
+              </tr>
+              <tr>
+                <th scope="row"><strong>+ σ-护栏 + 中点 P-Refresh (v4)</strong></th>
+                <td><strong>5,115 (-43.6%)</strong></td>
+                <td><strong>2.92 s (1.86×)</strong></td>
+                <td><strong>35.64 s (1.28×)</strong></td>
+                <td><span class="badge-pass">PASS</span> 光照/顶灯高度贴合基线</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp1_ctu_compare_v4.png" data-lightbox-title="实验一：左 全密度基线 (45.62s) vs 右 方差守恒 CTU v4 + 中点 P-Refresh (35.64s)">
+            <img src="./assets/exp1_ctu_compare_v4.png" alt="实验一：CTU v4 与全密度基线左右对比抽帧图" loading="lazy" />
+          </button>
+          <figcaption>
+            <span><strong>图 2（实验一）</strong>：左 100% 全密度基线（45.62 s）vs 右 方差守恒 CTU v4 + 中点 P-Refresh（35.64 s，跳过步单步 1.86× 提速）。</span>
+            <span class="zoom-hint">点击放大原图 🔍</span>
+          </figcaption>
+        </figure>
+
+        <h3>4.2 实验二：GOP I/B 时间金字塔在全帧高速动作上的实测</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp2" class="table-wrapper">
+          <table>
+            <caption id="cap-exp2">表 3：768×448 / 90 帧高速海滩奔马跟拍镜头 GOP I/B 对比（seed=42）</caption>
+            <thead>
+              <tr>
+                <th scope="col">方案</th>
+                <th scope="col">Stage-1 Token</th>
+                <th scope="col">Stage-1 单步耗时</th>
+                <th scope="col">13 帧 MV Warp 耗时</th>
+                <th scope="col">DiT 总耗时</th>
+                <th scope="col">总加速比</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Baseline (<code>--codec-gop 0</code>)</th>
+                <td>9,072</td>
+                <td>5.71 s</td>
+                <td>—</td>
+                <td>48.00 s</td>
+                <td>1.00×</td>
+              </tr>
+              <tr>
+                <th scope="row"><strong>GOP I/B (<code>--codec-gop 4</code>)</strong></th>
+                <td><strong>4,704 (-48.1%)</strong></td>
+                <td><strong>2.70 s (2.11×)</strong></td>
+                <td><strong>24.41 ms</strong> (avg MV 0.86)</td>
+                <td><strong>34.41 s</strong></td>
+                <td><span class="badge-pass">1.40×</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp2_gop_compare.png" data-lightbox-title="实验二：左 高速奔马基线 (48.00s) vs 右 GOP I/B 金字塔 + 24-ch 双向 MV Warping (34.41s)">
+            <img src="./assets/exp2_gop_compare.png" alt="实验二：高速海滩奔马 GOP I/B 与全密度基线对比" loading="lazy" />
+          </button>
+          <figcaption>
+            <span><strong>图 3（实验二）</strong>：左 基线（48.00 s）vs 右 GOP I/B（34.41 s，1.40× 提速）——四条马腿解剖精准、零多腿零残影、湿沙滩倒影同步。</span>
+            <span class="zoom-hint">点击放大原图 🔍</span>
+          </figcaption>
+        </figure>
+
+        <h3>4.3 实验三：20 秒真 1080P（1920×1088）一镜到底与动态 LTP 刷新</h3>
+        <p>原生 <code>960×544</code> × 481 帧 + <code>--md-window 56 --md-overlap 13 --md-blend dpb --dpb-refresh-beat --codec-gop 4</code> + <code>RelayVSR 2×</code> 直出 <strong>1920×1088</strong>：DiT 显存恒定 <strong>11,163 MiB</strong>（14 个 GOP 全程 100% 驻留），单窗恒定 <strong>38.22–38.41 s</strong>，进门后油纸伞 100% 干净退场，结尾 19.4s 特写眉眼锐利。</p>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp3_kyoto_20s_1080p_grid.png" data-lightbox-title="实验三：20 秒 1920×1088 真 1080P 一镜到底 6 帧巡检图">
+            <img src="./assets/exp3_kyoto_20s_1080p_grid.png" alt="实验三：20 秒 1920x1088 真 1080P 一镜到底 6 帧巡检图" loading="lazy" />
+          </button>
+          <figcaption>
+            <span><strong>图 4（实验三）</strong>：20 秒真 1080P（1920×1088）跨 14 个 GOP 与 3 次动态 LTP 刷新——图 4–6 进茶屋后油纸伞彻底消失，五官高清锐利。</span>
+            <span class="zoom-hint">点击放大原图 🔍</span>
+          </figcaption>
+        </figure>
+
+        <h3>4.4 实验四：真·2 分钟（120.625s / 2,895 帧）全链路端到端压测</h3>
+        <div tabindex="0" role="region" aria-labelledby="cap-exp4" class="table-wrapper">
+          <table>
+            <caption id="cap-exp4">表 4：2 分钟（2,895 帧 / 57 GOP / 8 节拍）1280×768 端到端压测实测数据</caption>
+            <thead>
+              <tr>
+                <th scope="col">流水线阶段</th>
+                <th scope="col">2 分钟真机实测指标</th>
+                <th scope="col">显存 / 内存表现</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">DiT (57 个 GOP 窗口)</th>
+                <td>单窗全程恒定 <strong>21.75–22.36 s / GOP</strong></td>
+                <td><strong>10,967 MiB VRAM</strong>（O(1) 驻留，0 交换）</td>
+              </tr>
+              <tr>
+                <th scope="row">Dual-Slot DPB 锚点</th>
+                <td>Slot-0 永锁 + 7 次 Beat 刷新 Slot-1</td>
+                <td>270 tokens（KV 上限 369 MiB）</td>
+              </tr>
+              <tr>
+                <th scope="row">Chunked Audio VAE</th>
+                <td>120.625s 立体声分块无损解码（ffprobe 验证）</td>
+                <td><strong>284 MiB VRAM</strong>（O(1)）</td>
+              </tr>
+              <tr>
+                <th scope="row">Streaming Video VAE</th>
+                <td>170 块流式解码，GPU 耗时 245.13 s</td>
+                <td><strong>1,995 MiB VRAM</strong>（O(1)）</td>
+              </tr>
+              <tr>
+                <th scope="row">Chunked RelayVSR 2×</th>
+                <td>9 个分块（361f / 25 关键帧，~34–39 s/块）</td>
+                <td><strong>~6.8 GB 实时 VRAM</strong>（彻底消灭 OOM）</td>
+              </tr>
+              <tr>
+                <th scope="row">端到端总计</th>
+                <td><strong>1,889.22 s（31.5 分钟）出 101.2 MB 成片</strong></td>
+                <td><span class="badge-pass">0 报错 · 0 OOM · 62°C</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <button type="button" class="fig-trigger" data-lightbox-src="./assets/exp4_kyoto_2min_12grid.png" data-lightbox-title="实验四：2 分钟 (120.625s / 2895 帧) 1280×768 跨 57 GOP 12 帧全景闭环图">
+            <img src="./assets/exp4_kyoto_2min_12grid.png" alt="实验四：2 分钟 2895 帧 12 帧全景闭环巡检图" loading="lazy" />
+          </button>
+          <figcaption>
+            <span><strong>图 5（实验四）</strong>：0.5s → 119.2s 全程 12 帧巡检——第 2 行室内喝茶零伞穿帮，第 3 行重回雨巷第 119 秒与第 0.5 秒 100% 闭环。</span>
+            <span class="zoom-hint">点击放大原图 🔍</span>
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Section 5 -->
+      <section id="sec5">
+        <h2><span class="sec-num">05</span>局限性与未来展望 (Limitations &amp; Future Work)</h2>
+        <ol>
+          <li><strong>Beat 切换帧遮挡敏感性</strong>：若某 Beat 末尾帧恰好拍到人物背影或重度遮挡，Slot-1 Scene-LTP 刷新后的空间构图引导会偏弱（由 Slot-0 ID-LTP 兜底身份）。</li>
+          <li><strong>极少步数蒸馏模型收益上限</strong>：4 步蒸馏模型中间步仅 1 步，CTU Skip 收益有限（但 GOP I/B 在 4–6 步下仍有效）。</li>
+          <li><strong>分钟级交互体验升级</strong>：未来将在 <code>ncnn-image-studio</code> 集群上探索 GOP 级实时流式预览推送、Vulkan 着色器版隐空间光流与多卡流水线并行 GOP 解码，将 2 分钟高清成片压缩至 10 分钟以内。</li>
+        </ol>
+      </section>
+    </article>
+  </main>
+
+  <!-- Native Modal Lightbox with Declarative Light-Dismiss + Safari Fallback -->
+  <dialog id="lightbox" closedby="any" aria-labelledby="lb-title">
+    <div class="lb-head">
+      <strong id="lb-title">原图预览</strong>
+      <button type="button" class="btn" id="lb-close">关闭 (Esc)</button>
+    </div>
+    <img id="lb-img" class="lb-img" src="" alt="" />
+  </dialog>
+
+  <script>
+    // 1. Interactive 8-Beat Dual-Slot DPB Timeline Simulator (Aligned with Experiment 4)
+    const BEATS = [
+      { id: 1, time: "0–15s", title: "雨巷撑伞", gop: "Win 1–8", scene: "京都雨夜灯笼巷 · 手撑米黄油纸伞（初始锁定）", str: "首窗建立初始运动场，后续窗钉住尾 17 帧干净历史" },
+      { id: 2, time: "15–30s", title: "门前收伞", gop: "Win 9–15", scene: "Beat 1→2 刷新 Slot-1 (潜帧 126)：茶屋灯笼门廊，收拢油纸伞", str: "钉住 Win 8 尾 17 帧，丝滑衔接停步收伞动作" },
+      { id: 3, time: "30–45s", title: "推门入室", gop: "Win 16–22", scene: "Beat 2→3 刷新 Slot-1 (潜帧 231)：空手推开障子门，油纸伞彻底退场", str: "钉住门廊收伞尾帧，暖黄烛光自然涌入画面" },
+      { id: 4, time: "45–60s", title: "跪坐沏茶", gop: "Win 23–29", scene: "Beat 3→4 刷新 Slot-1 (潜帧 336)：室内榻榻米茶桌 + 烛光倒茶，零伞穿帮", str: "钉住步入室内尾帧，茶壶水流与手部动作连贯" },
+      { id: 5, time: "60–75s", title: "近景品茗", gop: "Win 30–36", scene: "Beat 4→5 刷新 Slot-1 (潜帧 441)：面部大特写捧杯微笑，轻烟袅袅", str: "钉住倒茶尾帧，Slot-0 ID-LTP 锁死眉眼与发髻" },
+      { id: 6, time: "75–90s", title: "开窗望竹", gop: "Win 37–43", scene: "Beat 5→6 刷新 Slot-1 (潜帧 546)：推开庭院拉门，冷蓝竹林暮雨重现", str: "钉住室内特写尾帧，平滑切回中景运镜" },
+      { id: 7, time: "90–105s", title: "廊下听雨", gop: "Win 44–50", scene: "Beat 6→7 刷新 Slot-1 (潜帧 651)：木廊雨滴与红灯笼，冷暖光影交汇", str: "钉住开窗尾帧，雨丝轨迹与侧颜流畅过渡" },
+      { id: 8, time: "105–120s", title: "雨巷闭环", gop: "Win 51–57", scene: "Beat 7→8 刷新 Slot-1 (潜帧 756)：重回京都雨巷缓拉远景，与第 0.5s 100% 闭环", str: "第 57/57 GOP 仍由 Slot-0 ID-LTP 死守主角五官与靛蓝花卉和服" }
+    ];
+
+    const timelineEl = document.getElementById("dpb-timeline");
+    const metaEl = document.getElementById("dpb-sim-meta");
+    const slot1El = document.getElementById("slot1-desc");
+    const strEl = document.getElementById("str-desc");
+
+    function selectBeat(idx) {
+      const b = BEATS[idx];
+      metaEl.textContent = `当前：Beat ${b.id}/8 · ${b.time} (${b.gop})`;
+      slot1El.textContent = b.scene;
+      strEl.textContent = b.str;
+      timelineEl.querySelectorAll(".beat-box").forEach((el, i) => {
+        el.classList.toggle("active", i === idx);
+        el.setAttribute("aria-pressed", String(i === idx));
+      });
+    }
+
+    BEATS.forEach((b, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "beat-box" + (i === 0 ? " active" : "");
+      btn.setAttribute("aria-pressed", String(i === 0));
+      btn.innerHTML = `<strong>B${b.id} · ${b.title}</strong><span>${b.time}</span>`;
+      btn.addEventListener("click", () => selectBeat(i));
+      timelineEl.appendChild(btn);
+    });
+    selectBeat(0);
+
+    // 2. Native Modal Lightbox + Safari closedby Fallback (Modern Web Guidance)
+    const dialog = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lb-img");
+    const lbTitle = document.getElementById("lb-title");
+    document.getElementById("lb-close").addEventListener("click", () => dialog.close());
+
+    document.querySelectorAll("[data-lightbox-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lbImg.src = btn.dataset.lightboxSrc;
+        lbImg.alt = btn.dataset.lightboxTitle || "";
+        lbTitle.textContent = btn.dataset.lightboxTitle || "原图预览";
+        dialog.showModal();
+      });
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
+  </script>
+</body>
+</html>

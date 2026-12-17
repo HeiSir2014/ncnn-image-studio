@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ServerConfig } from "../config";
 import type {
+  H3VideoMdBlend,
   H3VideoMode,
   H3VideoSampler,
   VideoGenerateOptions,
@@ -71,6 +72,12 @@ async function parseVideoRequest(
   let useLatentUpscaler: boolean | undefined;
   let useRelayVsr2x: boolean | undefined;
   let vsrDetail: number | undefined;
+  let mdWindow: number | undefined;
+  let mdOverlap: number | undefined;
+  let mdBlend: H3VideoMdBlend | undefined;
+  let dpbRefreshBeat: boolean | undefined;
+  let codecSkip: number | undefined;
+  let codecGop: number | undefined;
   let firstFrameBuffer: Buffer | undefined;
   let lastFrameBuffer: Buffer | undefined;
   const refImageBuffers: Buffer[] = [];
@@ -137,6 +144,26 @@ async function parseVideoRequest(
     }
     if (form.get("vsr_detail") !== null && String(form.get("vsr_detail")).trim() !== "") {
       vsrDetail = Number(form.get("vsr_detail"));
+    }
+    if (form.get("md_window") !== null && String(form.get("md_window")).trim() !== "") {
+      mdWindow = Number(form.get("md_window"));
+    }
+    if (form.get("md_overlap") !== null && String(form.get("md_overlap")).trim() !== "") {
+      mdOverlap = Number(form.get("md_overlap"));
+    }
+    const rawMdBlend = String(form.get("md_blend") ?? "").trim().toLowerCase();
+    if (rawMdBlend === "pin" || rawMdBlend === "dpb" || rawMdBlend === "warmup" || rawMdBlend === "average") {
+      mdBlend = rawMdBlend;
+    }
+    if (form.get("dpb_refresh_beat") !== null) {
+      const raw = String(form.get("dpb_refresh_beat")).toLowerCase();
+      dpbRefreshBeat = raw === "true" || raw === "1";
+    }
+    if (form.get("codec_skip") !== null && String(form.get("codec_skip")).trim() !== "") {
+      codecSkip = Number(form.get("codec_skip"));
+    }
+    if (form.get("codec_gop") !== null && String(form.get("codec_gop")).trim() !== "") {
+      codecGop = Number(form.get("codec_gop"));
     }
     const fAudio = form.get("ref_audio");
     if (fAudio instanceof File && fAudio.size > 0) {
@@ -230,6 +257,14 @@ async function parseVideoRequest(
     if (typeof body.sigmas === "string" && body.sigmas.trim()) sigmas = body.sigmas.trim();
     if (typeof body.vsr_2x === "boolean") useRelayVsr2x = body.vsr_2x;
     if (typeof body.vsr_detail === "number") vsrDetail = body.vsr_detail;
+    if (typeof body.md_window === "number") mdWindow = body.md_window;
+    if (typeof body.md_overlap === "number") mdOverlap = body.md_overlap;
+    if (body.md_blend === "pin" || body.md_blend === "dpb" || body.md_blend === "warmup" || body.md_blend === "average") {
+      mdBlend = body.md_blend;
+    }
+    if (typeof body.dpb_refresh_beat === "boolean") dpbRefreshBeat = body.dpb_refresh_beat;
+    if (typeof body.codec_skip === "number") codecSkip = body.codec_skip;
+    if (typeof body.codec_gop === "number") codecGop = body.codec_gop;
     if (body.stream === true) stream = true;
 
     const firstUrl = typeof body.first_frame_url === "string"
@@ -301,6 +336,12 @@ async function parseVideoRequest(
       useLatentUpscaler,
       useRelayVsr2x,
       vsrDetail,
+      mdWindow,
+      mdOverlap,
+      mdBlend,
+      dpbRefreshBeat,
+      codecSkip,
+      codecGop,
       firstFrameBuffer,
       lastFrameBuffer,
       refImageBuffers: refImageBuffers.length > 0 ? refImageBuffers : undefined,
