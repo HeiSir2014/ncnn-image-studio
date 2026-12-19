@@ -47,6 +47,7 @@ export interface VideoGenerateOptions {
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
   refAudioBuffer?: Buffer;
+  jobId?: string;
   onProgress?: (ev: VideoProgressEvent) => void;
   signal?: AbortSignal;
 }
@@ -315,24 +316,47 @@ export class H3VideoRunner implements VideoRunner {
           ? Math.floor(options.mdOverlap)
           : 0;
       let mdBlend: H3VideoMdBlend | undefined = options.mdBlend;
+      const hasMultiBeats = options.prompt.includes("||");
       // Auto-engage DPB O(1) streaming GOP when generating long takes (>175f / >7.3s) without an explicit window.
+      // Use native 5s full-attention windows (121f) on <=550k-px canvases (e.g. 544x960 / 960x544 / 832x480)
+      // to eliminate 1.4s short-window action repetition while staying 100% resident in 16 GB VRAM.
       if (frames > 175 && mdWindow === 0) {
-        const isHighRes = width * height >= 900 * 500;
-        mdWindow = isHighRes ? 56 : 73;
-        if (mdOverlap === 0) mdOverlap = isHighRes ? 13 : 17;
+        const pixels = width * height;
+        const isNative720p = pixels > 560_000;
+        mdWindow = isNative720p ? 56 : 121;
+        if (mdOverlap === 0 && !hasMultiBeats) {
+          mdOverlap = isNative720p ? 13 : 25;
+        }
         if (!mdBlend) mdBlend = "dpb";
       }
       if (mdWindow > 0) {
         args.push("--md-window", String(mdWindow));
-        if (mdOverlap > 0) args.push("--md-overlap", String(mdOverlap));
+        args.push("--md-overlap", String(mdOverlap));
         if (mdBlend) args.push("--md-blend", mdBlend);
-        if (options.dpbRefreshBeat && (mdBlend ?? "pin") === "dpb") {
-          args.push("--dpb-refresh-beat");
+        if ((mdBlend ?? "pin") === "dpb") {
+          if (hasMultiBeats && !options.dpbRefreshBeat) {
+            args.push("--dpb-idr-beat");
+          } else if (options.dpbRefreshBeat) {
+            args.push("--dpb-refresh-beat");
+          }
         }
         if (options.dpbIdImageBuffer && options.dpbIdImageBuffer.length > 0 && (mdBlend ?? "pin") === "dpb") {
           const pDpbId = path.join(tmpDir, "dpb_id.png");
           fs.writeFileSync(pDpbId, options.dpbIdImageBuffer);
           args.push("--dpb-id-image", pDpbId);
+        }
+        // Zero-FFmpeg live WebM Cluster streaming + progressive sidecar Video VAE for DPB long takes
+        if ((mdBlend ?? "pin") === "dpb" && frames > mdWindow) {
+          args.push("--stream-vae");
+          const previewDir = process.env.NCNN_PREVIEW_DIR;
+          if (previewDir) {
+            args.push("--preview-dir", previewDir);
+            const safeJob = (options.jobId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+            if (safeJob.length >= 4) {
+              const liveWebmPath = path.join(previewDir, `live_${safeJob}.webm`);
+              args.push("--live-webm", liveWebmPath);
+            }
+          }
         }
       }
       if (typeof options.codecSkip === "number" && Number.isFinite(options.codecSkip) && options.codecSkip > 0) {

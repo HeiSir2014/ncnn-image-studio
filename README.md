@@ -284,10 +284,10 @@ bin/h3-ncnn-vulkan -m models/h3-pika6-q4sq \
 # 原生 8-Step 全模式（T2VA / FL2VA / Ref2VA）只需切换 -m models/h3-turbo8-q4sq -l 9 --sampler res_multistep
 ```
 
-> **Codec-Native H3 长镜头黄金配方（20s 真 1080P ~13 min / 2 分钟 `1280×768` ~31.5 min，16 GB 显存严格 $O(1)$，强烈建议搭配 `--checkpoint-dir` 断点续传）**：
+> **Codec-Native H3 无对白横屏长镜头配置（`v0.9.1` 引擎实测：20s 真 1080P ~13 min / 2 分钟 `1280×768` ~31.5 min，16 GB 显存 $O(1)$，建议搭配 `--checkpoint-dir` 断点续传）**。注意：这是旧引擎上的实测配置，**不再称为"黄金配方"**——当前引擎已把 DPB 窗口内的 `--codec-gop` 锚点步数封顶为 2、并改用 AV1 `GOLDEN_FRAME` 滚动刷新取代 A3 锁，数字无法逐位复现；用同类 `--md-window 56` + `--codec-gop 4` 配置拍竖屏带对白短剧时我们遇到过方块、串场与重复动作（详见[论文 §5](docs/codec-native-h3/README.md)）。带多个镜头 / 对白的场景请改用上面的多镜头配方。
 
 ```bash
-# 20 秒真 1080P（960×544 → 1920×1088，DiT 恒定 11.16 GiB）；2 分钟 1280×768 实测用 -s 640,384 -f 2880 --md-window 73 --md-overlap 17
+# v0.9.1 实测配置：20 秒真 1080P（960×544 → 1920×1088，DiT 恒定 11.16 GiB）；2 分钟 1280×768 实测用 -s 640,384 -f 2880 --md-window 73 --md-overlap 17
 bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
   -p "Beat 1 || Beat 2 || Beat 3 || Beat 4" \
   -s 960,544 -f 480 -l 9 --sampler res_multistep \
@@ -297,6 +297,27 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq \
   --vsr-vae models/relayvsr/relayvsr_flash_vae_x2_fp32.safetensors --vsr-detail 1.0 \
   --vram-budget 13200 -r 42 -o output_20s_1080p.webm
 ```
+
+> **多镜头对白短剧配方（竖屏 `544×960` → RelayVSR 2× 真 1080P，每镜 1 个原生 ~5s 大窗，已用 24 镜 2 分钟短剧实测）**：
+
+```bash
+# 每个 "||" 分镜以 "1w:" 开头（严格 1 个原生 121f 窗口，避免同一句动作被喂给第 2 窗重演）
+# --dpb-idr-beat：跨镜头按 H.265/AV1 IDR 干净硬切（清空 STR 重叠，仅保留首帧 Slot-0 人脸记忆）
+# --live-webm：零 FFmpeg 边生成边写出可播放的 WebM Cluster；--checkpoint-dir：每窗落盘，可断点续出
+bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -t t2va \
+  -p "1w:镜头1 || 1w:镜头2 || ..." \
+  -s 544,960 -f 2861 -l 9 --sampler res_multistep \
+  --md-window 121 --md-overlap 0 --md-blend dpb --dpb-idr-beat \
+  --stream-vae --live-webm out_live.webm --checkpoint-dir ./ckpt \
+  --vsr-2x models/relayvsr/relayvsr_x2_lightx2v_int8_convrot.safetensors \
+  --vsr-vae models/relayvsr/relayvsr_flash_vae_x2_fp32.safetensors \
+  --vram-budget 13800 -r 2026 -o out_1088x1920.webm
+
+# 个别镜头不满意：只重拍第 N 窗（1-based，保留其余已算好的镜头），再用同一条命令断点导出
+#   追加 --reroll-wins 23,24
+```
+
+> **带口型对白镜头的写法（实测经验，非通用结论）**：对白用官方 H3 格式 `(S1) says: <d>[Chinese] 台词原文</d>`，画面描述写英文；`<d>`/`</d>` 等 7 个特殊 Token 引擎已内置注册。Prompt 里**不要写 `9:16竖屏`**（画幅由 `-s` 决定），并建议对白镜头**不开 `--codec-gop`**（半帧率视频与全帧率音频的联合口型对齐未经验证）。竖屏中文对白镜头仍可能偶发烧录硬字幕（MiniMax H3 社区也有同类反馈）：对策是换种子 `--reroll-wins` 重拍该镜；仍不行时，用该镜干净首帧 + 原声以 `-t fl2va -i first.png --drive-audio audio.wav` + 纯英文 Prompt 重出该镜。
 
 ### 3. 核心加速与调优环境变量
 
@@ -476,8 +497,9 @@ bun run build:native
 - [x] **Qwen-Image 2.1 KIVI INT8 KV 缓存 + 异步预取 + 16GB 多轮编辑显存护航**：KIVI INT8 前缀 KV 缓存与 Vulkan Transfer Queue 异步预取、隔离 Transformer Workspace 分配器消除 `VkBlobAllocator` 误释放、T2I ↔ Edit 动态显存预算初始化与按权重动态卸载、VAE 解码显存自动兜底重试，以及 Native Vulkan ICD 防 `FreeLibrary` 死锁
 - [x] **Qwen-Image 2.1 全栈算力跑满与零驱逐加速（`v0.8.1`）**：`QuantGemm` `15.0 KB` SMEM（3-WG/SM）+ W4A8 SWAR + W4A8/W8A8 `GROUP_M=8` L2 Swizzle + 全局 Pipeline Cache（冷加载 **4×**）+ 零 `.bin` 改动运行时图融合（DiT `1,293 → 877` 层：`QwenAdaLN` 单行广播消灭每步 `256–534 MB` PCIe 拷贝、`QwenSwiGLU`/`QwenPrepV`/`QwenAttnUnpack`/`QwenPermuteRope`、全 INT8 `16×16×32` `QwenSageAttention` 两段零拷贝 Prefix KV；TE `1,101 → 1,029`；VAE 3 合 1 `209 → 138` 令 `1088×1920` 解码 `4.8–5.9s → 3.37s`）+ `edit_input` CPU 预计算/缓存 + `ncnn #7304` + 16GB `Q4_SQ` TE 常驻策略修复（RTX 4070 Ti SUPER 8 步 1-Ref `1024²` 编辑 Prefill **2.10×**、冷态 `64.54s → 29.71s`、热态 **`13.36s`**，暗场/亮场多角度明暗度 `ΔYAVG < 1.2%`、`PSNR 28.58 dB`）
 - [x] **DeepSeek 视觉导演 Prompt Skill 引擎与多图工作流升级**：模块化 Midjourney 美学范式 Skill（七层视觉脚本、多图防特征串味与无痕重打光）+ 物理规律与前后逻辑自洽校验 Skill（含科幻/超现实显式豁免）+ 分模型参考图标记（Qwen `<image1>` / H3 `<Picture 1>` / FLUX.3 `<ref_image_0>` 完整 Full Scene Caption）+ `deepseek_web_search` 联网视觉常识开关 + 32K 精细长提示词（图像与视频分镜）+ 前端参考图拖拽重排
-- [x] **Codec-Native H3 编解码原生视频生成架构 + 纯 C++17/Vulkan CodecOPSD（$O(1)$ 显存真 2 分钟 1080P 一镜到底）**：免训练将 H.265/AV1 机制下沉至 DiT 隐空间——**Dual-Slot DPB + A3 动作后场景锁定 + 定时 `Ns:`/`Nw:` 节拍调度 + `--dpb-id-image`**（彻底根治开关门/倒茶循环与长镜头人脸漂移）+ **方差守恒 CTU 动态跳过**（`--codec-skip`，单步 **`1.86×`**）+ **GOP I/B 时间金字塔 & 24-ch 隐空间双向 MV Warping**（`--codec-gop 4`，Stage-1 **`2.11×`** / 端到端 **`1.40×`**）+ **纯 C++17/Vulkan CodecOPSD 四件套**（`--codec-ref-prune` H.264 帧内/帧间残差剪枝、`--vlm-drop` VLM 联动裁剪、`--ref-lora` 仅参考行 PACK4 Shader、`--taeh3` 24-ch 极速编解码）+ **Chunked Audio VAE & RelayVSR 2× + GOP 断点续传**；单卡 16GB 实测通过 **真 2 分钟 1080P（`1920×1088` / `120.625s` / 2,895 帧 / 85 GOP / `11,170 MiB` 恒定显存 / 0 循环 / 全片人脸锐利）**（[论文](docs/codec-native-h3/README.md) · [交互式可视化](docs/codec-native-h3/index.html)）
-- [ ] **分钟级长视频交互与集群并行加速**：GOP 级实时流式预览推送、Vulkan 着色器版隐空间光流、以及多卡 Worker 流水线并行 GOP 解码（目标将 2 分钟高清成片压至 10 分钟内）
+- [x] **Codec-Native H3 编解码原生视频生成架构 + 纯 C++17/Vulkan CodecOPSD（$O(1)$ 显存真 2 分钟 1080P 一镜到底）**：免训练将 H.265/AV1 机制下沉至 DiT 隐空间——**Dual-Slot DPB + A3 动作后场景锁定 + 定时 `Ns:`/`Nw:` 节拍调度 + `--dpb-id-image`**（在京都无对白长镜头上消除了开关门/倒茶循环与人脸漂移；泛化范围与后续发现的问题见[论文 §5](docs/codec-native-h3/README.md)）+ **方差守恒 CTU 动态跳过**（`--codec-skip`，单步 **`1.86×`**）+ **GOP I/B 时间金字塔 & 24-ch 隐空间双向 MV Warping**（`--codec-gop 4`，Stage-1 **`2.11×`** / 端到端 **`1.40×`**）+ **纯 C++17/Vulkan CodecOPSD 四件套**（`--codec-ref-prune` H.264 帧内/帧间残差剪枝、`--vlm-drop` VLM 联动裁剪、`--ref-lora` 仅参考行 PACK4 Shader、`--taeh3` 24-ch 极速编解码）+ **Chunked Audio VAE & RelayVSR 2× + GOP 断点续传**；单卡 16GB 实测通过 **真 2 分钟 1080P（`1920×1088` / `120.625s` / 2,895 帧 / 85 GOP / `11,170 MiB` 恒定显存 / 0 循环 / 全片人脸锐利）**（[论文](docs/codec-native-h3/README.md) · [交互式可视化](docs/codec-native-h3/index.html)）
+- [x] **零 FFmpeg 实时 WebM 直播流 + 多镜头 IDR 切镜 + 隐空间原地重拍**：`--stream-vae` 让 Video VAE 与 DiT 同显存常驻、逐 GOP 解码；`--live-webm` 用纯 C++ 手写 EBML 逐 GOP 写出已知大小 VP9 Cluster（Windows 共享读 + 原子 `.meta.json`），Studio 新增 `GET /api/live-video` 与浏览器原生 MSE 播放（未接入 Safari，回退 PNG 预览）；`--dpb-idr-beat` 跨镜头 H.265/AV1 IDR 硬切并保留 `Slot-0` 人脸记忆；`--reroll-wins` 从 `dpb_state.bin` 原地重拍指定窗口；AV1 `GOLDEN_FRAME` 滚动 LTP、HEVC SAO 式高频封顶、Diffusion Forcing 历史噪声；修复音视频采样阶不一致、RelayVSR 单次提交过长触发 Windows TDR（`vkWaitForFences -4`）；新增官方 7 个 `<d>`/`<|caption_*|>` 特殊 Token 注册与零 Python 评测脚本 `scripts/h3_eval.ts`。实测 24 镜 2 分钟 `1088×1920` 短剧：重拍后 23/24 镜无硬字幕，最后 1 镜需用 `fl2va + --drive-audio` 兜底（Studio 端到端直播预览尚未在真机完整验证）
+- [ ] **分钟级长视频交互与集群并行加速**：Vulkan 着色器版隐空间光流，多卡 Worker 流水线并行 GOP 解码（目标将 2 分钟高清成片压至 10 分钟内），以及 `--reroll-wins` 只重解/重超分被改动镜头的分块缓存（目前改 1 镜仍需整片重走 VAE + RelayVSR，约 20 分钟）
 - [ ] **实时去噪预览与中途导演干预（Interactive Denoise Steering）**：
   - [x] `< 3ms` 免重型 VAE 实时预览（0-VAE 线性 `Latent2RGB` 投影）：已全量落地 `h3` / `h3image` / `qwenimage` / `zimage` 四大原生引擎（原子落盘）与 Studio 前端 1.2s 实时轮询
   - [ ] **Level 1 早停与分叉抽卡**：Step 1 发现构图/角色不理想秒停止损，或从 Step 2 `x_t` 快照分叉生成多结局

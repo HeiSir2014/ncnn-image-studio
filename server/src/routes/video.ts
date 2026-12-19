@@ -435,6 +435,7 @@ export async function handleVideoGeneration(
     try {
       const res = await runner.generate({
         ...parsed.options,
+        jobId,
         signal: jobAbort.signal,
         onProgress: (ev) => onProgressSink?.(ev),
       });

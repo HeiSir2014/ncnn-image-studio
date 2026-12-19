@@ -618,7 +618,7 @@
       <section id="abstract">
         <h2><span class="sec-num">00</span>摘要 (Abstract)</h2>
         <p>当前主流视频 Diffusion Transformer（DiT）即便配合 4× 时间压缩的 3D VAE，在编解码视角下依然像隐空间里的 <strong>“高级版 MJPEG”</strong>：无论静态背景还是剧烈动作，均以均匀 Patch 网格将每一帧从纯噪声全量去噪，忽视了视频信号高达 90% 以上的时空冗余，同时在长视频下遭遇 O(T²) 显存爆炸与 10 秒后严重的身份漂移。</p>
-        <p>本文提出 <strong>Codec-Native H3</strong>——一套 <strong>100% 免训练（Training-Free）</strong> 的推理引擎架构重构方案，将现代视频编解码标准（H.265/HEVC 与 AV1）的四大核心数学机制神经化并下沉至预训练 Rectified Flow 视频 DiT 的隐空间，无需重训权重、零 Python 依赖，在单卡 16 GB 消费级显卡上实现了 <strong>20 秒真 1080P（1920×1088）</strong> 与 <strong>真·2 分钟 1080P（120.625s / 2,895 帧 / 85 GOP）1920×1088</strong> 音画同步旗舰一镜到底生成（A3 动作后锁定彻底根治循环，全片人脸锐利不崩）。</p>
+        <p>本文提出 <strong>Codec-Native H3</strong>——一套 <strong>100% 免训练（Training-Free）</strong> 的推理引擎架构重构方案，将现代视频编解码标准（H.265/HEVC 与 AV1）的四大核心数学机制神经化并下沉至预训练 Rectified Flow 视频 DiT 的隐空间，无需重训权重、零 Python 依赖，在单卡 16 GB 消费级显卡上实现了 <strong>20 秒真 1080P（1920×1088）</strong> 与 <strong>真·2 分钟 1080P（120.625s / 2,895 帧 / 85 GOP）1920×1088</strong> 音画同步旗舰一镜到底生成（A3 动作后锁定在该京都无对白场景中消除了开关门/倒茶循环、保持人脸锐利；该结论的适用范围与后续多镜头对白场景的失败案例见 <a href="#sec5">§5</a>）。</p>
       </section>
 
       <!-- Section 1 -->
@@ -1009,7 +1009,11 @@
         <ol>
           <li><strong>Beat 切换帧遮挡敏感性</strong>：若某 Beat 末尾帧恰好拍到人物背影或重度遮挡，Slot-1 Scene-LTP 刷新后的空间构图引导会偏弱（由 Slot-0 ID-LTP 兜底身份）。</li>
           <li><strong>极少步数蒸馏模型收益上限</strong>：4 步蒸馏模型中间步仅 1 步，CTU Skip 收益有限（但 GOP I/B 在 4–6 步下仍有效）。</li>
-          <li><strong>分钟级交互体验升级</strong>：未来将在 <code>ncnn-image-studio</code> 集群上探索 GOP 级实时流式预览推送、Vulkan 着色器版隐空间光流与多卡流水线并行 GOP 解码，将 2 分钟高清成片压缩至 10 分钟以内。</li>
+          <li><strong>复现性与泛化范围（更正）</strong>：实验三 / 四（京都、横屏、无对白）使用 <code>v0.9.1</code> 引擎与 <code>--md-window 56 --codec-gop 4</code> 实测，"0 循环、人脸不崩"只对该场景成立，不应外推。之后用同类配置拍竖屏 <code>544×960</code>、带中文对白的 2 分钟多镜头喜剧时，我们遇到：约 60 秒后背景出现 <code>16×16</code> 方块；切镜处前后场景串场、人物丢头；同一镜头被拆成 2 个窗口、同一句动作 Prompt 被重复演出；无 <code>--dpb-id-image</code> 时跨镜头人脸漂移；音画口型不同步；偶发烧录硬字幕。其中串场 / 重复动作 / 人脸漂移出自我们自己的多镜头逻辑（硬切仍钉 13 帧 STR 重叠；Slot-0 在无显式 ID 图时被关闭；多窗共用一句 Prompt），口型问题出自音频与视频采样阶不一致（引擎 bug）；方块一例在同一次修改里同时改了采样阶、GOP 与矩锚定，<strong>根因没有被单独验证</strong>。</li>
+          <li><strong>引擎已与本文描述不同</strong>：当前代码中 ① A3 动作后锁已被 AV1 <code>GOLDEN_FRAME</code> 滚动刷新取代（节拍切换 + 每 2 个窗口刷新 Slot-1）；② DPB 窗口内 <code>--codec-gop</code> 锚点步数封顶为 2；③ 新增 <code>--dpb-idr-beat</code>（跨镜头 IDR 硬切）、<code>--reroll-wins</code>（原地重拍）、<code>--live-webm</code>（零 FFmpeg 实时流）、HEVC SAO 式高频封顶与 <code>σ_hist=0.03</code> 历史噪声。实验三 / 四的数字因此无法用当前引擎逐位复现。</li>
+          <li><strong>评估强度不足</strong>：新机制目前只做过 15 秒级、单种子的配对对比（<code>scripts/h3_eval.ts</code> 的块边界比 / 高频漂移 / 亮度漂移），没有多种子消融与统计检验；口型同步修复后尚无客观同步度量；"24 镜中 23 镜无硬字幕"是单次生成的人眼检查结果。</li>
+          <li><strong>竖屏中文对白硬字幕</strong>：MiniMax H3 基座在竖屏 + 中文对白镜头上会偶发烧录硬字幕（社区有同类反馈）。官方 <code>&lt;d&gt;[Chinese] …&lt;/d&gt;</code> 格式把出现率压低但不能归零；兜底是用该镜干净首帧 + 原声以 <code>fl2va + --drive-audio</code> 配纯英文 Prompt 重出。</li>
+          <li><strong>分钟级交互体验升级</strong>：未来将在 <code>ncnn-image-studio</code> 集群上探索 Vulkan 着色器版隐空间光流、多卡流水线并行 GOP 解码，以及只重解 / 重超分被改动镜头的分块缓存（目前改 1 镜仍需整片重走 VAE + RelayVSR，约 20 分钟）。</li>
         </ol>
       </section>
     </article>

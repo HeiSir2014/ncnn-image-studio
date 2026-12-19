@@ -679,6 +679,112 @@ if (cfg.role === "worker") {
           return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
         }
 
+        // Zero-FFmpeg Live WebM Cluster stream for running DPB video jobs (native browser MSE)
+        if (req.method === "GET" && url.pathname === "/api/live-video") {
+          const requestedJobId = (url.searchParams.get("jobId") || "").trim();
+          const runningJob = requestedJobId
+            ? history.list(16, 0).find((j) => j.id === requestedJobId)
+            : history.list(8, 0).find((j) => j.status === "running" && j.source === "video");
+          const targetJobId = (requestedJobId || runningJob?.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+          if (!targetJobId || targetJobId.length < 4) {
+            return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+          }
+          const previewDir = process.env.NCNN_PREVIEW_DIR || path.resolve(cfg.staticDir, ".live_preview");
+          const webmPath = path.join(previewDir, `live_${targetJobId}.webm`);
+          const metaPath = `${webmPath}.meta.json`;
+          const readMeta = (): { committedBytes: number; completed: boolean } | null => {
+            try {
+              const raw = fs.readFileSync(metaPath, "utf8");
+              const parsed = JSON.parse(raw) as { committedBytes?: unknown; completed?: unknown };
+              const committedBytes = typeof parsed.committedBytes === "number" && Number.isFinite(parsed.committedBytes)
+                ? parsed.committedBytes
+                : 0;
+              return { committedBytes, completed: parsed.completed === true };
+            } catch {
+              return null;
+            }
+          };
+
+          const initialMeta = readMeta();
+          if (!initialMeta || initialMeta.committedBytes <= 0 || !fs.existsSync(webmPath)) {
+            return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+          }
+
+          let closed = false;
+          let timer: ReturnType<typeof setInterval> | null = null;
+          let offset = 0;
+          const cleanup = () => {
+            closed = true;
+            if (timer) {
+              clearInterval(timer);
+              timer = null;
+            }
+          };
+          req.signal.addEventListener("abort", cleanup, { once: true });
+
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const pump = () => {
+                if (closed) return;
+                const meta = readMeta();
+                const targetBytes = meta ? meta.committedBytes : offset;
+                if (targetBytes > offset) {
+                  let fd: number | null = null;
+                  try {
+                    fd = fs.openSync(webmPath, "r");
+                    while (offset < targetBytes && !closed) {
+                      const chunkLen = Math.min(65536, targetBytes - offset);
+                      const buf = Buffer.allocUnsafe(chunkLen);
+                      const n = fs.readSync(fd, buf, 0, chunkLen, offset);
+                      if (n <= 0) break;
+                      offset += n;
+                      controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, n));
+                    }
+                  } catch {
+                    // Transient share/read retry on next tick
+                  } finally {
+                    if (fd !== null) {
+                      try {
+                        fs.closeSync(fd);
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }
+                }
+
+                const liveJob = history.list(16, 0).find((j) => j.id === targetJobId);
+                const jobDone = !liveJob || liveJob.status !== "running";
+                if ((meta?.completed && offset >= meta.committedBytes) || (jobDone && offset >= targetBytes)) {
+                  cleanup();
+                  try {
+                    controller.close();
+                  } catch {
+                    // ignore
+                  }
+                }
+              };
+
+              pump();
+              if (!closed) {
+                timer = setInterval(pump, 250);
+              }
+            },
+            cancel() {
+              cleanup();
+            },
+          });
+
+          return new Response(stream, {
+            headers: {
+              "Content-Type": "video/webm",
+              "Cache-Control": "no-store, no-cache, must-revalidate",
+              "X-Accel-Buffering": "no",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
+
         // Built-in / Standalone Asset Library catalog & safe cached proxy (Polyfork 3D + starter templates)
         if (req.method === "GET" && url.pathname === "/api/assets/manifest") {
           const manifest = await loadAssetManifest(cfg.dataDir);
