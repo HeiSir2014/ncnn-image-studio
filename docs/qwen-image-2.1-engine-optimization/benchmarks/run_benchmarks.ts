@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 
 interface BenchCase {
   id: string;
@@ -61,7 +61,12 @@ function parseArgs(argv: string[]) {
   let outDir = resolve(SCRIPT_DIR, "out");
   let reportPath = resolve(SCRIPT_DIR, "report.md");
   let jsonPath = resolve(SCRIPT_DIR, "results.json");
-  let binPath = resolve(REPO_ROOT, "qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan");
+  let binPath = resolve(
+    REPO_ROOT,
+    process.platform === "win32"
+      ? "qwenimage-ncnn-vulkan/build/Release/qwenimage-ncnn-vulkan.exe"
+      : "qwenimage-ncnn-vulkan/build/qwenimage-ncnn-vulkan",
+  );
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -70,7 +75,9 @@ function parseArgs(argv: string[]) {
       if (val !== "quick" && val !== "full") throw new Error(`Invalid --profile: ${val}`);
       profile = val;
     } else if (arg === "--steps" && argv[i + 1]) {
-      stepsOverride = Number(argv[++i]);
+      const parsed = Number(argv[++i]);
+      if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(`Invalid --steps: ${parsed}`);
+      stepsOverride = parsed;
     } else if (arg === "--model" && argv[i + 1]) {
       modelOverride = argv[++i];
     } else if (arg === "--cases" && argv[i + 1]) {
@@ -110,12 +117,14 @@ function matchNumber(text: string, regex: RegExp): number | null {
 }
 
 function parseLog(log: string, wallMs: number, exitCode: number, outPath: string): RunMetrics {
-  const teMs = matchNumber(log, /text encoder:\s*([0-9.]+)\s*ms/);
-  const vaeEncMs = matchNumber(log, /vae encoder:\s*([0-9.]+)\s*ms/);
-  const ditMs = matchNumber(log, /transformer:\s*([0-9.]+)\s*ms/);
-  const ditMsPerStep = matchNumber(log, /transformer_ms=[0-9.]+\s*\(([0-9.]+)\s*ms\/step\)/);
-  const vaeDecMs = matchNumber(log, /vae decoder:\s*([0-9.]+)\s*ms/);
-  const totalMs = matchNumber(log, /total:\s*([0-9.]+)\s*ms/);
+  const NUM = "([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)";
+  const NUM_NC = "(?:[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)";
+  const teMs = matchNumber(log, new RegExp(`text encoder:\\s*${NUM}\\s*ms`));
+  const vaeEncMs = matchNumber(log, new RegExp(`vae encoder:\\s*${NUM}\\s*ms`));
+  const ditMs = matchNumber(log, new RegExp(`transformer:\\s*${NUM}\\s*ms`));
+  const ditMsPerStep = matchNumber(log, new RegExp(`transformer_ms=${NUM_NC}\\s*\\(${NUM}\\s*ms/step\\)`));
+  const vaeDecMs = matchNumber(log, new RegExp(`vae decoder:\\s*${NUM}\\s*ms`));
+  const totalMs = matchNumber(log, new RegExp(`total:\\s*${NUM}\\s*ms`));
 
   const teFused = log.match(/\[QwenTeFused\][^\n]*/)?.[0] ?? "-";
   const vaeMatches = [...log.matchAll(/\[QwenVaeFused\][^\n]*/g)].map((m) => m[0]);
@@ -185,6 +194,8 @@ async function runSingle(
   }
 
   const env: Record<string, string | undefined> = { ...process.env };
+  // Disable cross-run disk cache so OFF/ON A/B timings reflect real stage compute rather than cache hits.
+  env.QI_DISK_CACHE_MB = "0";
   if (disableP0) {
     env.QWEN_NO_TE_FUSE = "1";
     env.QWEN_NO_VAE_FLASH_ATTN = "1";
@@ -209,7 +220,8 @@ async function runSingle(
   ]);
   const wallMs = performance.now() - t0;
   const combined = `${stdout}\n${stderr}`;
-  return parseLog(combined, wallMs, exitCode, outPath);
+  const relOutPath = relative(REPO_ROOT, outPath).replaceAll("\\", "/");
+  return parseLog(combined, wallMs, exitCode, relOutPath);
 }
 
 async function measureQuality(refPath: string, testPath: string): Promise<QualityMetrics> {
@@ -226,13 +238,16 @@ async function measureQuality(refPath: string, testPath: string): Promise<Qualit
     { stdout: "pipe", stderr: "pipe" },
   );
 
-  const [psnrOut, psnrErr, ssimOut, ssimErr] = await Promise.all([
+  const [psnrOut, psnrErr, ssimOut, ssimErr, psnrExit, ssimExit] = await Promise.all([
     new Response(psnrProc.stdout).text(),
     new Response(psnrProc.stderr).text(),
     new Response(ssimProc.stdout).text(),
     new Response(ssimProc.stderr).text(),
+    psnrProc.exited,
+    ssimProc.exited,
   ]);
-  await Promise.all([psnrProc.exited, ssimProc.exited]);
+  if (psnrExit !== 0) console.error(`[bench] ffmpeg psnr failed (exit=${psnrExit}): ${psnrErr.trim()}`);
+  if (ssimExit !== 0) console.error(`[bench] ffmpeg ssim failed (exit=${ssimExit}): ${ssimErr.trim()}`);
 
   const psnrText = `${psnrOut}\n${psnrErr}`;
   const ssimText = `${ssimOut}\n${ssimErr}`;
@@ -247,8 +262,8 @@ async function measureQuality(refPath: string, testPath: string): Promise<Qualit
   return {
     psnrAvg: parsePsnr(/psnr_avg:([0-9.]+|inf)/),
     psnrAlpha: parsePsnr(/psnr_a:([0-9.]+|inf)/),
-    mseAvg: matchNumber(psnrText, /mse_avg:([0-9.]+)/),
-    ssimAll: matchNumber(ssimText, /All:([0-9.]+)/),
+    mseAvg: matchNumber(psnrText, /mse_avg:([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/),
+    ssimAll: matchNumber(ssimText, /All:([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/),
   };
 }
 
@@ -282,7 +297,7 @@ function renderReport(
   lines.push("# Qwen-Image-2.1 底层 P0 优化深度 Benchmark 报告");
   lines.push("");
   lines.push(`- 生成时间：${new Date().toISOString()}`);
-  lines.push(`- Profile：\`${cfg.profile}\`（Model: \`${cfg.model.replace(`${REPO_ROOT}/`, "")}\`, Steps: \`${cfg.steps}\`）`);
+  lines.push(`- Profile：\`${cfg.profile}\`（Model: \`${relative(REPO_ROOT, cfg.model).replaceAll("\\", "/")}\`, Steps: \`${cfg.steps}\`）`);
   lines.push(`- 对照组（OFF）：\`QWEN_NO_TE_FUSE=1 QWEN_NO_VAE_FLASH_ATTN=1 QWEN_NO_VAE_ADD_FUSE=1\``);
   lines.push(`- 实验组（ON）：全量开启 P0（VAE FlashAttention + VAE 4-in-1 AddNormScaleSwish + TE 36L 图融合 + ControlNet 16L 图融合 + pack4 修复）`);
   lines.push("");
@@ -295,7 +310,8 @@ function renderReport(
   const avgVaeDecOn = mean(results.map((r) => r.optimized.vaeDecMs));
   const avgDitOff = mean(results.map((r) => r.baseline.ditMs));
   const avgDitOn = mean(results.map((r) => r.optimized.ditMs));
-  const avgPsnr = mean(results.map((r) => r.quality.psnrAvg));
+  const avgPsnr = mean(results.map((r) => (r.quality.psnrAvg !== null && r.quality.psnrAvg < 900 ? r.quality.psnrAvg : null)));
+  const infPsnrCount = results.filter((r) => r.quality.psnrAvg !== null && r.quality.psnrAvg >= 900).length;
   const avgSsim = mean(results.map((r) => r.quality.ssimAll));
   const passedCount = results.filter((r) => r.baseline.exitCode === 0 && r.optimized.exitCode === 0).length;
 
@@ -308,7 +324,8 @@ function renderReport(
   lines.push(`| VAE Encoder (ms) | ${fmtMs(avgVaeEncOff)} | ${fmtMs(avgVaeEncOn)} | ${fmtDelta(avgVaeEncOff, avgVaeEncOn)} |`);
   lines.push(`| DiT Transformer (ms) | ${fmtMs(avgDitOff)} | ${fmtMs(avgDitOn)} | ${fmtDelta(avgDitOff, avgDitOn)} |`);
   lines.push(`| VAE Decoder (ms) | ${fmtMs(avgVaeDecOff)} | ${fmtMs(avgVaeDecOn)} | ${fmtDelta(avgVaeDecOff, avgVaeDecOn)} |`);
-  lines.push(`| 画质等价性（平均 PSNR / SSIM） | Ref | ${fmtPsnr(avgPsnr)} / ${avgSsim === null ? "-" : avgSsim.toFixed(4)} | 无损门禁 |`);
+  const psnrSummary = infPsnrCount > 0 ? `${fmtPsnr(avgPsnr)} (${infPsnrCount}×inf)` : fmtPsnr(avgPsnr);
+  lines.push(`| 画质等价性（平均 PSNR / SSIM） | Ref | ${psnrSummary} / ${avgSsim === null ? "-" : avgSsim.toFixed(4)} | 无损门禁 |`);
   lines.push("");
 
   lines.push("## 2. 全场景逐项明细");
@@ -344,6 +361,9 @@ function renderReport(
 
 async function main() {
   const cfg = parseArgs(Bun.argv.slice(2));
+  if (!existsSync(cfg.binPath)) {
+    throw new Error(`Benchmark binary not found: ${cfg.binPath}`);
+  }
   mkdirSync(cfg.outDir, { recursive: true });
 
   const allCases: BenchCase[] = JSON.parse(readFileSync(resolve(SCRIPT_DIR, "cases.json"), "utf8"));

@@ -9080,11 +9080,17 @@
       if (!cur) return;
       try {
         const res = await fetch(`/files/${encodeURIComponent(cur.file)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
         const file = new File([blob], cur.file, { type: blob.type || "image/png" });
+        const meta = cur.file ? getEntryMeta(cur.item, cur.file) : null;
         closeViewer();
         setView("cutout");
         setCutoutSourceFile(file);
+        cutoutState.sourceSeeds = [cur.seed, meta?.seed, cur.item?.seed]
+          .filter((v) => v != null && String(v).trim() !== "")
+          .map((v) => Number(v))
+          .filter((v) => Number.isFinite(v));
         toast("已载入智能抠图 Studio");
       } catch (err) {
         toast("载入抠图失败: " + (err.message || err), "err");
@@ -10043,23 +10049,37 @@
       }
     };
 
+    function clearSeedIfMatches(candidateSeeds) {
+      const seedInput = $("seed-input");
+      if (!seedInput || !Array.isArray(candidateSeeds) || candidateSeeds.length === 0) return false;
+      const raw = seedInput.value.trim();
+      if (raw === "") return false;
+      const curNum = Number(raw);
+      if (!Number.isFinite(curNum) || !candidateSeeds.some((s) => Number(s) === curNum)) return false;
+      seedInput.value = "";
+      seedInput.dispatchEvent(new Event("change", { bubbles: true }));
+      updateMobileAdvBadge();
+      return true;
+    }
+
     $("viewer-send-edit").onclick = async () => {
       const cur = state.flatGallery[state.viewerIndex];
       if (!cur) return;
       try {
         const res = await fetch(`/files/${encodeURIComponent(cur.file)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
         const file = new File([blob], cur.file, { type: blob.type || "image/png" });
         await addRefFiles([file]);
-        const seedInput = $("seed-input");
-        const curSeed = cur.seed != null ? String(cur.seed) : (cur.item?.seed != null ? String(cur.item.seed) : "");
-        if (seedInput && curSeed && seedInput.value.trim() === curSeed) {
-          seedInput.value = "";
-          updateMobileAdvBadge();
-        }
+        const meta = cur.file ? getEntryMeta(cur.item, cur.file) : null;
+        const candidateSeeds = [cur.seed, meta?.seed, cur.item?.seed]
+          .filter((v) => v != null && String(v).trim() !== "")
+          .map((v) => Number(v))
+          .filter((v) => Number.isFinite(v));
+        const seedReset = clearSeedIfMatches(candidateSeeds);
         closeViewer();
         setView("create");
-        toast("已添加为参考图，输入编辑指令即可生成");
+        toast(seedReset ? "已添加为参考图并重置 Seed 为随机，输入编辑指令即可生成" : "已添加为参考图，输入编辑指令即可生成");
       } catch {
         toast("添加参考图失败", "err");
       }
@@ -12384,6 +12404,7 @@ console.log(speech.url, speech.duration_ms);`,
     // ================= Smart Cutout Studio =================
     const cutoutState = {
       sourceFile: null,
+      sourceSeeds: [],
       sourceUrl: null,
       sourceW: 0,
       sourceH: 0,
@@ -12513,6 +12534,7 @@ console.log(speech.url, speech.duration_ms);`,
         URL.revokeObjectURL(cutoutState.sourceUrl);
       }
       cutoutState.sourceFile = file;
+      cutoutState.sourceSeeds = [];
       cutoutState.sourceUrl = URL.createObjectURL(file);
       cutoutState.resultBlob = null;
       cutoutState.resultUrl = null;
@@ -12554,6 +12576,7 @@ console.log(speech.url, speech.duration_ms);`,
         btn.innerHTML = `<img src="${h.resultUrl}" alt="history" />`;
         btn.onclick = () => {
           cutoutState.sourceFile = h.sourceFile;
+          cutoutState.sourceSeeds = Array.isArray(h.sourceSeeds) ? [...h.sourceSeeds] : [];
           cutoutState.sourceUrl = h.sourceUrl;
           cutoutState.resultBlob = h.resultBlob;
           cutoutState.resultUrl = h.resultUrl;
@@ -12950,6 +12973,7 @@ console.log(speech.url, speech.duration_ms);`,
         pushCutoutHistory({
           name: cutoutState.sourceFile.name || "cutout.png",
           sourceFile: cutoutState.sourceFile,
+          sourceSeeds: [...(cutoutState.sourceSeeds || [])],
           sourceUrl: cutoutState.sourceUrl,
           resultBlob: cutoutState.resultBlob,
           resultUrl: cutoutState.resultUrl,
@@ -13113,8 +13137,9 @@ console.log(speech.url, speech.duration_ms);`,
       const base = (cutoutState.sourceFile?.name || "cutout").replace(/\.[^.]+$/, "");
       const file = new File([cutoutState.resultBlob], `${base}_cutout.${ext}`, { type: cutoutState.resultContentType });
       await addRefFiles([file]);
+      const seedReset = clearSeedIfMatches(cutoutState.sourceSeeds);
       setView("create");
-      toast("已将抠图添加到创作参考图");
+      toast(seedReset ? "已将抠图添加到创作参考图并重置 Seed 为随机" : "已将抠图添加到创作参考图");
     };
 
     $("try-vid-opt-btn").onclick = () => {

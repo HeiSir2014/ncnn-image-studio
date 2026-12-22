@@ -111,7 +111,7 @@
 
 | 维度 | 通过率 | 平均 PSNR / Alpha PSNR | 平均 SSIM | 耗时与工程观察 |
 | :--- | :---: | :---: | :---: | :--- |
-| **T2I 多风格（6 类 + 多宽高比）** | 6/6 | `40.68 dB` / `63.91 dB` | `0.9911` | DiT 稳定 **-1.1% ~ -1.6%**（受益于 `pack4` 修复）；VAE Dec 稳定 **-0.2% ~ -0.7%** |
+| **T2I 多风格（6 类 + 多宽高比）** | 6/6 | `40.68 dB` / `63.91 dB` | `0.9911` | 同二进制环境变量切换 A/B 下，VAE Dec 稳定 `-0.2% ~ -0.7%`，画质无损（注：DiT `-1.1% ~ -1.6%` 为 OFF 冷态先跑 / ON 热态后跑差异，`pack4` 修复与 ControlNet 融合在双侧均已编译生效） |
 | **RGBA 原生透明贴纸（1 类）** | 1/1 | `35.94 dB` / `42.38 dB` | `0.9873` | 透明背景干净、无黑边毛刺，经肉眼抽帧确认 |
 | **Edit 单图 & 双图参考（3 类）** | 3/3 | `39.90 dB` / `71.40 dB` | `0.9934` | 长序列 Edit 下 TE 最高提速 **-10.5%**；注：报告中 Edit `VAE Enc` `-99%` 系同图连续 A/B 命中已有 L1/L2 Disk Cache，非纯算子提速 |
 | **ControlNet Canny & Pose（2 类）** | 2/2 | `44.54 dB` / `71.95 dB` | `0.9958` | 16 层 ControlNet 全套 7 项融合生效（`761 -> 553` 层），结构边缘严格对齐 |
@@ -119,7 +119,7 @@
 
 > **关键性能洞察（已全部在 Phase 1 闭环落地）**：
 > 1. 在 Apple M4（MoltenVK）上，短序列 T2I（`T ≈ 50–80`）关闭标量 `layout_fuse` 并叠加 **P1-1 36 层 GQA System Prompt Prefix KV Cache + 纯 T2I 剪枝** 后，TE 耗时从 `816.4 ms` 直接降至 **`574.2 ms`（-29.7% / 1.42× 提速）**，且 **`PSNR = inf`（100% 像素级完全一致）**；长序列 Edit（`T > 300`）继续自动保持全套 layout 融合。
-> 2. 经审计 `src/quant_gemm.cpp`（L3190），`ActQuantCache` 严格校验 `smooth_hash_` 一致性；P1-3 已新增 `QWEN_AUDIT_ACT_CACHE=1` 审计统计与 `qwenimage-quantize --shared-smooth` 2-Pass 联合平滑重烘焙。
+> 2. 经审计 `src/quant_gemm.cpp`（L3416–L3438），`ActQuantCache` 严格校验 `smooth_hash_` 一致性；P1-3 已新增 `QWEN_AUDIT_ACT_CACHE=1` 审计统计与 `qwenimage-quantize --shared-smooth` 2-Pass 联合平滑重烘焙。
 
 ### 5.3 Phase 1 全量落地清单与实测记录
 
@@ -154,7 +154,7 @@
 | :--- | :---: | :--- | :--- |
 | **P2-1** `QuantGemm` 原生 `fuse_swiglu=1` 纵向融合（`QwenSwiGLU + down_proj`） | 已完成 | `src/quant_gemm.h`, `src/quant_gemm.cpp`, `src/qwen_ops.cpp` | 将 `silu(gate) * up` 纵向吸收进 `QuantGemm`（支持 `Q4_SQ 0=5` 与 `Q8_SQ 0=6`，INT8 CoopMat 路径直接融进 1D `O(M·K)` `k_quant_act_i8_shader` 彻底消除 `M×12288` BF16 往返，SIMT 路径与 CPU 路径亦完整实现）。**关键硬件自适应洞察**：在 Apple M4 SIMT 上嵌进 GEMM K-loop 会令 `N/128=32` 个 column tile 重复读 `gate+up` 并重算 `exp()` 导致慢 `+2%`，故默认按硬件能力自动门控（INT8 16×16×32 CoopMat GPU 自动开启，SIMT 默认关闭，支持 `QWEN_SWIGLU_GEMM_FUSE=1` / `QWEN_NO_SWIGLU_GEMM_FUSE=1` 覆盖）。强制开启 A/B 验证：TE `SwiGLUGemm=36`、DiT `SwiGLUGemm=28`（重烘焙全 SQ 模型 **`32/32`**），**`PSNR = 46.35 dB` / `SSIM = 0.9952`**，肉眼抽帧完全一致；全部 SPIR-V 着色器经 `glslangValidator -V --target-env vulkan1.3` 零错误通过 |
 | **P2-2** TeaCache + 阻尼 TaylorSeer 步间残差缓存（多步基座模型） | 已完成 | `src/transformer.h`, `src/transformer.cpp`, `src/pipeline.cpp`, `src/edit_pipeline.cpp` | 在 `QwenTransformer` 中实现每实例隔离（正/负 CFG 互不干扰）的 GPU/CPU 步间缓存：始终执行 Block 0，用轻量 Vulkan 归约 shader（仅回传 512B 局部和，耗时 `<0.1ms`）计算相邻步 Block 0 输出相对 L1 累积误差；低于阈值时直接跳过 Blocks 1..31（31/32 层），并用阻尼一阶 TaylorSeer（`coef=0.35`）外推深层残差；保护首尾关键步且限制连续最多跳过 2 步。**默认仅在 `steps >= 12` 时自动启用（`thresh=0.16`），4 步 / 8 步 Turbo 蒸馏模型默认 100% 关闭**（支持 `QWEN_TEACACHE_THRESH` / `QWEN_TEACACHE_TAYLOR` / `QWEN_TEACACHE_DEBUG=1` 控制） |
-| **P2-3** Block-Sparse SageAttention（双级数学上界剪枝） | 已完成 | `src/qwen_ops.cpp` | 在 `QwenSageAttention` 中实现零启发式风险的双级块稀疏加速（默认 `QWEN_SAGE_SPARSE_TAU=16.0`，log2 域截断误差 $\le 2^{-16} \approx 1.5\times 10^{-5}$，设 `0` 可关闭）：<br>• **Level 1（零开销精准 V-Skip）**：覆盖 `fa` / `fa_mask` / `fa_sparse`，当 64 行 Q-block 在当前 K-tile 上全部满足 `rmax < m_i - tau` 时，`round(p*127)==0` 严格成立，直接跳过 P 量化、V SMEM 加载与 16 次 `coopMatMulAdd(P,V)`；<br>• **Level 2（Cauchy-Schwarz Pre-QK 块剪枝，`S_kv >= 1536` 自动启用）**：新增 `k_qwen_sage_block_bounds_shader` 计算 64-token 块均值向量与包围球半径，`k_qwen_sage_fa_sparse_shader` 优先访问对角自注意力块确立真实 `m_i` 峰值，再以严格数学上界 $U(B_q, B_k) = \mu_q \cdot \mu_k + \|\mu_q\|_2 r_k + r_q \|\mu_k\|_2 + r_q r_k < \min m_i - \tau$ 在加载 K 和执行 `Q@K^T` 之前直接整块剪枝。全部 4 个 SageAttention 着色器已通过 `glslangValidator -V --target-env vulkan1.3` 严格编译校验 |
+| **P2-3** Block-Sparse SageAttention（双级数学上界剪枝） | 已完成 | `src/qwen_ops.cpp` | 在 `QwenSageAttention` 中实现零启发式风险的双级块稀疏加速（**默认 `QWEN_SAGE_SPARSE_TAU=0.0` 关闭**，按需通过 `QWEN_SAGE_SPARSE_TAU=12~16` 开启，详见第 5.5 节 RTX 实测校准；开启后 log2 域截断误差 $\le 2^{-\tau}$）：<br>• **Level 1（零开销精准 V-Skip）**：覆盖 `fa` / `fa_mask` / `fa_sparse`，当 64 行 Q-block 在当前 K-tile 上全部满足 `rmax < m_i - tau` 时，`round(p*127)==0` 严格成立，直接跳过 P 量化、V SMEM 加载与 16 次 `coopMatMulAdd(P,V)`；<br>• **Level 2（Cauchy-Schwarz Pre-QK 块剪枝，开启且 `S_kv >= 1536` 时启用）**：新增 `k_qwen_sage_block_bounds_shader` 计算 64-token 块均值向量与包围球半径，`k_qwen_sage_fa_sparse_shader` 优先访问对角自注意力块确立真实 `m_i` 峰值，再以严格数学上界 $U(B_q, B_k) = \mu_q \cdot \mu_k + \|\mu_q\|_2 r_k + r_q \|\mu_k\|_2 + r_q r_k < \min m_i - \tau$ 在加载 K 和执行 `Q@K^T` 之前直接整块剪枝。全部 4 个 SageAttention 着色器已通过 `glslangValidator -V --target-env vulkan1.3` 严格编译校验 |
 
 #### P2-2 TeaCache + 阻尼 TaylorSeer 实测对照（`512×512`, `12 steps`, Apple M4）
 

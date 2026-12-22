@@ -396,29 +396,43 @@ fn load_calib_file(path: &Path) -> Result<HashMap<String, Vec<f32>>, Box<dyn std
     let data = fs::read(path)?;
     let mut map = HashMap::new();
     let mut off = 0usize;
-    while off + 4 <= data.len() {
+    while off < data.len() {
+        if data.len() - off < 4 {
+            return Err(format!("truncated calibration header in {} at offset {off}", path.display()).into());
+        }
         let nlen = u32::from_le_bytes(data[off..off + 4].try_into()?) as usize;
         off += 4;
-        if off + nlen + 4 > data.len() {
-            break;
+        let header_end = off
+            .checked_add(nlen)
+            .and_then(|v| v.checked_add(4))
+            .ok_or_else(|| format!("calibration name length overflow in {} at offset {off}", path.display()))?;
+        if header_end > data.len() {
+            return Err(format!("truncated calibration layer name in {} at offset {off}", path.display()).into());
         }
         let name = std::str::from_utf8(&data[off..off + nlen])?.to_string();
         off += nlen;
         let k = u32::from_le_bytes(data[off..off + 4].try_into()?) as usize;
         off += 4;
-        if off + k * 4 > data.len() {
-            break;
+        let payload_bytes = k
+            .checked_mul(4)
+            .ok_or_else(|| format!("calibration vector size overflow for layer '{name}'"))?;
+        let payload_end = off
+            .checked_add(payload_bytes)
+            .ok_or_else(|| format!("calibration payload offset overflow for layer '{name}'"))?;
+        if payload_end > data.len() {
+            return Err(format!("truncated calibration payload for layer '{name}' in {}", path.display()).into());
         }
         let mut vals = Vec::with_capacity(k);
         for i in 0..k {
             let p = off + i * 4;
-            vals.push(f32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]));
+            let v = f32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]);
+            vals.push(if v.is_finite() { v } else { 0.0 });
         }
-        off += k * 4;
+        off = payload_end;
         map.entry(name)
             .and_modify(|prev: &mut Vec<f32>| {
                 for (a, &b) in prev.iter_mut().zip(vals.iter()) {
-                    if b > *a {
+                    if b.is_finite() && b > *a {
                         *a = b;
                     }
                 }
@@ -818,7 +832,7 @@ fn compute_smooth_scales(bf16_raw: &[u8], n: usize, k: usize, act_max: Option<&[
     for c in 0..k {
         let a = amax[c];
         let w = w_col_max[c];
-        if a > 1e-6 && w > 1e-6 {
+        if a.is_finite() && w.is_finite() && a > 1e-6 && w > 1e-6 {
             let s = (a.powf(alpha) / w.powf(1.0 - alpha)).clamp(1e-3, 1e3);
             smooth_s[c] = s;
             smooth_inv_s[c] = 1.0 / s;
@@ -833,6 +847,9 @@ fn compute_smooth_scales(bf16_raw: &[u8], n: usize, k: usize, act_max: Option<&[
 /// - DiT / ControlNet: `bXX_gemm_{0,1,2}` -> QKV, `bXX_gemm_{4,5}` -> FFN Gate/Up
 /// - Text Encoder:     `teXX_gemm_{7*l + 0..2}` -> QKV, `teXX_gemm_{7*l + 4..5}` -> FFN
 fn shared_smooth_group_key(layer_name: &str) -> Option<String> {
+    if !layer_name.is_ascii() {
+        return None;
+    }
     if let Some(rest) = layer_name.strip_prefix('b').or_else(|| layer_name.strip_prefix('c')) {
         let prefix = &layer_name[..1];
         if rest.len() >= 9 && &rest[2..8] == "_gemm_" {
@@ -871,11 +888,11 @@ fn finalize_smooth_from_max(w_col_max: &[f32], act_max: Option<&[f32]>, alpha: f
     let mut smooth_s = vec![1.0f32; k];
     let mut smooth_inv_s = vec![1.0f32; k];
     if let Some(amax) = act_max {
-        if amax.len() == k && alpha > 0.0 {
+        if amax.len() == k && alpha.is_finite() && alpha > 0.0 {
             for c in 0..k {
                 let a = amax[c];
                 let w = w_col_max[c];
-                if a > 1e-6 && w > 1e-6 {
+                if a.is_finite() && w.is_finite() && a > 1e-6 && w > 1e-6 {
                     let s = (a.powf(alpha) / w.powf(1.0 - alpha)).clamp(1e-3, 1e3);
                     smooth_s[c] = s;
                     smooth_inv_s[c] = 1.0 / s;
@@ -1135,10 +1152,12 @@ fn repack_q4_1_to_q4_sq(
     let mut smooth_s = vec![1.0f32; k];
     let mut smooth_inv_s = vec![1.0f32; k];
     if let Some((ss, inv)) = shared {
+        assert_eq!(ss.len(), k, "shared smooth_s length mismatch");
+        assert_eq!(inv.len(), k, "shared smooth_inv_s length mismatch");
         smooth_s.copy_from_slice(ss);
         smooth_inv_s.copy_from_slice(inv);
     } else if let Some(amax) = act_max {
-        if amax.len() == k && alpha > 0.0 {
+        if amax.len() == k && alpha.is_finite() && alpha > 0.0 {
             let mut w_col_max = vec![0.0f32; k];
             for row in 0..n {
                 let q_row = &src_q[row * (k / 2)..(row + 1) * (k / 2)];
@@ -1152,20 +1171,14 @@ fn repack_q4_1_to_q4_sq(
                         let pk = q_row[qbase + p];
                         let a0 = ((pk & 0x0F) as f32 * sc + mn).abs();
                         let a1 = (((pk >> 4) & 0x0F) as f32 * sc + mn).abs();
-                        if a0 > w_col_max[cbase + p * 2] { w_col_max[cbase + p * 2] = a0; }
-                        if a1 > w_col_max[cbase + p * 2 + 1] { w_col_max[cbase + p * 2 + 1] = a1; }
+                        if a0.is_finite() && a0 > w_col_max[cbase + p * 2] { w_col_max[cbase + p * 2] = a0; }
+                        if a1.is_finite() && a1 > w_col_max[cbase + p * 2 + 1] { w_col_max[cbase + p * 2 + 1] = a1; }
                     }
                 }
             }
-            for c in 0..k {
-                let a = amax[c];
-                let w = w_col_max[c];
-                if a > 1e-6 && w > 1e-6 {
-                    let s = (a.powf(alpha) / w.powf(1.0 - alpha)).clamp(1e-3, 1e3);
-                    smooth_s[c] = s;
-                    smooth_inv_s[c] = 1.0 / s;
-                }
-            }
+            let (ss, inv) = finalize_smooth_from_max(&w_col_max, Some(amax), alpha);
+            smooth_s = ss;
+            smooth_inv_s = inv;
         }
     }
 
@@ -1330,10 +1343,12 @@ fn repack_q8_0_to_q8_sq(
     let mut smooth_s = vec![1.0f32; k];
     let mut smooth_inv_s = vec![1.0f32; k];
     if let Some((ss, inv)) = shared {
+        assert_eq!(ss.len(), k, "shared smooth_s length mismatch");
+        assert_eq!(inv.len(), k, "shared smooth_inv_s length mismatch");
         smooth_s.copy_from_slice(ss);
         smooth_inv_s.copy_from_slice(inv);
     } else if let Some(amax) = act_max {
-        if amax.len() == k && alpha > 0.0 {
+        if amax.len() == k && alpha.is_finite() && alpha > 0.0 {
             let mut w_col_max = vec![0.0f32; k];
             for row in 0..n {
                 let q_row = &src_q[row * k..(row + 1) * k];
@@ -1343,7 +1358,7 @@ fn repack_q8_0_to_q8_sq(
                     let cbase = g * GROUP_SIZE;
                     for i in 0..GROUP_SIZE {
                         let a = ((q_row[cbase + i] as i8) as f32 * sc).abs();
-                        if a > w_col_max[cbase + i] {
+                        if a.is_finite() && a > w_col_max[cbase + i] {
                             w_col_max[cbase + i] = a;
                         }
                     }
@@ -1562,7 +1577,8 @@ fn resmooth_q4_sq(
                                 for i in 0..GROUP_SIZE {
                                     let v = row_vals[gbase + i];
                                     let q = (v * inv_gsc).round().clamp(-7.0, 7.0);
-                                    let d = ((v - q * gsc) * smooth_inv_ref[gbase + i]) as f64;
+                                    // Optimize MSE in smoothed space (consistent with quantize_q4_sq & repack_q4_1_to_q4_sq)
+                                    let d = (v - q * gsc) as f64;
                                     err += d * d;
                                 }
                                 if err < best_err {
@@ -1623,6 +1639,119 @@ fn resmooth_q4_sq(
     }
 }
 
+/// Re-smooths an existing `Q8_SQ (0=6)` tensor onto a shared `(smooth_s, smooth_inv_s)`
+/// so sensitive Q8_SQ blocks (b00, b01, b30, b31) also share an identical `smooth_hash`.
+fn resmooth_q8_sq(
+    src_q: &[u8],
+    src_row_sc: &[u8],
+    src_inv_s: &[u8],
+    n: usize,
+    k: usize,
+    smooth_s: &[f32],
+    smooth_inv_s: &[f32],
+    out_qdata: &mut Vec<u8>,
+    out_scales: &mut Vec<u8>,
+    out_smooth: &mut Vec<u8>,
+) -> QuantMetrics {
+    let mut ratio = vec![1.0f32; k];
+    for c in 0..k {
+        let old_inv = f32::from_le_bytes([
+            src_inv_s[c * 4],
+            src_inv_s[c * 4 + 1],
+            src_inv_s[c * 4 + 2],
+            src_inv_s[c * 4 + 3],
+        ]);
+        ratio[c] = old_inv * smooth_s[c];
+    }
+
+    out_qdata.clear();
+    out_qdata.resize(n * k, 0);
+    out_scales.clear();
+    out_scales.resize(n * 4, 0);
+    out_smooth.clear();
+    out_smooth.reserve(k * 4);
+    for &inv in smooth_inv_s {
+        out_smooth.extend_from_slice(&inv.to_le_bytes());
+    }
+
+    let num_threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(8).min(n.max(1));
+    let rows_per_chunk = (n + num_threads - 1) / num_threads;
+    let mut partial_stats = vec![(0.0f64, 0.0f64, 0.0f64, 0.0f64); num_threads];
+
+    std::thread::scope(|s| {
+        let q_chunks = out_qdata.chunks_mut(rows_per_chunk * k);
+        let sc_chunks = out_scales.chunks_mut(rows_per_chunk * 4);
+        let ratio_ref = &ratio;
+        let smooth_inv_ref = smooth_inv_s;
+        for (t_idx, ((qc, scc), stat_slot)) in q_chunks.zip(sc_chunks).zip(partial_stats.iter_mut()).enumerate() {
+            let row_start = t_idx * rows_per_chunk;
+            s.spawn(move || {
+                let chunk_rows = qc.len() / k;
+                let mut row_vals = vec![0.0f32; k];
+                let mut dot = 0.0f64;
+                let mut norm_orig = 0.0f64;
+                let mut norm_quant = 0.0f64;
+                let mut err_sq = 0.0f64;
+                for r_local in 0..chunk_rows {
+                    let row = row_start + r_local;
+                    let q_in = &src_q[row * k..(row + 1) * k];
+                    let old_row_sc = f32::from_le_bytes([
+                        src_row_sc[row * 4],
+                        src_row_sc[row * 4 + 1],
+                        src_row_sc[row * 4 + 2],
+                        src_row_sc[row * 4 + 3],
+                    ]);
+                    let mut rmax = 0.0f32;
+                    for c in 0..k {
+                        let v = (q_in[c] as i8) as f32 * old_row_sc * ratio_ref[c];
+                        row_vals[c] = v;
+                        let a = v.abs();
+                        if a > rmax {
+                            rmax = a;
+                        }
+                    }
+                    let sc = if rmax > 0.0 { rmax / 127.0 } else { 0.0 };
+                    let inv_sc = if sc > 0.0 { 1.0 / sc } else { 0.0 };
+                    scc[r_local * 4..(r_local + 1) * 4].copy_from_slice(&sc.to_le_bytes());
+                    let dq_row = &mut qc[r_local * k..(r_local + 1) * k];
+                    for c in 0..k {
+                        let q = (row_vals[c] * inv_sc).round().clamp(-127.0, 127.0) as i8;
+                        dq_row[c] = q as u8;
+                        let orig = (row_vals[c] * smooth_inv_ref[c]) as f64;
+                        let rec = ((q as f32) * sc * smooth_inv_ref[c]) as f64;
+                        dot += orig * rec;
+                        norm_orig += orig * orig;
+                        norm_quant += rec * rec;
+                        let d = orig - rec;
+                        err_sq += d * d;
+                    }
+                }
+                *stat_slot = (dot, norm_orig, norm_quant, err_sq);
+            });
+        }
+    });
+
+    let (dot, norm_orig, norm_quant, err_sq) = partial_stats.into_iter().fold((0.0, 0.0, 0.0, 0.0), |a, b| {
+        (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3)
+    });
+    let cosine = if norm_orig > 0.0 && norm_quant > 0.0 {
+        dot / (norm_orig.sqrt() * norm_quant.sqrt())
+    } else {
+        1.0
+    };
+    let sqnr_db = if err_sq > 0.0 && norm_orig > 0.0 {
+        10.0 * (norm_orig / err_sq).log10()
+    } else {
+        99.9
+    };
+
+    QuantMetrics {
+        cosine,
+        sqnr_db,
+        out_bytes: out_qdata.len() + out_scales.len() + out_smooth.len(),
+    }
+}
+
 /// Pass 1 for `--shared-smooth`: streams `.param`/`.bin` to compute joint per-channel
 /// `(smooth_s, smooth_inv_s)` for each sibling group (QKV / Gate+Up) so every projection
 /// sharing an input activation produces an identical `ActQuantCache::smooth_hash`.
@@ -1633,13 +1762,17 @@ fn compute_shared_smooth_groups(
     calib: Option<&HashMap<String, Vec<f32>>>,
     smooth_alpha: f32,
 ) -> Result<HashMap<String, (Vec<f32>, Vec<f32>)>, Box<dyn std::error::Error>> {
+    let in_bin_size = fs::metadata(in_bin)?.len();
     let mut bin_reader = BufReader::with_capacity(8 * 1024 * 1024, File::open(in_bin)?);
     let mut group_w_max: HashMap<String, Vec<f32>> = HashMap::new();
     let mut group_a_max: HashMap<String, Vec<f32>> = HashMap::new();
     let mut raw_buf = Vec::new();
     let mut skip_buf = vec![0u8; 4 * 1024 * 1024];
+    let mut bytes_read: u64 = 0;
+    let mut calib_matched: usize = 0;
 
-    let skip_exact = |reader: &mut BufReader<File>, mut rem: usize, scratch: &mut [u8]| -> std::io::Result<()> {
+    let skip_exact = |reader: &mut BufReader<File>, mut rem: usize, scratch: &mut [u8], counter: &mut u64| -> std::io::Result<()> {
+        *counter += rem as u64;
         while rem > 0 {
             let n = rem.min(scratch.len());
             reader.read_exact(&mut scratch[..n])?;
@@ -1669,33 +1802,40 @@ fn compute_shared_smooth_groups(
                 let broadcast_c = parse_kv_i64(&tokens, "10=").unwrap_or(0);
                 if const_b == 1 && trans_b == 1 && n > 0 && k > 0 {
                     let (tag, payload_bytes) = read_ncnn_tagged_weight_size(&mut bin_reader, n * k)?;
+                    bytes_read += 4;
                     if let (Some(ref key), true) = (&gkey, tag == NCNN_TAG_BF16) {
                         raw_buf.resize(payload_bytes, 0);
                         bin_reader.read_exact(&mut raw_buf)?;
+                        bytes_read += payload_bytes as u64;
                         if let Some(l) = lora {
                             let _ = l.fuse_into_bf16(layer_name, &mut raw_buf, n, k)?;
                         }
                         let wmax = group_w_max.entry(key.clone()).or_insert_with(|| vec![0.0f32; k]);
-                        if wmax.len() == k {
-                            for row in 0..n {
-                                let base = row * k;
-                                for c in 0..k {
-                                    let idx = (base + c) * 2;
-                                    let a = bf16_to_f32(u16::from_le_bytes([raw_buf[idx], raw_buf[idx + 1]])).abs();
-                                    if a > wmax[c] { wmax[c] = a; }
-                                }
+                        if wmax.len() != k {
+                            return Err(format!("shared smooth group '{key}' K mismatch: expected {}, got {k} on {layer_name}", wmax.len()).into());
+                        }
+                        for row in 0..n {
+                            let base = row * k;
+                            for c in 0..k {
+                                let idx = (base + c) * 2;
+                                let a = bf16_to_f32(u16::from_le_bytes([raw_buf[idx], raw_buf[idx + 1]])).abs();
+                                if a.is_finite() && a > wmax[c] { wmax[c] = a; }
                             }
                         }
                         if let Some(am) = calib.and_then(|m| m.get(layer_name)) {
                             if am.len() == k {
+                                calib_matched += 1;
                                 let g_am = group_a_max.entry(key.clone()).or_insert_with(|| vec![0.0f32; k]);
+                                if g_am.len() != k {
+                                    return Err(format!("shared smooth group '{key}' calib K mismatch: expected {}, got {k} on {layer_name}", g_am.len()).into());
+                                }
                                 for (dst, &src) in g_am.iter_mut().zip(am.iter()) {
-                                    if src > *dst { *dst = src; }
+                                    if src.is_finite() && src > *dst { *dst = src; }
                                 }
                             }
                         }
                     } else {
-                        skip_exact(&mut bin_reader, payload_bytes, &mut skip_buf)?;
+                        skip_exact(&mut bin_reader, payload_bytes, &mut skip_buf, &mut bytes_read)?;
                     }
                     if const_c == 1 && broadcast_c >= 0 {
                         let c_elems = match broadcast_c {
@@ -1706,7 +1846,8 @@ fn compute_shared_smooth_groups(
                             _ => n,
                         };
                         let (_, cpayload) = read_ncnn_tagged_weight_size(&mut bin_reader, c_elems)?;
-                        skip_exact(&mut bin_reader, cpayload, &mut skip_buf)?;
+                        bytes_read += 4;
+                        skip_exact(&mut bin_reader, cpayload, &mut skip_buf, &mut bytes_read)?;
                     }
                 }
             }
@@ -1727,8 +1868,12 @@ fn compute_shared_smooth_groups(
                 if let Some(ref key) = gkey {
                     raw_buf.resize(payload, 0);
                     bin_reader.read_exact(&mut raw_buf)?;
+                    bytes_read += payload as u64;
                     let wmax = group_w_max.entry(key.clone()).or_insert_with(|| vec![0.0f32; k]);
-                    if wmax.len() == k && g == GROUP_SIZE {
+                    if wmax.len() != k {
+                        return Err(format!("shared smooth group '{key}' K mismatch: expected {}, got {k} on {layer_name}", wmax.len()).into());
+                    }
+                    if g == GROUP_SIZE {
                         match qtype {
                             1 => {
                                 let q_part = &raw_buf[..n * k];
@@ -1741,7 +1886,7 @@ fn compute_shared_smooth_groups(
                                         let cbase = gr * GROUP_SIZE;
                                         for i in 0..GROUP_SIZE {
                                             let a = ((q_row[cbase + i] as i8) as f32 * sc).abs();
-                                            if a > wmax[cbase + i] { wmax[cbase + i] = a; }
+                                            if a.is_finite() && a > wmax[cbase + i] { wmax[cbase + i] = a; }
                                         }
                                     }
                                 }
@@ -1761,8 +1906,8 @@ fn compute_shared_smooth_groups(
                                             let pk = q_row[qbase + p];
                                             let a0 = ((pk & 0x0F) as f32 * sc + mn).abs();
                                             let a1 = (((pk >> 4) & 0x0F) as f32 * sc + mn).abs();
-                                            if a0 > wmax[cbase + p * 2] { wmax[cbase + p * 2] = a0; }
-                                            if a1 > wmax[cbase + p * 2 + 1] { wmax[cbase + p * 2 + 1] = a1; }
+                                            if a0.is_finite() && a0 > wmax[cbase + p * 2] { wmax[cbase + p * 2] = a0; }
+                                            if a1.is_finite() && a1 > wmax[cbase + p * 2 + 1] { wmax[cbase + p * 2 + 1] = a1; }
                                         }
                                     }
                                 }
@@ -1793,8 +1938,8 @@ fn compute_shared_smooth_groups(
                                             let q1 = (((pk >> 4) & 0x0F) as i32) - 8;
                                             let a0 = ((q0 as f32) * gsc * old_inv[cbase + p * 2]).abs();
                                             let a1 = ((q1 as f32) * gsc * old_inv[cbase + p * 2 + 1]).abs();
-                                            if a0 > wmax[cbase + p * 2] { wmax[cbase + p * 2] = a0; }
-                                            if a1 > wmax[cbase + p * 2 + 1] { wmax[cbase + p * 2 + 1] = a1; }
+                                            if a0.is_finite() && a0 > wmax[cbase + p * 2] { wmax[cbase + p * 2] = a0; }
+                                            if a1.is_finite() && a1 > wmax[cbase + p * 2 + 1] { wmax[cbase + p * 2 + 1] = a1; }
                                         }
                                     }
                                 }
@@ -1814,7 +1959,7 @@ fn compute_shared_smooth_groups(
                                     let rsc = f32::from_le_bytes([rsc_part[row * 4], rsc_part[row * 4 + 1], rsc_part[row * 4 + 2], rsc_part[row * 4 + 3]]);
                                     for c in 0..k {
                                         let a = ((q_row[c] as i8) as f32 * rsc * old_inv[c]).abs();
-                                        if a > wmax[c] { wmax[c] = a; }
+                                        if a.is_finite() && a > wmax[c] { wmax[c] = a; }
                                     }
                                 }
                             }
@@ -1823,28 +1968,32 @@ fn compute_shared_smooth_groups(
                     }
                     if let Some(am) = calib.and_then(|m| m.get(layer_name)) {
                         if am.len() == k {
+                            calib_matched += 1;
                             let g_am = group_a_max.entry(key.clone()).or_insert_with(|| vec![0.0f32; k]);
+                            if g_am.len() != k {
+                                return Err(format!("shared smooth group '{key}' calib K mismatch: expected {}, got {k} on {layer_name}", g_am.len()).into());
+                            }
                             for (dst, &src) in g_am.iter_mut().zip(am.iter()) {
-                                if src > *dst { *dst = src; }
+                                if src.is_finite() && src > *dst { *dst = src; }
                             }
                         }
                     }
                 } else {
-                    skip_exact(&mut bin_reader, payload, &mut skip_buf)?;
+                    skip_exact(&mut bin_reader, payload, &mut skip_buf, &mut bytes_read)?;
                 }
             }
             "RMSNorm" => {
                 let affine = parse_kv_i64(&tokens, "2=").unwrap_or(1);
                 if affine != 0 {
                     let affine_size = parse_kv_usize(&tokens, "0=").unwrap_or(0);
-                    skip_exact(&mut bin_reader, affine_size * 4, &mut skip_buf)?;
+                    skip_exact(&mut bin_reader, affine_size * 4, &mut skip_buf, &mut bytes_read)?;
                 }
             }
             "LayerNorm" => {
                 let affine = parse_kv_i64(&tokens, "2=").unwrap_or(1);
                 if affine != 0 {
                     let affine_size = parse_kv_usize(&tokens, "0=").unwrap_or(0);
-                    skip_exact(&mut bin_reader, affine_size * 8, &mut skip_buf)?;
+                    skip_exact(&mut bin_reader, affine_size * 8, &mut skip_buf, &mut bytes_read)?;
                 }
             }
             "Embed" => {
@@ -1852,23 +2001,47 @@ fn compute_shared_smooth_groups(
                 let bias_term = parse_kv_i64(&tokens, "2=").unwrap_or(0);
                 let num_output = parse_kv_usize(&tokens, "0=").unwrap_or(0);
                 let (_, payload_bytes) = read_ncnn_tagged_weight_size(&mut bin_reader, weight_data_size)?;
-                skip_exact(&mut bin_reader, payload_bytes, &mut skip_buf)?;
+                bytes_read += 4;
+                skip_exact(&mut bin_reader, payload_bytes, &mut skip_buf, &mut bytes_read)?;
                 if bias_term != 0 {
-                    skip_exact(&mut bin_reader, num_output * 4, &mut skip_buf)?;
+                    skip_exact(&mut bin_reader, num_output * 4, &mut skip_buf, &mut bytes_read)?;
                 }
             }
             _ => {}
         }
     }
 
+    if bytes_read != in_bin_size {
+        return Err(format!(
+            "Pass 1 byte-alignment mismatch for {}: read {} bytes, file size is {} bytes",
+            in_bin.display(),
+            bytes_read,
+            in_bin_size
+        )
+        .into());
+    }
+    if calib.is_some() && calib_matched == 0 {
+        return Err(format!(
+            "calibration file matched 0 layers in {} — check that the calib file matches this model",
+            in_bin.display()
+        )
+        .into());
+    }
+
     let mut result = HashMap::with_capacity(group_w_max.len());
     for (key, wmax) in group_w_max {
         let amax = group_a_max.get(&key).map(|v| v.as_slice());
+        // If calibration was supplied, leave uncalibrated groups untouched instead of
+        // overwriting existing SmoothQuant vectors with 1.0.
+        if calib.is_some() && amax.is_none() {
+            continue;
+        }
         result.insert(key, finalize_smooth_from_max(&wmax, amax, smooth_alpha));
     }
     println!(
-        "[SharedSmooth] Computed {} joint SmoothQuant groups (QKV + FFN Gate/Up)",
-        result.len()
+        "[SharedSmooth] Computed {} joint SmoothQuant groups (QKV + FFN Gate/Up, calib_matched={})",
+        result.len(),
+        calib_matched
     );
     Ok(result)
 }
@@ -1934,8 +2107,32 @@ fn convert_pair(
         fs::create_dir_all(parent)?;
     }
 
+    // Write to sibling temp files and rename atomically on success so in-place
+    // conversion (`out == in`) never truncates the input file while reading it.
+    struct TempFileGuard {
+        path: PathBuf,
+        armed: bool,
+    }
+    impl Drop for TempFileGuard {
+        fn drop(&mut self) {
+            if self.armed {
+                let _ = fs::remove_file(&self.path);
+            }
+        }
+    }
+    let pid = std::process::id();
+    let mut tmp_bin_os = out_bin.as_os_str().to_os_string();
+    tmp_bin_os.push(format!(".tmp.{pid}"));
+    let tmp_bin = PathBuf::from(tmp_bin_os);
+    let mut tmp_param_os = out_param.as_os_str().to_os_string();
+    tmp_param_os.push(format!(".tmp.{pid}"));
+    let tmp_param = PathBuf::from(tmp_param_os);
+
+    let mut tmp_bin_guard = TempFileGuard { path: tmp_bin.clone(), armed: true };
+    let mut tmp_param_guard = TempFileGuard { path: tmp_param.clone(), armed: true };
+
     let mut bin_reader = BufReader::with_capacity(8 * 1024 * 1024, File::open(in_bin)?);
-    let mut bin_writer = BufWriter::with_capacity(8 * 1024 * 1024, File::create(out_bin)?);
+    let mut bin_writer = BufWriter::with_capacity(8 * 1024 * 1024, File::create(&tmp_bin)?);
     let mut out_param_lines = Vec::with_capacity(param_lines.len());
     out_param_lines.push(param_lines[0].clone());
     out_param_lines.push(param_lines[1].clone());
@@ -2118,7 +2315,7 @@ fn convert_pair(
                 let groups_per_row = k / g.max(1);
                 let shared = shared_groups.as_ref()
                     .and_then(|gm| shared_smooth_group_key(layer_name).and_then(|k| gm.get(&k)));
-                if (mode == QuantMode::RepackQ4Sq || mode == QuantMode::RepackSq) && qtype == 3 && g == GROUP_SIZE && k % 64 == 0 {
+                if (mode == QuantMode::RepackQ4Sq || mode == QuantMode::RepackSq) && qtype == 3 && n > 0 && k > 0 && g == GROUP_SIZE && k % 64 == 0 {
                     let q_bytes = n * (k / 2);
                     let s_bytes = n * groups_per_row * 4;
                     raw_buf.resize(q_bytes, 0);
@@ -2159,7 +2356,7 @@ fn convert_pair(
                         "QuantGemm                {:<24} 1 1 {} {} 0=5 1={} 2={} 3={}",
                         layer_name, in_blob, out_blob, n, k, g
                     ));
-                } else if mode == QuantMode::RepackSq && qtype == 1 && g == GROUP_SIZE && k % 64 == 0 {
+                } else if mode == QuantMode::RepackSq && qtype == 1 && n > 0 && k > 0 && g == GROUP_SIZE && k % 64 == 0 {
                     let q_bytes = n * k;
                     let s_bytes = n * groups_per_row * 2;
                     raw_buf.resize(q_bytes, 0);
@@ -2198,7 +2395,7 @@ fn convert_pair(
                         "QuantGemm                {:<24} 1 1 {} {} 0=6 1={} 2={} 3={}",
                         layer_name, in_blob, out_blob, n, k, g
                     ));
-                } else if mode == QuantMode::RepackSq && qtype == 5 && shared.is_some() && g == GROUP_SIZE && k % 64 == 0 {
+                } else if mode == QuantMode::RepackSq && qtype == 5 && shared.is_some() && n > 0 && k > 0 && g == GROUP_SIZE && k % 64 == 0 {
                     let q_bytes = n * (k / 2);
                     let sub_bytes = n * groups_per_row;
                     let rsc_bytes = n * 4;
@@ -2214,6 +2411,9 @@ fn convert_pair(
                     bytes_read += (q_bytes + sub_bytes + rsc_bytes + sm_bytes) as u64;
 
                     let (ss, inv) = shared.unwrap();
+                    if ss.len() != k || inv.len() != k {
+                        return Err(format!("shared smooth length mismatch on {layer_name}: expected {k}, got ({}, {})", ss.len(), inv.len()).into());
+                    }
                     let metrics = resmooth_q4_sq(
                         &src_q,
                         &src_sub,
@@ -2236,6 +2436,45 @@ fn convert_pair(
                     q4_count += 1;
                     bin_writer.write_all(&qdata_buf)?;
                     bin_writer.write_all(&sub_scales_buf)?;
+                    bin_writer.write_all(&scales_buf)?;
+                    bin_writer.write_all(&smooth_buf)?;
+                    bytes_written += metrics.out_bytes as u64;
+                    out_param_lines.push(line.clone());
+                } else if mode == QuantMode::RepackSq && qtype == 6 && shared.is_some() && n > 0 && k > 0 && g == GROUP_SIZE && k % 64 == 0 {
+                    let q_bytes = n * k;
+                    let rsc_bytes = n * 4;
+                    let sm_bytes = k * 4;
+                    let mut src_q = vec![0u8; q_bytes];
+                    let mut src_rsc = vec![0u8; rsc_bytes];
+                    let mut src_sm = vec![0u8; sm_bytes];
+                    bin_reader.read_exact(&mut src_q)?;
+                    bin_reader.read_exact(&mut src_rsc)?;
+                    bin_reader.read_exact(&mut src_sm)?;
+                    bytes_read += (q_bytes + rsc_bytes + sm_bytes) as u64;
+
+                    let (ss, inv) = shared.unwrap();
+                    if ss.len() != k || inv.len() != k {
+                        return Err(format!("shared smooth length mismatch on {layer_name}: expected {k}, got ({}, {})", ss.len(), inv.len()).into());
+                    }
+                    let metrics = resmooth_q8_sq(
+                        &src_q,
+                        &src_rsc,
+                        &src_sm,
+                        n,
+                        k,
+                        ss,
+                        inv,
+                        &mut qdata_buf,
+                        &mut scales_buf,
+                        &mut smooth_buf,
+                    );
+                    if metrics.cosine < worst_cosine {
+                        worst_cosine = metrics.cosine;
+                        worst_sqnr = metrics.sqnr_db;
+                        worst_layer = layer_name.to_string();
+                    }
+                    q8_count += 1;
+                    bin_writer.write_all(&qdata_buf)?;
                     bin_writer.write_all(&scales_buf)?;
                     bin_writer.write_all(&smooth_buf)?;
                     bytes_written += metrics.out_bytes as u64;
@@ -2302,6 +2541,8 @@ fn convert_pair(
     }
 
     bin_writer.flush()?;
+    drop(bin_writer);
+    drop(bin_reader);
     if bytes_read != in_bin_size {
         return Err(format!(
             "byte-alignment mismatch for {}: read {} bytes, file size is {} bytes",
@@ -2312,11 +2553,18 @@ fn convert_pair(
         .into());
     }
 
-    let mut pf = BufWriter::new(File::create(out_param)?);
-    for l in &out_param_lines {
-        writeln!(pf, "{l}")?;
+    {
+        let mut pf = BufWriter::new(File::create(&tmp_param)?);
+        for l in &out_param_lines {
+            writeln!(pf, "{l}")?;
+        }
+        pf.flush()?;
     }
-    pf.flush()?;
+
+    fs::rename(&tmp_bin, out_bin)?;
+    tmp_bin_guard.armed = false;
+    fs::rename(&tmp_param, out_param)?;
+    tmp_param_guard.armed = false;
 
     let elapsed = started.elapsed().as_secs_f64();
     println!(
@@ -2382,38 +2630,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match args[i].as_str() {
             "--lora" => {
                 i += 1;
-                if i < args.len() {
-                    lora_path = Some(PathBuf::from(&args[i]));
+                if i >= args.len() {
+                    return Err("missing value after --lora".into());
                 }
+                lora_path = Some(PathBuf::from(&args[i]));
             }
             "--lora-scale" => {
                 i += 1;
-                if i < args.len() {
-                    lora_scale = args[i].parse()?;
+                if i >= args.len() {
+                    return Err("missing value after --lora-scale".into());
+                }
+                lora_scale = args[i].parse()?;
+                if !lora_scale.is_finite() {
+                    return Err(format!("invalid --lora-scale '{lora_scale}' (must be finite)").into());
                 }
             }
             "--calib" => {
                 i += 1;
-                if i < args.len() {
-                    calib_path = Some(PathBuf::from(&args[i]));
+                if i >= args.len() {
+                    return Err("missing value after --calib".into());
                 }
+                calib_path = Some(PathBuf::from(&args[i]));
             }
             "--alpha" => {
                 i += 1;
-                if i < args.len() {
-                    smooth_alpha = args[i].parse()?;
+                if i >= args.len() {
+                    return Err("missing value after --alpha".into());
+                }
+                smooth_alpha = args[i].parse()?;
+                if !smooth_alpha.is_finite() || !(0.0..=1.0).contains(&smooth_alpha) {
+                    return Err(format!("invalid --alpha '{smooth_alpha}' (must be in [0.0, 1.0])").into());
                 }
             }
             "--shared-smooth" => {
                 shared_smooth = true;
             }
             other => {
-                if let Ok(v) = other.parse::<f64>() {
-                    min_cosine = v;
+                if other.starts_with("--") {
+                    return Err(format!("unknown flag '{other}'").into());
+                }
+                min_cosine = other.parse::<f64>().map_err(|_| format!("invalid argument '{other}'"))?;
+                if !min_cosine.is_finite() || !(0.0..=1.0).contains(&min_cosine) {
+                    return Err(format!("invalid min_cosine '{min_cosine}' (must be in [0.0, 1.0])").into());
                 }
             }
         }
         i += 1;
+    }
+
+    if lora_path.is_some() && matches!(mode, QuantMode::RepackQ4Sq | QuantMode::RepackSq) {
+        return Err("--lora is only supported on BF16 Gemm inputs, not repack-sq / repack-q4-sq".into());
+    }
+    if shared_smooth && mode == QuantMode::RepackSq && calib_path.is_none() {
+        return Err("repack-sq --shared-smooth requires --calib <path> to avoid overwriting existing SmoothQuant vectors with 1.0".into());
     }
 
     let lora = match lora_path {

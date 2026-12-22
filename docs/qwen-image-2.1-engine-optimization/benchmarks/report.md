@@ -3,7 +3,7 @@
 - 生成时间：2026-12-21T14:02:26.107Z
 - Profile：`quick`（Model: `models/qwenimage21-q4-sq-base-4step`, Steps: `4`）
 - 对照组（OFF）：`QWEN_NO_TE_FUSE=1 QWEN_NO_VAE_FLASH_ATTN=1 QWEN_NO_VAE_ADD_FUSE=1`
-- 实验组（ON）：全量开启 P0（VAE FlashAttention + VAE 4-in-1 AddNormScaleSwish + TE 36L 图融合 + ControlNet 16L 图融合 + pack4 修复）
+- 实验组（ON）：开启上述 3 项可切换 P0 算子（VAE FlashAttention + VAE 4-in-1 AddNormScaleSwish + TE 36L 图融合；ControlNet 16L 融合与 `pack4` 修复在同二进制双侧均已编译生效；注：Edit 组 `VAE Enc -99%` 系同图 A/B 命中既有磁盘缓存，现已在 `run_benchmarks.ts` 中默认注入 `QI_DISK_CACHE_MB=0` 隔离）
 
 ## 1. 汇总指标（跨全部风格 / Edit / ControlNet）
 
