@@ -10051,6 +10051,12 @@
         const blob = await res.blob();
         const file = new File([blob], cur.file, { type: blob.type || "image/png" });
         await addRefFiles([file]);
+        const seedInput = $("seed-input");
+        const curSeed = cur.seed != null ? String(cur.seed) : (cur.item?.seed != null ? String(cur.item.seed) : "");
+        if (seedInput && curSeed && seedInput.value.trim() === curSeed) {
+          seedInput.value = "";
+          updateMobileAdvBadge();
+        }
         closeViewer();
         setView("create");
         toast("已添加为参考图，输入编辑指令即可生成");
