@@ -1,0 +1,120 @@
+[
+  {
+    "id": "t2i_portrait_photoreal",
+    "category": "T2I-Portrait",
+    "mode": "t2i",
+    "seed": 101,
+    "quickSize": [448, 576],
+    "fullSize": [768, 1024],
+    "prompt": "Natural light editorial close-up portrait of an East Asian woman by a sunlit cafe window, soft skin texture, subtle freckles, shallow depth of field, warm film grain, 85mm lens, photorealistic"
+  },
+  {
+    "id": "t2i_cjk_poster_typography",
+    "category": "T2I-Typography",
+    "mode": "t2i",
+    "seed": 202,
+    "quickSize": [448, 576],
+    "fullSize": [768, 1024],
+    "prompt": "Minimalist Swiss graphic design exhibition poster with bold crisp Chinese title '千问视觉引擎 2.1' at the top and clean English subtitle 'VULKAN NATIVE INFERENCE' at the bottom, vermilion red circle and matte off-white paper texture"
+  },
+  {
+    "id": "t2i_cyberpunk_neon",
+    "category": "T2I-Neon-HDR",
+    "mode": "t2i",
+    "seed": 42,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "prompt": "A cinematic close-up of a neon sign reading QWEN 2.1 in a rainy cyberpunk alley, crisp reflections on wet asphalt, cyan and magenta rim lighting, 8k photo"
+  },
+  {
+    "id": "t2i_anime_cel_lines",
+    "category": "T2I-Anime",
+    "mode": "t2i",
+    "seed": 303,
+    "quickSize": [576, 448],
+    "fullSize": [1024, 768],
+    "prompt": "High-detail Japanese anime key visual of a young mechanic girl standing on a rooftop wind turbine overlooking a bright turquoise seaside town, crisp ink lineart, clean cel shading, dramatic summer cumulus clouds"
+  },
+  {
+    "id": "t2i_macro_product_glass",
+    "category": "T2I-Product",
+    "mode": "t2i",
+    "seed": 404,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "prompt": "Commercial macro studio product photography of a faceted crystal perfume bottle with brushed gold cap resting on dark wet slate, sharp caustic light refractions, water droplets, clean studio softbox highlights"
+  },
+  {
+    "id": "t2i_ink_landscape_longprompt",
+    "category": "T2I-LongPrompt",
+    "mode": "t2i",
+    "seed": 505,
+    "quickSize": [640, 384],
+    "fullSize": [1280, 768],
+    "prompt": "Traditional Chinese Song Dynasty ink wash landscape painting on aged xuan paper, towering misty karst mountain peaks emerging from layered sea of clouds, a solitary twisted pine tree clinging to a granite cliff, a tiny wooden boat with a fisherman wearing a bamboo hat drifting across a calm jade river, subtle mineral cyan and ochre washes, delicate dry-brush rock textures, generous negative space and poetic atmospheric depth"
+  },
+  {
+    "id": "t2i_rgba_sticker_logo",
+    "category": "T2I-RGBA",
+    "mode": "t2i",
+    "seed": 606,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "prompt": "Die-cut glossy enamel pin badge of a cute mechanical red panda holding a glowing lightning bolt, crisp white sticker border, isolated cleanly on a pure transparent background"
+  },
+  {
+    "id": "edit_single_relight",
+    "category": "Edit-Single",
+    "mode": "edit",
+    "seed": 707,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "inputs": ["qwenimage-ncnn-vulkan/images/beauty.jpg"],
+    "prompt": "Keep the person's identity, pose, and facial expression unchanged; transform the lighting into warm golden-hour sunset backlight and change her outfit to an emerald silk blouse"
+  },
+  {
+    "id": "edit_single_style_transfer",
+    "category": "Edit-Style",
+    "mode": "edit",
+    "seed": 808,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "inputs": ["qwenimage-ncnn-vulkan/images/street.jpg"],
+    "prompt": "Preserve the exact street architecture, buildings, and perspective; convert the scene into a rainy twilight atmosphere with glowing warm shopfronts and wet pavement reflections"
+  },
+  {
+    "id": "edit_multi_ref_compose",
+    "category": "Edit-MultiRef",
+    "mode": "edit",
+    "seed": 909,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "inputs": [
+      "qwenimage-ncnn-vulkan/images/beauty.jpg",
+      "qwenimage-ncnn-vulkan/images/fox.jpg"
+    ],
+    "prompt": "Compose the woman from image 1 sitting peacefully in an autumn birch forest with the fox from image 2 resting beside her, consistent identity and natural cohesive lighting"
+  },
+  {
+    "id": "controlnet_canny_arch",
+    "category": "ControlNet-Canny",
+    "mode": "controlnet",
+    "seed": 1010,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "controlImage": "qwenimage-ncnn-vulkan/images/canny.png",
+    "controlScale": 0.9,
+    "prompt": "Photorealistic architectural photograph following the exact structural edges, warm sandstone facade, clear blue sky, crisp sunlight shadows"
+  },
+  {
+    "id": "controlnet_pose_character",
+    "category": "ControlNet-Pose",
+    "mode": "controlnet",
+    "seed": 1111,
+    "quickSize": [512, 512],
+    "fullSize": [1024, 1024],
+    "controlImage": "qwenimage-ncnn-vulkan/images/pose.jpg",
+    "controlScale": 0.9,
+    "prompt": "Full-body studio fashion portrait matching the exact human pose, tailored charcoal coat, clean neutral cyclorama backdrop, soft directional key light"
+  }
+]
