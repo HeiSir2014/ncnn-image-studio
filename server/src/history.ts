@@ -108,6 +108,7 @@ export class HistoryStore {
         ref_files_json TEXT NOT NULL DEFAULT '[]',
         favorite INTEGER NOT NULL DEFAULT 0,
         files_json TEXT NOT NULL DEFAULT '[]',
+        media_pruned INTEGER NOT NULL DEFAULT 0,
         timings_json TEXT,
         status TEXT NOT NULL DEFAULT 'running',
         error_message TEXT,
@@ -159,6 +160,9 @@ export class HistoryStore {
     }
     if (!colNames.has("items_json")) {
       this.db.exec(`ALTER TABLE generations ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]'`);
+    }
+    if (!colNames.has("media_pruned")) {
+      this.db.exec(`ALTER TABLE generations ADD COLUMN media_pruned INTEGER NOT NULL DEFAULT 0`);
     }
     // Recover any stale running jobs left over from an unexpected process crash
     this.db
@@ -260,35 +264,70 @@ export class HistoryStore {
     if (used <= maxBytes) return 0;
 
     const targetBytes = Math.floor(maxBytes * 0.85);
-    const candidates = this.db
-      .query(
-        `SELECT id, files_json FROM generations
-         WHERE favorite = 0 AND status != 'running'
-         ORDER BY created_at ASC LIMIT 200`
-      )
-      .all() as Array<{ id: string; files_json: string }>;
+    let prunedCount = 0;
+    // Prune media files in batches while keeping SQLite rows intact so dashboard/cluster analytics never regress.
+    while (used > targetBytes) {
+      const candidates = this.db
+        .query(
+          `SELECT id, files_json, ref_files_json FROM generations
+           WHERE media_pruned = 0 AND favorite = 0 AND status != 'running'
+           ORDER BY created_at ASC LIMIT 200`
+        )
+        .all() as Array<{ id: string; files_json: string; ref_files_json: string }>;
+      if (candidates.length === 0) break;
 
-    let deletedCount = 0;
-    for (const row of candidates) {
-      if (used <= targetBytes) break;
-      let freed = 0;
-      try {
-        const files = JSON.parse(row.files_json ?? "[]") as string[];
-        for (const f of files) {
-          const p = path.join(this.staticDir, path.basename(f));
-          if (fs.existsSync(p)) {
-            freed += fs.statSync(p).size;
-          }
-        }
-      } catch {
-        // ignore
-      }
-      if (this.delete(row.id)) {
+      for (const row of candidates) {
+        if (used <= targetBytes) break;
+        const freed = this.pruneRecordMedia(row.id, row.files_json, row.ref_files_json);
         used = Math.max(0, used - freed);
-        deletedCount++;
+        prunedCount++;
       }
     }
-    return deletedCount;
+    return prunedCount;
+  }
+
+  private unlinkWithSize(filePath: string): number {
+    try {
+      if (!fs.existsSync(filePath)) return 0;
+      const size = fs.statSync(filePath).size;
+      fs.unlinkSync(filePath);
+      return size;
+    } catch {
+      return 0;
+    }
+  }
+
+  private cleanupRecordFiles(filesJson?: string, refFilesJson?: string): number {
+    let freed = 0;
+    try {
+      const files = JSON.parse(filesJson ?? "[]") as string[];
+      for (const f of files) {
+        const base = path.basename(f);
+        freed += this.unlinkWithSize(path.join(this.staticDir, base));
+        freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `${base}.jpg`));
+      }
+      const refFiles = JSON.parse(refFilesJson ?? "[]") as string[];
+      for (const rf of refFiles) {
+        const name = path.basename(rf);
+        const stillUsed = this.db
+          .query(`SELECT 1 FROM generations WHERE media_pruned = 0 AND ref_files_json LIKE ? LIMIT 1`)
+          .get(`%"${name}"%`);
+        if (!stillUsed) {
+          freed += this.unlinkWithSize(path.join(this.refsDir, name));
+        }
+      }
+    } catch {
+      // ignore cleanup error
+    }
+    return freed;
+  }
+
+  private pruneRecordMedia(id: string, filesJson?: string, refFilesJson?: string): number {
+    // Mark pruned before deleting refs so stillUsed excludes this row and analytics rows stay intact.
+    this.db.query(`UPDATE generations SET media_pruned = 1 WHERE id = ?`).run(id);
+    const freed = this.cleanupRecordFiles(filesJson, refFilesJson);
+    this.emit("deleted", id, false);
+    return freed;
   }
 
   toggleFavorite(id: string): boolean | null {
@@ -521,12 +560,12 @@ export class HistoryStore {
       ? (this.db
           .query(
             `SELECT * FROM generations
-             WHERE prompt LIKE ? OR model LIKE ? OR source LIKE ?
+             WHERE media_pruned = 0 AND (prompt LIKE ? OR model LIKE ? OR source LIKE ?)
              ORDER BY created_at DESC LIMIT ? OFFSET ?`
           )
           .all(`%${query.trim()}%`, `%${query.trim()}%`, `%${query.trim()}%`, safeLimit, safeOffset) as Record<string, unknown>[])
       : (this.db
-          .query(`SELECT * FROM generations ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+          .query(`SELECT * FROM generations WHERE media_pruned = 0 ORDER BY created_at DESC LIMIT ? OFFSET ?`)
           .all(safeLimit, safeOffset) as Record<string, unknown>[]);
     return rows.map(mapRow);
   }
@@ -540,7 +579,7 @@ export class HistoryStore {
                COUNT(*) AS total,
                COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
              FROM generations
-             WHERE prompt LIKE ? OR model LIKE ? OR source LIKE ?`
+             WHERE media_pruned = 0 AND (prompt LIKE ? OR model LIKE ? OR source LIKE ?)`
           )
           .get(`%${q}%`, `%${q}%`, `%${q}%`) as { total?: number; total_images?: number } | null)
       : (this.db
@@ -548,7 +587,8 @@ export class HistoryStore {
             `SELECT
                COUNT(*) AS total,
                COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
-             FROM generations`
+             FROM generations
+             WHERE media_pruned = 0`
           )
           .get() as { total?: number; total_images?: number } | null);
     return {
@@ -564,29 +604,7 @@ export class HistoryStore {
     if (!row) return false;
     // Delete DB row first so a DB failure never leaves broken file links
     this.db.query(`DELETE FROM generations WHERE id = ?`).run(id);
-    try {
-      const files = JSON.parse(row.files_json ?? "[]") as string[];
-      for (const f of files) {
-        const base = path.basename(f);
-        const p = path.join(this.staticDir, base);
-        if (fs.existsSync(p)) fs.unlinkSync(p);
-        const thumbPath = path.join(this.staticDir, "thumbs", `${base}.jpg`);
-        if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath);
-      }
-      const refFiles = JSON.parse(row.ref_files_json ?? "[]") as string[];
-      for (const rf of refFiles) {
-        const name = path.basename(rf);
-        const stillUsed = this.db
-          .query(`SELECT 1 FROM generations WHERE ref_files_json LIKE ? LIMIT 1`)
-          .get(`%"${name}"%`);
-        if (!stillUsed) {
-          const rp = path.join(this.refsDir, name);
-          if (fs.existsSync(rp)) fs.unlinkSync(rp);
-        }
-      }
-    } catch {
-      // ignore cleanup error
-    }
+    this.cleanupRecordFiles(row.files_json, row.ref_files_json);
     this.emit("deleted", id, false);
     return true;
   }
@@ -649,7 +667,7 @@ export class HistoryStore {
       )
       .run(
         crypto.randomUUID(),
-        entry.workerId ?? "local",
+        entry.workerId?.trim() || null,
         entry.model,
         Math.max(0, Math.round(entry.width)),
         Math.max(0, Math.round(entry.height)),
@@ -665,12 +683,14 @@ export class HistoryStore {
     granularity?: "day" | "week" | "month";
     range?: "7d" | "30d" | "90d" | "all";
     worker?: string;
+    excludeLocalNode?: boolean;
   }) {
     const granularity = opts?.granularity === "week" || opts?.granularity === "month" ? opts.granularity : "day";
     const range = opts?.range === "7d" || opts?.range === "90d" || opts?.range === "all" ? opts.range : "30d";
     const workerFilter = (opts?.worker ?? "").trim();
+    const excludeLocalNode = Boolean(opts?.excludeLocalNode);
 
-    const cacheKey = `${granularity}:${range}:${workerFilter}`;
+    const cacheKey = `${granularity}:${range}:${workerFilter}:${excludeLocalNode ? "nolocal" : "all"}`;
     const now = Date.now();
     const cached = this.dashboardCache.get(cacheKey);
     if (cached && now - cached.ts < 15_000) {
@@ -774,31 +794,38 @@ export class HistoryStore {
     const avg = (arr: number[]): number =>
       arr.length === 0 ? 0 : Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
 
+    const filterNodeList = (list: string[]): string[] =>
+      excludeLocalNode ? list.filter((s) => s.toLowerCase() !== "local") : list;
+
     const resolveNodeNames = (workerId: string | null, backend: string): string[] => {
       const raw = (workerId ?? "").trim();
       if (raw) {
-        return raw
-          .split("+")
-          .map((s) => s.trim())
-          .filter(Boolean);
+        return filterNodeList(
+          raw
+            .split("+")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        );
       }
       const b = String(backend || "");
       const splitIdx = b.indexOf("split(");
       if (splitIdx >= 0) {
         const colon = b.indexOf(":", splitIdx);
         if (colon >= 0) {
-          return b
-            .slice(colon + 1)
-            .split("->")
-            .map((s) => s.trim())
-            .filter(Boolean);
+          return filterNodeList(
+            b
+              .slice(colon + 1)
+              .split("->")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          );
         }
       }
       const atIdx = b.indexOf("@");
       if (atIdx >= 0 && atIdx < b.length - 1) {
-        return [b.slice(atIdx + 1).trim()];
+        return filterNodeList([b.slice(atIdx + 1).trim()]);
       }
-      return ["local"];
+      return excludeLocalNode ? [] : ["local"];
     };
 
     // Default reference commercial API prices (CNY)
@@ -1005,8 +1032,8 @@ export class HistoryStore {
           encNode.failedJobs += 1;
           denNode.failedJobs += 1;
         }
-      } else {
-        const n = getNodeAcc(nodes[0] || "local");
+      } else if (nodes.length === 1) {
+        const n = getNodeAcc(nodes[0]);
         n.jobs += 1;
         if (r.status === "done") {
           n.doneJobs += 1;
@@ -1122,12 +1149,19 @@ export class HistoryStore {
     // Cutout usage aggregation
     let cutoutCount = 0;
     for (const c of cutoutRows) {
-      const nodeId = (c.worker_id ?? "").trim() || "local";
-      const n = getNodeAcc(nodeId);
-      if (c.status === "done") {
-        n.cutoutCount += 1;
-        n.cutoutComputeMs += Math.max(0, c.infer_ms || c.wall_ms || 0);
-        n.estValueCny += pricing.cutoutCny;
+      const rawNodeId = (c.worker_id ?? "").trim();
+      const nodeId = excludeLocalNode
+        ? rawNodeId.toLowerCase() === "local"
+          ? ""
+          : rawNodeId
+        : rawNodeId || "local";
+      if (nodeId) {
+        const n = getNodeAcc(nodeId);
+        if (c.status === "done") {
+          n.cutoutCount += 1;
+          n.cutoutComputeMs += Math.max(0, c.infer_ms || c.wall_ms || 0);
+          n.estValueCny += pricing.cutoutCny;
+        }
       }
       if (workerFilter && nodeId !== workerFilter) continue;
       if (c.status === "done") {
