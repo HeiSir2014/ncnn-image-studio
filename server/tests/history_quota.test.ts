@@ -279,15 +279,10 @@ describe("HistoryStore storage quota pruning", () => {
       status: "done",
     });
 
-    // Gateway mode: "local" must not appear in nodes or availableNodes
-    const gwDash = store.getDashboardAnalytics({ range: "all", excludeLocalNode: true });
-    expect(gwDash.availableNodes).toEqual(["gpu-worker-1"]);
-    expect(gwDash.nodes.map((n: { nodeId: string }) => n.nodeId)).toEqual(["gpu-worker-1"]);
-    expect(gwDash.nodes[0].computeSharePct).toBe(100);
-
-    // Standalone mode: "local" remains visible
-    const standaloneDash = store.getDashboardAnalytics({ range: "all", excludeLocalNode: false });
-    expect(standaloneDash.availableNodes).toContain("local");
-    expect(standaloneDash.availableNodes).toContain("gpu-worker-1");
+    // "local" must never appear in nodes or availableNodes
+    const dash = store.getDashboardAnalytics({ range: "all" });
+    expect(dash.availableNodes).toEqual(["gpu-worker-1"]);
+    expect(dash.nodes.map((n: { nodeId: string }) => n.nodeId)).toEqual(["gpu-worker-1"]);
+    expect(dash.nodes[0].computeSharePct).toBe(100);
   });
 });

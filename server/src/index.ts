@@ -1177,7 +1177,6 @@ if (cfg.role === "worker") {
               granularity: gran ?? "day",
               range: range ?? "30d",
               worker,
-              excludeLocalNode: cfg.role === "gateway",
             })
           );
         }

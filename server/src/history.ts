@@ -683,14 +683,12 @@ export class HistoryStore {
     granularity?: "day" | "week" | "month";
     range?: "7d" | "30d" | "90d" | "all";
     worker?: string;
-    excludeLocalNode?: boolean;
   }) {
     const granularity = opts?.granularity === "week" || opts?.granularity === "month" ? opts.granularity : "day";
     const range = opts?.range === "7d" || opts?.range === "90d" || opts?.range === "all" ? opts.range : "30d";
     const workerFilter = (opts?.worker ?? "").trim();
-    const excludeLocalNode = Boolean(opts?.excludeLocalNode);
 
-    const cacheKey = `${granularity}:${range}:${workerFilter}:${excludeLocalNode ? "nolocal" : "all"}`;
+    const cacheKey = `${granularity}:${range}:${workerFilter}`;
     const now = Date.now();
     const cached = this.dashboardCache.get(cacheKey);
     if (cached && now - cached.ts < 15_000) {
@@ -795,37 +793,26 @@ export class HistoryStore {
       arr.length === 0 ? 0 : Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
 
     const filterNodeList = (list: string[]): string[] =>
-      excludeLocalNode ? list.filter((s) => s.toLowerCase() !== "local") : list;
+      list.filter((s) => s.length > 0 && s.toLowerCase() !== "local");
 
     const resolveNodeNames = (workerId: string | null, backend: string): string[] => {
       const raw = (workerId ?? "").trim();
       if (raw) {
-        return filterNodeList(
-          raw
-            .split("+")
-            .map((s) => s.trim())
-            .filter(Boolean)
-        );
+        return filterNodeList(raw.split("+").map((s) => s.trim()));
       }
       const b = String(backend || "");
       const splitIdx = b.indexOf("split(");
       if (splitIdx >= 0) {
         const colon = b.indexOf(":", splitIdx);
         if (colon >= 0) {
-          return filterNodeList(
-            b
-              .slice(colon + 1)
-              .split("->")
-              .map((s) => s.trim())
-              .filter(Boolean)
-          );
+          return filterNodeList(b.slice(colon + 1).split("->").map((s) => s.trim()));
         }
       }
       const atIdx = b.indexOf("@");
       if (atIdx >= 0 && atIdx < b.length - 1) {
         return filterNodeList([b.slice(atIdx + 1).trim()]);
       }
-      return excludeLocalNode ? [] : ["local"];
+      return [];
     };
 
     // Default reference commercial API prices (CNY)
@@ -1150,11 +1137,7 @@ export class HistoryStore {
     let cutoutCount = 0;
     for (const c of cutoutRows) {
       const rawNodeId = (c.worker_id ?? "").trim();
-      const nodeId = excludeLocalNode
-        ? rawNodeId.toLowerCase() === "local"
-          ? ""
-          : rawNodeId
-        : rawNodeId || "local";
+      const nodeId = rawNodeId.toLowerCase() === "local" ? "" : rawNodeId;
       if (nodeId) {
         const n = getNodeAcc(nodeId);
         if (c.status === "done") {
