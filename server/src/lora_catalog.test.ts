@@ -94,6 +94,20 @@ describe("lora_catalog", () => {
     expect(String(genProps.lora_path.description)).toContain("qwen-image-2.1-turbo");
     expect(String(genProps.lora_path.description)).toContain("lenovo_qwen21.safetensors");
     expect(buildLoraAgentGuide(catalog)).toContain("recommended_scale=0.9");
+
+    const genOp = spec.paths["/v1/images/generations"].post;
+    expect(genOp.description).toContain("Prevent 'Real-Person Comic / Plastic / Waxy Skin'");
+    expect(genOp.description).toContain("Prevent Western/Mixed-Face Drift");
+    expect(genOp.description).toContain("<ref_image_0>");
+    expect(genOp["x-image-agent-guide"].model_defaults["flux3-klein"].steps).toBe(16);
+    expect(genOp["x-image-agent-guide"].pitfalls.length).toBeGreaterThanOrEqual(5);
+
+    const editOp = spec.paths["/v1/images/edits"].post;
+    expect(editOp.description).toContain("<ref_image_0>");
+    const optProps =
+      spec.paths["/api/optimize-prompt"].post.requestBody.content["application/json"].schema.properties;
+    expect(optProps.model).toBeDefined();
+    expect(optProps.model_family).toBeDefined();
   });
 
   test("resolveRequestLora validates compatibility, defaults recommended_scale, and supports off/none", () => {

@@ -30,7 +30,7 @@ export function buildOpenApiSpec(
       title: "Yt.AGI Studio API",
       version: "3.0.0",
       description:
-        "Multi-Model AI Image Generation (Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image), Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
+        "Multi-Model AI Image Generation (Qwen-Image-2.1 / FLUX.3 Klein 16-Step Q8_SQ / Z-Image-Turbo / MiniMax H3-Image), Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
     },
     servers: [{ url: baseUrl.replace(/\/+$/, "") }],
     components: {
@@ -107,6 +107,43 @@ export function buildOpenApiSpec(
         post: {
           tags: ["Images"],
           summary: "Generate images from text (supports stream: true SSE & optional reference images)",
+          description: [
+            "Generates high-resolution images across the ncnn-vulkan GPU worker cluster. Omit `steps` and `guidance_scale` to use each model's optimal defaults.",
+            "",
+            "### Agent Model Selection Guide",
+            "- **`qwen-image-2.1-turbo`** (`Q8_SQ`, 8 steps, `guidance_scale=1.0`): Best for **Chinese text/signage rendering**, Chinese historical/cultural scenes, native RGBA transparency (`background='transparent'`), ControlNet, 1–10 ref image editing (`<image1>`, `<image2>`), and runtime style LoRAs (`GET /v1/loras`).",
+            "- **`flux3-klein`** (`Q8_SQ`, 16 full steps, Exact SDPA, `guidance_scale=1.0`): Best for **unretouched candid photography**, micro skin/hair realism, English typography, 2K/4K output, and 4-Axis RoPE 1–10 ref editing (`<ref_image_0>`, `<ref_image_1>` — **0-based**).",
+            "- **`qwen-image-2.1-4step`** (4 steps): Fast draft previews (does not support custom style LoRAs).",
+            "",
+            "### Critical Agent Pitfall-Avoidance Rules (MUST FOLLOW)",
+            "1. **No `negative_prompt` on Distilled / CFG=1.0 Models**: `qwen-image-2.1-turbo`, `qwen-image-2.1-4step`, `flux3-klein*`, `minimax-h3-image`, and `z-image-turbo` ignore `negative_prompt` at `guidance_scale=1.0`. Omit `negative_prompt` (or pass `\"\"`) and express quality/realism rules in positive affirmative sentences.",
+            "2. **Prevent 'Real-Person Comic / Plastic / Waxy Skin' Look (Candid Portrait Guardrail)**:",
+            "   - For realistic human portraits, open with **documentary natural-light candid photography** (`写实自然光实拍人像摄影` / `Candid natural-light portrait photograph`), specify **flat overcast/window diffused daylight**, **unretouched matte skin** (visible fine pores, subtle under-eye creases, natural uneven tone), **dry wispy flyaway hair**, and keep portrait prompts concise (~180–360 Chinese chars).",
+            "   - **NEVER** stack clichés that trigger CG/comic/waxy skin: `studio softbox / 棚拍柔光箱`, `flawless porcelain skin / 完美无瑕陶瓷肌`, `subsurface scattering glow / 次表面散射微光`, `dramatic backlit rim light / 华丽逆光轮廓`, `hyper-detailed CG / 精致美颜`.",
+            "3. **Prevent Western/Mixed-Face Drift on Chinese/East-Asian Portraits (`flux3-klein*` ONLY)**:",
+            "   - FLUX.3 Klein has a strong Western training prior. When depicting Chinese / East-Asian people, **ALWAYS explicitly anchor East-Asian traits**: soft East-Asian facial bone structure (`典型东亚柔和面部骨相`), **pure jet-black hair** (`纯黑/乌黑发色` — NEVER just say 'hair tied back' without specifying black hair, or it drifts to brown-haired European/mixed faces), deep dark-brown eyes (`深黑褐色瞳孔`), and natural warm-ivory matte skin (avoid European freckles).",
+            "   - **NEVER inject Europeanized place/style tokens into Chinese street scenes**: e.g., do NOT expand `上海老街/梧桐树` into `法租界 / French Concession`, `法国梧桐 / French plane tree`, or `欧式老洋房 / European villa` — use native local descriptors (`上海老街红砖与灰白粉刷街墙、茂密梧桐树荫、本土街景`) so neither the subject nor background drifts into Europe.",
+            "   - For dense Chinese text/calligraphy/signboards, prefer `qwen-image-2.1-turbo` over `flux3-klein`.",
+            "4. **Reference Image Tag Syntax & FLUX.3 Full-Scene Caption Rule**:",
+            "   - `qwen-image-2.1-*`: 1-based `<image1>`, `<image2>`, ... (anchor faces to ref tags; do not re-describe facial features).",
+            "   - `flux3-klein*`: **0-based** `<ref_image_0>`, `<ref_image_1>`, ... AND **MUST write a complete, self-contained full-scene caption** of the target output (never a bare short instruction like 'change background to beach').",
+            "   - `minimax-h3-image`: 1-based `<Picture 1>`, `<Picture 2>`, ...",
+            "5. **Steps & Resolution**: Omit `steps` to use optimal defaults (`16` for `flux3-klein`, `8` for `qwen-image-2.1-turbo`, `4` for `qwen-image-2.1-4step`). Avoid passing `steps < 16` on `flux3-klein` for final outputs. Optionally call `POST /api/optimize-prompt` with `model` & `model_family` to auto-apply all rules above.",
+          ].join("\n"),
+          "x-image-agent-guide": {
+            model_defaults: {
+              "qwen-image-2.1-turbo": { steps: 8, guidance_scale: 1.0, supports_negative_prompt: false, ref_tag: "<image1>", supports_runtime_lora: true, strengths: ["Chinese text rendering", "Chinese cultural scenes", "1-10 ref editing", "RGBA transparent", "ControlNet", "style LoRAs"] },
+              "flux3-klein": { steps: 16, guidance_scale: 1.0, supports_negative_prompt: false, ref_tag: "<ref_image_0>", supports_runtime_lora: false, strengths: ["unretouched candid photorealism", "English typography", "2K/4K output", "4-Axis RoPE 1-10 ref editing"] },
+              "qwen-image-2.1-4step": { steps: 4, guidance_scale: 1.0, supports_negative_prompt: false, ref_tag: "<image1>", supports_runtime_lora: false, strengths: ["fast 4-step draft previews"] },
+            },
+            pitfalls: [
+              "Do not pass negative_prompt on distilled/CFG=1.0 presets (qwen-image-2.1-turbo, qwen-image-2.1-4step, flux3-klein*, minimax-h3-image, z-image-turbo); use positive affirmative constraints instead.",
+              "Anti-comic portrait rule: open with documentary natural-light candid photography, flat overcast/window diffused light, unretouched matte skin with pores, dry flyaway hair; avoid studio softbox, porcelain skin, subsurface scattering glow, dramatic rim light, or CG beauty buzzwords.",
+              "FLUX.3 Chinese/East-Asian anti-Western-drift rule: explicitly specify soft East-Asian facial bone structure, pure jet-black hair (never omit hair color), deep dark-brown eyes, and warm-ivory East-Asian matte skin; never inject Europeanized tokens like 法租界/法国梧桐/欧式老洋房 into Chinese scenes.",
+              "FLUX.3 editing rule: use 0-based <ref_image_0>, <ref_image_1> and write a full self-contained scene caption (not a short edit command).",
+              "Keep default steps=16 on flux3-klein for crisp eyes, pores, and micro-texture; use qwen-image-2.1-turbo when rendering dense Chinese signage or calligraphy.",
+            ],
+          },
           requestBody: {
             required: true,
             content: {
@@ -115,9 +152,23 @@ export function buildOpenApiSpec(
                   type: "object",
                   required: ["prompt"],
                   properties: {
-                    model: { type: "string", enum: modelIds, default: defaultModel },
-                    prompt: { type: "string", description: "Positive prompt (Chinese or English)" },
-                    negative_prompt: { type: "string", description: "Optional negative prompt (requires guidance_scale > 1.0)" },
+                    model: {
+                      type: "string",
+                      enum: modelIds,
+                      default: defaultModel,
+                      description:
+                        "Target model preset. Use `qwen-image-2.1-turbo` (8 steps, Q8_SQ) for Chinese text/signage, LoRAs, ControlNet & RGBA; use `flux3-klein` (16 steps, Q8_SQ Exact SDPA) for unretouched candid photography & 2K/4K.",
+                    },
+                    prompt: {
+                      type: "string",
+                      description:
+                        "Positive prompt (Chinese or English). For realistic portraits avoid plastic/comic buzzwords (softbox, porcelain skin, rim glow); for FLUX.3 Chinese portraits explicitly anchor jet-black hair, dark-brown eyes & East-Asian facial features and avoid Europeanized scene words (法租界/法国梧桐/欧式洋房).",
+                    },
+                    negative_prompt: {
+                      type: "string",
+                      description:
+                        "Optional negative prompt (ONLY effective on non-distilled Base models with guidance_scale > 1.0; ignored on qwen-image-2.1-turbo, qwen-image-2.1-4step, flux3-klein*, minimax-h3-image, and z-image-turbo — omit or pass '').",
+                    },
                     resolution: {
                       type: "string",
                       enum: ["512", "1K", "2K"],
@@ -132,15 +183,19 @@ export function buildOpenApiSpec(
                     },
                     size: { type: "string", description: "Optional explicit WxH override (aligned to multiples of 16/32) or ratio shorthand like '16:9'. Omit when using resolution + aspect_ratio." },
                     n: { type: "integer", minimum: 1, maximum: 8, default: 1 },
-                    steps: { type: "integer", description: "Sampling steps (4 for 4-step, 8 for turbo)" },
-                    guidance_scale: { type: "number", default: 1.0, description: "Recommended 1.0 for distilled 4-step/turbo models" },
+                    steps: {
+                      type: "integer",
+                      description:
+                        "Sampling steps. Omit to use each model's optimal default (4 for qwen-image-2.1-4step, 8 for qwen-image-2.1-turbo, 16 for flux3-klein — avoid reducing flux3-klein below 16 for final quality).",
+                    },
+                    guidance_scale: { type: "number", default: 1.0, description: "Fixed 1.0 for distilled models (4-step / turbo / flux3-klein / z-image / h3-image)." },
                     seed: { type: "integer", description: "Random seed (omit for random)" },
                     images: {
                       type: "array",
                       items: { type: "string" },
                       maxItems: 10,
                       description:
-                        "Optional 1-10 reference images for multi-image editing/fusion (<image1>, <image2>, ...). Supports zero-reupload server references ('/files/<name>', '/files/refs/<name>' from POST /v1/files, 'asset:<id>' from /api/assets/manifest), data URLs, raw base64, or http(s) URLs.",
+                        "Optional 1-10 reference images for multi-image editing/fusion. Tag format by family: Qwen=`<image1>`, `<image2>`; FLUX.3=`<ref_image_0>`, `<ref_image_1>` (0-based + full-scene caption required); H3-Image=`<Picture 1>`, `<Picture 2>`. Supports zero-reupload server references ('/files/<name>', '/files/refs/<name>' from POST /v1/files, 'asset:<id>' from /api/assets/manifest), data URLs, raw base64, or http(s) URLs.",
                     },
                     image: {
                       type: "string",
@@ -173,6 +228,11 @@ export function buildOpenApiSpec(
         post: {
           tags: ["Images"],
           summary: "Edit images with 1-10 reference images (multipart/form-data)",
+          description: [
+            "Multi-reference image editing and fusion (1–10 images). Follow the same anti-comic portrait & FLUX.3 East-Asian anti-Western-drift rules as `POST /v1/images/generations`:",
+            "- **Reference Tag Syntax**: Qwen uses 1-based `<image1>`, `<image2>`; FLUX.3 uses **0-based** `<ref_image_0>`, `<ref_image_1>` (and **MUST** provide a full self-contained scene caption of the final image rather than a brief edit command); H3-Image uses `<Picture 1>`, `<Picture 2>`.",
+            "- **Identity Lock**: Anchor facial identity directly to the reference tag instead of re-describing facial features.",
+          ].join("\n"),
           requestBody: {
             required: true,
             content: {
@@ -181,8 +241,12 @@ export function buildOpenApiSpec(
                   type: "object",
                   required: ["prompt", "image"],
                   properties: {
-                    model: { type: "string", default: defaultModel },
-                    prompt: { type: "string", description: "Reference uploaded images with <image1>, <image2>, ..." },
+                    model: { type: "string", enum: modelIds, default: defaultModel },
+                    prompt: {
+                      type: "string",
+                      description:
+                        "Reference uploaded images using family-specific tags: `<image1>`, `<image2>` (Qwen); `<ref_image_0>`, `<ref_image_1>` 0-based + full-scene caption (FLUX.3); `<Picture 1>`, `<Picture 2>` (H3-Image).",
+                    },
                     image: {
                       type: "string",
                       format: "binary",
@@ -237,7 +301,9 @@ export function buildOpenApiSpec(
       "/api/optimize-prompt": {
         post: {
           tags: ["Prompt"],
-          summary: "Optimize prompt with DeepSeek LLM (standalone endpoint)",
+          summary: "Optimize prompt with DeepSeek LLM (auto-applies model-specific anti-comic & FLUX.3 anti-Western-drift rules)",
+          description:
+            "Rewrites a brief idea into a model-tailored prompt for `qwen-image-2.1-*`, `flux3-klein*`, `minimax-h3-image`, or `z-image-turbo`. Automatically enforces unretouched natural portrait realism (preventing comic/plastic skin), FLUX.3 East-Asian facial/hair anchoring without Europeanized scene drift, correct ref-image tag syntax (`<image1>` / `<ref_image_0>` / `<Picture 1>`), and empty `negative_prompt` on CFG=1.0 distilled models.",
           requestBody: {
             required: true,
             content: {
@@ -247,6 +313,8 @@ export function buildOpenApiSpec(
                   required: ["prompt"],
                   properties: {
                     prompt: { type: "string" },
+                    model: { type: "string", enum: modelIds, description: "Target image model preset ID (recommended so optimizer selects exact model profile & distilled CFG=1.0 rules)" },
+                    model_family: { type: "string", enum: ["qwen-image-2.1", "flux3", "h3image", "zimage"], description: "Optional explicit model family override" },
                     negative_prompt: { type: "string" },
                     aspect: { type: "string", example: "16:9" },
                     language: { type: "string", enum: ["zh", "en"], default: "zh" },
