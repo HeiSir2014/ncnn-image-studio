@@ -341,6 +341,7 @@ export class ModelManager {
       fs.existsSync(path.join(modelsDir, sub, "transformer", "transformer-core.ncnn.bin"))
     );
     const flux3Installed = [
+      "flux3-klein-q8sq",
       "flux3-klein-q4sq",
       "flux3-klein-q8",
       "flux3-klein-q4",
@@ -401,8 +402,8 @@ export class ModelManager {
       },
       {
         id: "flux3-klein",
-        name: "FLUX.3 Klein 12-Step",
-        description: "Black Forest Labs 5.6B 极速写真/2K/4K 与多图编辑引擎（放入 models/flux3-klein-q4sq 即可自动识别）。",
+        name: "FLUX.3 Klein 16-Step",
+        description: "Black Forest Labs 5.6B 高精度写真/2K/4K 与多图编辑引擎（放入 models/flux3-klein-q8sq 即可自动识别）。",
         recommended: false,
         downloadable: false,
         approxSizeGb: 6.2,
@@ -517,6 +518,7 @@ export class ModelManager {
       removeIfExists("h3image");
       removeIfExists("h3image-q4sq");
     } else if (packId === "flux3-klein") {
+      removeIfExists("flux3-klein-q8sq");
       removeIfExists("flux3-klein-q4sq");
       removeIfExists("flux3-klein-q8");
       removeIfExists("flux3-klein-q4");

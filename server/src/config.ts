@@ -310,24 +310,28 @@ export function loadConfig(): ServerConfig {
     fs.existsSync(path.join(dir, "transformer", "single_blocks.ncnn.bin"));
   const flux3Candidates: Array<{ dir: string; label: string }> = [
     {
-      dir: path.join(modelsDir, "flux3-klein-q4sq"),
-      label: "FLUX.3 Klein 12-Step（Q4_SQ · SageAttention 极速写真/2K/4K/多图编辑）",
-    },
-    {
-      dir: path.join(modelsDir, "flux3-klein"),
-      label: "FLUX.3 Klein 12-Step（写真/2K/4K/多图编辑）",
-    },
-    {
-      dir: path.join(modelsDir, "flux3"),
-      label: "FLUX.3 Klein 12-Step（写真/2K/4K/多图编辑）",
+      dir: path.join(modelsDir, "flux3-klein-q8sq"),
+      label: "FLUX.3 Klein 16-Step（Q8_SQ · 8-bit 写实写真/2K/4K/多图编辑）",
     },
     {
       dir: path.join(modelsDir, "flux3-klein-q8"),
-      label: "FLUX.3 Klein 12-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
+      label: "FLUX.3 Klein 16-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3-klein-q4sq"),
+      label: "FLUX.3 Klein 16-Step（Q4_SQ · 极速轻量写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3-klein"),
+      label: "FLUX.3 Klein 16-Step（写真/2K/4K/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "flux3"),
+      label: "FLUX.3 Klein 16-Step（写真/2K/4K/多图编辑）",
     },
     {
       dir: path.join(modelsDir, "flux3-klein-q4"),
-      label: "FLUX.3 Klein 12-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
+      label: "FLUX.3 Klein 16-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
     },
   ];
   const flux3Image = flux3Candidates.find((c) => hasFlux3Model(c.dir));
@@ -338,19 +342,24 @@ export function loadConfig(): ServerConfig {
       family: "flux3",
       modelDir: flux3Image.dir,
       isTurboModel: true,
-      defaultSteps: 12,
+      defaultSteps: 16,
     });
   }
   const flux3ExtraVariants: Array<{ id: string; dir: string; label: string }> = [
     {
+      id: "flux3-klein-q4sq",
+      dir: path.join(modelsDir, "flux3-klein-q4sq"),
+      label: "FLUX.3 Klein 16-Step（Q4_SQ · 极速轻量写真/2K/4K/多图编辑）",
+    },
+    {
       id: "flux3-klein-q8",
       dir: path.join(modelsDir, "flux3-klein-q8"),
-      label: "FLUX.3 Klein 12-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
+      label: "FLUX.3 Klein 16-Step（Q8 · 高精度写真/2K/4K/多图编辑）",
     },
     {
       id: "flux3-klein-q4",
       dir: path.join(modelsDir, "flux3-klein-q4"),
-      label: "FLUX.3 Klein 12-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
+      label: "FLUX.3 Klein 16-Step（Q4 · 标准量化写真/2K/4K/多图编辑）",
     },
   ];
   for (const variant of flux3ExtraVariants) {
@@ -361,7 +370,7 @@ export function loadConfig(): ServerConfig {
         family: "flux3",
         modelDir: variant.dir,
         isTurboModel: true,
-        defaultSteps: 12,
+        defaultSteps: 16,
       });
     }
   }

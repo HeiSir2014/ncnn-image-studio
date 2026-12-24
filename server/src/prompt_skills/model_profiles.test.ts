@@ -35,4 +35,17 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(AESTHETICS_DESIGN_SKILL).toContain("次表面散射微光");
     expect(AESTHETICS_DESIGN_SKILL).toContain("严禁堆砌");
   });
+
+  test("FLUX.3 profile enforces unretouched natural portrait realism and empty negative prompt", () => {
+    const flux3 = resolveImageModelProfile({
+      modelFamily: "flux3",
+      modelId: "flux3-klein",
+      modelLabel: "FLUX.3 Klein 16-Step（Q8_SQ）",
+    });
+    expect(flux3.supportsNegativePrompt).toBe(false);
+    expect(flux3.defaultNegativeHint).toBe("");
+    expect(flux3.formatRefTag(1)).toBe("<ref_image_0>");
+    expect(flux3.systemGuide).toContain("防“真人漫画感/CG蜡像感”红线");
+    expect(flux3.systemGuide).toContain("纪实自然光实拍人像摄影");
+  });
 });
