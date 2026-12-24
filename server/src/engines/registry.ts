@@ -94,10 +94,13 @@ export class EngineRegistry {
         `[engine-registry] Switching active engine: ${this.activeDescriptor.id} (${this.activeDescriptor.family}) -> ${descriptor.id} (${descriptor.family})`
       );
       this.activeDriver.unload();
+      // Detach old driver and force full GC BEFORE instantiating the new engine family
+      // so native Drop -> qi_engine_destroy() -> VulkanDevice slab release completes first.
       this.activeDescriptor = descriptor;
-      this.activeDriver = this.instantiate(descriptor);
-      Bun.gc(false);
+      this.activeDriver = createUninstalledDriver(descriptor, "正在切换推理引擎...");
+      Bun.gc(true);
       trimProcessMemory();
+      this.activeDriver = this.instantiate(descriptor);
     }
     return this.activeDriver;
   }
