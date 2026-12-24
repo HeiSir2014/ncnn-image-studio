@@ -47,5 +47,7 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(flux3.formatRefTag(1)).toBe("<ref_image_0>");
     expect(flux3.systemGuide).toContain("防“真人漫画感/CG蜡像感”红线");
     expect(flux3.systemGuide).toContain("纪实自然光实拍人像摄影");
+    expect(flux3.systemGuide).toContain("中国/东亚人物防欧化漂移铁律");
+    expect(flux3.systemGuide).toContain("纯黑/乌黑发色");
   });
 });
