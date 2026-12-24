@@ -64,7 +64,7 @@ export function resolveRequestLora(
 
   let resolvedPath: string | undefined;
   if (cfg.role === "gateway") {
-    if (Array.isArray(availableLoras) && availableLoras.length > 0 && !availableLoras.includes(explicit)) {
+    if (Array.isArray(availableLoras) && !availableLoras.includes(explicit)) {
       const publicLoras = availableLoras.filter((f) => !isInternalLora(f));
       throw new Error(
         `LoRA '${explicit}' is not installed on online workers. Available: ${

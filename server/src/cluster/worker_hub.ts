@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver } from "../engines/driver";
@@ -1002,13 +1003,19 @@ export class WorkerHub {
     return Math.round(queueWaitMs + coldPenaltyMs + scarcityPenaltyMs + vramPenaltyMs + videoBusyPenaltyMs + estJobMs + rttMs);
   }
 
-  private selectWorker(modelId: string, requiresControlNet = false, excludeWorkerIds?: Set<string>): WorkerSession | null {
+  private selectWorker(
+    modelId: string,
+    requiresControlNet = false,
+    excludeWorkerIds?: Set<string>,
+    requiredLoraName?: string
+  ): WorkerSession | null {
     const candidates: WorkerSession[] = [];
     for (const s of this.sessions.values()) {
       if (s.state !== "online" || s.draining) continue;
       if (excludeWorkerIds?.has(s.workerId)) continue;
       if (!s.workerRoles.includes("full")) continue;
       if (requiresControlNet && !s.controlnetAvailable) continue;
+      if (requiredLoraName && !s.availableLoras.includes(requiredLoraName)) continue;
       if (s.presets.length === 0 || s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())) {
         candidates.push(s);
       }
@@ -1064,26 +1071,31 @@ export class WorkerHub {
     | null {
     const hasControlImage = Boolean(options.controlImageBuffer && options.controlImageBuffer.length > 0);
     const isEdit = (options.refImageBuffers?.length ?? 0) > 0;
+    const requiredLoraName = options.loraPath ? path.basename(options.loraPath) : undefined;
 
     if (hasControlImage) {
-      const w = this.selectWorker(modelId, true);
+      const w = this.selectWorker(modelId, true, undefined, requiredLoraName);
       return w ? { mode: "full", worker: w, etaMs: this.estimateWorkerEtaMs(w, modelId) } : null;
     }
 
     const supportsModel = (s: WorkerSession) =>
       s.presets.length === 0 || s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase());
+    const hasRequiredLora = (s: WorkerSession) =>
+      !requiredLoraName || s.availableLoras.includes(requiredLoraName);
 
     const online = [...this.sessions.values()].filter(
       (s) => s.state === "online" && !s.draining && supportsModel(s)
     );
     if (online.length === 0) return null;
 
-    const fullWorkers = online.filter((s) => s.workerRoles.includes("full"));
+    const fullWorkers = online.filter((s) => s.workerRoles.includes("full") && hasRequiredLora(s));
     // Decoupled QIC1 (encode -> denoise) split pipeline is only implemented for qwen-image-2.1
     const modelFamily = this.getModelFamily(online[0], modelId);
     const supportsSplit = modelFamily === "qwen-image-2.1";
     const encodeWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("encode")) : [];
-    const denoiseWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("denoise")) : [];
+    const denoiseWorkers = supportsSplit
+      ? online.filter((s) => s.workerRoles.includes("denoise") && hasRequiredLora(s))
+      : [];
 
     type PlanCandidate =
       | { mode: "full"; worker: WorkerSession; etaMs: number; label: string }
@@ -1272,7 +1284,18 @@ export class WorkerHub {
     const ttsAvailable = workers.some((w) => w.state === "online" && w.ttsAvailable);
     const ttsCapabilities =
       workers.find((w) => w.state === "online" && w.ttsAvailable && w.ttsCapabilities)?.ttsCapabilities ?? null;
-    const availableLoras = [...new Set(workers.flatMap((w) => w.availableLoras || []))];
+    const availableLoras = [
+      ...new Set(
+        workers
+          .filter(
+            (w) =>
+              w.state === "online" &&
+              !w.draining &&
+              (w.workerRoles.includes("denoise") || w.workerRoles.includes("full"))
+          )
+          .flatMap((w) => w.availableLoras || [])
+      ),
+    ];
     const modelAvailability: Record<string, number> = {};
     for (const s of this.sessions.values()) {
       if (s.state !== "online" || s.draining) continue;
@@ -1391,10 +1414,13 @@ export class WorkerHub {
     const conditionKey = this.computeConditionKey(modelId, options);
     const plan = this.selectExecutionPlan(modelId, options, conditionKey);
     if (!plan) {
+      const loraName = options.loraPath ? path.basename(options.loraPath) : undefined;
       throw new Error(
         hasControlImage
           ? `No online GPU worker with ControlNet available for model '${modelId}'`
-          : `No online GPU worker available for model '${modelId}'`
+          : loraName
+            ? `No online GPU worker with LoRA '${loraName}' available for model '${modelId}'`
+            : `No online GPU worker available for model '${modelId}'`
       );
     }
 
@@ -1440,7 +1466,12 @@ export class WorkerHub {
           );
           return this.executeSplitPlan(plan.encoder, plan.denoiser, sameLan, modelId, options, conditionKey);
         }
-        const fallbackFull = this.selectWorker(modelId, hasControlImage);
+        const fallbackFull = this.selectWorker(
+          modelId,
+          hasControlImage,
+          undefined,
+          options.loraPath ? path.basename(options.loraPath) : undefined
+        );
         if (fallbackFull) {
           const res = await this.dispatchToWorker(fallbackFull, modelId, options);
           this.rememberConditionKey(fallbackFull, conditionKey);
@@ -1547,9 +1578,11 @@ export class WorkerHub {
         denoiser: denoiser.workerId,
         error: msg,
       });
-      const fallback = denoiser.workerRoles.includes("full")
-        ? denoiser
-        : this.selectWorker(modelId, false);
+      const requiredLoraName = options.loraPath ? path.basename(options.loraPath) : undefined;
+      const fallback =
+        denoiser.workerRoles.includes("full") && (!requiredLoraName || denoiser.availableLoras.includes(requiredLoraName))
+          ? denoiser
+          : this.selectWorker(modelId, false, undefined, requiredLoraName);
       if (fallback) {
         const res = await this.dispatchToWorker(fallback, modelId, options);
         this.rememberConditionKey(fallback, conditionKey);

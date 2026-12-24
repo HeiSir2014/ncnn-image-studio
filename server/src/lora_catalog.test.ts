@@ -134,6 +134,9 @@ describe("lora_catalog", () => {
       resolveRequestLora("missing.safetensors", 0.6, SAMPLE_PRESETS[1], gwCfg, installed)
     ).toThrow(/not installed/);
     expect(() =>
+      resolveRequestLora("missing.safetensors", 0.6, SAMPLE_PRESETS[1], gwCfg, [])
+    ).toThrow(/Available: \(none\)/);
+    expect(() =>
       resolveRequestLora("lenovo_qwen21.safetensors", 2.5, SAMPLE_PRESETS[1], gwCfg, installed)
     ).toThrow(/lora_scale/);
   });

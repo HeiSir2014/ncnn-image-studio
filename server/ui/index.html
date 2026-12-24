@@ -7434,14 +7434,15 @@
       const btn = $("mobile-adv-toggle");
       if (!btn) return;
       const activeParts = [];
-      if ($("neg-prompt-input")?.value.trim()) activeParts.push("负面词");
+      const noNeg = getSelectedPreset()?.capabilities?.supportsNegativePrompt === false || isDistilledModelSelected();
+      if (!noNeg && $("neg-prompt-input")?.value.trim()) activeParts.push("负面词");
       if (state.controlFile) activeParts.push("白模控图");
       if ($("lora-select")?.value) {
         const lm = state.lorasById[$("lora-select").value];
         activeParts.push(`LoRA ${lm ? lm.label.split(" ")[0] : "已启"}`);
       }
       if ($("transparent-bg-toggle")?.checked) activeParts.push("透明");
-      if (Number($("cfg-input")?.value || 1) > 1.0) activeParts.push(`CFG ${$("cfg-input").value}`);
+      if (!noNeg && Number($("cfg-input")?.value || 1) > 1.0) activeParts.push(`CFG ${$("cfg-input").value}`);
       if ($("seed-input")?.value.trim()) activeParts.push("固定Seed");
       btn.classList.toggle("has-active", activeParts.length > 0);
       $("mobile-adv-label").textContent = activeParts.length > 0
@@ -11084,8 +11085,10 @@
         toast(`当前队列已有 ${MAX_PENDING_QUEUE} 个待生成任务，请等待部分完成后再继续提交`, "err");
         return;
       }
-      const negPrompt = $("neg-prompt-input").value.trim();
-      const cfgVal = Number($("cfg-input").value || 1.0);
+      const selectedPreset = getSelectedPreset();
+      const noNeg = selectedPreset?.capabilities?.supportsNegativePrompt === false || isDistilledModelSelected();
+      const negPrompt = noNeg ? "" : $("neg-prompt-input").value.trim();
+      const cfgVal = noNeg ? 1.0 : Number($("cfg-input").value || 1.0);
       const size = state.size === "custom"
         ? `${Number($("custom-w").value || 1024)}x${Number($("custom-h").value || 1024)}`
         : state.size;

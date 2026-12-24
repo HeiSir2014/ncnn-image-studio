@@ -1653,12 +1653,18 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/generations") {
-          const liveLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const clusterStatus = hub ? hub.getClusterStatus() : undefined;
+          const liveLoras = clusterStatus
+            ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
+            : listLocalLoras(cfg.loraDir);
           return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/edits") {
-          const liveLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const clusterStatus = hub ? hub.getClusterStatus() : undefined;
+          const liveLoras = clusterStatus
+            ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
+            : listLocalLoras(cfg.loraDir);
           return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
         }
 
