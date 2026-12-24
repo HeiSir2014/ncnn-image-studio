@@ -60,8 +60,8 @@ const KNOWN_LORAS: Record<string, KnownLoraMeta> = {
     family: "qwen-image-2.1",
     category: "photorealism",
     modes: ["t2i", "edit"],
-    recommended_scale: 0.6,
-    scale_range: [0.4, 0.8],
+    recommended_scale: 0.9,
+    scale_range: [0.6, 1.2],
     description: "去除 AI 棚拍磨皮与塑料感，增强自然抓拍质感、真实皮肤肌理与生活化光影。",
     use_when:
       "User wants candid, authentic, unretouched real-life photography or natural skin texture without AI studio gloss (portraits, street snapshots, daily lifestyle).",
@@ -73,8 +73,8 @@ const KNOWN_LORAS: Record<string, KnownLoraMeta> = {
     family: "qwen-image-2.1",
     category: "film",
     modes: ["t2i", "edit"],
-    recommended_scale: 0.6,
-    scale_range: [0.4, 0.8],
+    recommended_scale: 0.85,
+    scale_range: [0.6, 1.1],
     description: "模拟 35mm 胶片颗粒、暗调层次与电影感色彩过渡，适合氛围感人像与夜景。",
     use_when:
       "User asks for 35mm analog film grain, moody cinematic lighting, nostalgic street/night photography, or editorial film portraits.",
@@ -86,8 +86,8 @@ const KNOWN_LORAS: Record<string, KnownLoraMeta> = {
     family: "qwen-image-2.1",
     category: "photorealism",
     modes: ["t2i", "edit"],
-    recommended_scale: 0.6,
-    scale_range: [0.4, 0.8],
+    recommended_scale: 0.9,
+    scale_range: [0.6, 1.2],
     description: "呈现经典单反相机人像光学质感、自然肤色过渡与浅景深虚化。",
     use_when:
       "User asks for DSLR / full-frame camera portrait aesthetics, natural editorial skin tones, and realistic lens bokeh.",

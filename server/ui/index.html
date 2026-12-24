@@ -5589,8 +5589,8 @@
               </select>
               <div id="lora-scale-wrap" class="lora-scale-wrap hidden">
                 <label for="lora-scale-input">强度</label>
-                <input type="range" id="lora-scale-input" class="lora-range" min="0.1" max="1.2" step="0.05" value="0.60" />
-                <output id="lora-scale-val" for="lora-scale-input" class="lora-scale-output">0.60</output>
+                <input type="range" id="lora-scale-input" class="lora-range" min="0.1" max="1.5" step="0.05" value="0.90" />
+                <output id="lora-scale-val" for="lora-scale-input" class="lora-scale-output">0.90</output>
                 <button type="button" class="btn ghost sm" id="lora-clear-btn" title="关闭 LoRA">× 关闭</button>
               </div>
             </div>
@@ -11591,7 +11591,7 @@ curl -s ${origin}/v1/images/generations \\
     "prompt": "自然窗光半身人像，真实皮肤纹理，85mm 镜头",
     "size": "1088x1920",
     "lora_path": "lenovo_qwen21.safetensors",
-    "lora_scale": 0.6,
+    "lora_scale": 0.9,
     "response_format": "url"
   }'
 
@@ -11773,7 +11773,7 @@ resp = client.images.generate(
     model="qwen-image-2.1-turbo",
     prompt="自然窗光半身人像，真实皮肤纹理，85mm 镜头",
     size="1088x1920",
-    extra_body={"lora_path": "lenovo_qwen21.safetensors", "lora_scale": 0.6},
+    extra_body={"lora_path": "lenovo_qwen21.safetensors", "lora_scale": 0.9},
     response_format="url",
 )`,
           cutout:
@@ -11966,7 +11966,7 @@ const res = await fetch("${origin}/v1/images/generations", {
     prompt: "自然窗光半身人像，真实皮肤纹理，85mm 镜头",
     size: "1088x1920",
     lora_path: "lenovo_qwen21.safetensors",
-    lora_scale: 0.6,
+    lora_scale: 0.9,
     response_format: "url",
   }),
 });`,
@@ -15195,7 +15195,7 @@ console.log(speech.url, speech.duration_ms);`,
             transparentBg: Boolean($("transparent-bg-toggle")?.checked),
             controlScale: $("control-scale-input")?.value || "0.85",
             loraPath: $("lora-select")?.value || "",
-            loraScale: $("lora-scale-input")?.value || "0.60",
+            loraScale: $("lora-scale-input")?.value || "0.90",
             advOpen: Boolean($("view-create")?.classList.contains("desktop-adv-open")),
           };
           localStorage.setItem(CREATE_TEXT_KEY, JSON.stringify(payload));
@@ -15427,8 +15427,8 @@ console.log(speech.url, speech.duration_ms);`,
           if ($("control-scale-input")) $("control-scale-input").value = "0.85";
           if ($("control-scale-val")) $("control-scale-val").textContent = "0.85";
           if ($("lora-select")) $("lora-select").value = "";
-          if ($("lora-scale-input")) $("lora-scale-input").value = "0.60";
-          if ($("lora-scale-val")) $("lora-scale-val").textContent = "0.60";
+          if ($("lora-scale-input")) $("lora-scale-input").value = "0.90";
+          if ($("lora-scale-val")) $("lora-scale-val").textContent = "0.90";
           setImageSizeSpec("1024x1024");
           state.refs = [];
           state.controlFile = null;

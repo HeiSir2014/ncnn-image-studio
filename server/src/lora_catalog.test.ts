@@ -64,7 +64,7 @@ describe("lora_catalog", () => {
     ]);
 
     const lenovo = items[0];
-    expect(lenovo.recommended_scale).toBe(0.6);
+    expect(lenovo.recommended_scale).toBe(0.9);
     expect(lenovo.compatible_models).toEqual(["qwen-image-2.1-turbo"]);
     expect(lenovo.use_when.length).toBeGreaterThan(20);
 
@@ -93,7 +93,7 @@ describe("lora_catalog", () => {
     expect(editProps.lora_path.enum).toEqual(genProps.lora_path.enum);
     expect(String(genProps.lora_path.description)).toContain("qwen-image-2.1-turbo");
     expect(String(genProps.lora_path.description)).toContain("lenovo_qwen21.safetensors");
-    expect(buildLoraAgentGuide(catalog)).toContain("recommended_scale=0.6");
+    expect(buildLoraAgentGuide(catalog)).toContain("recommended_scale=0.9");
   });
 
   test("resolveRequestLora validates compatibility, defaults recommended_scale, and supports off/none", () => {
@@ -110,12 +110,12 @@ describe("lora_catalog", () => {
       loraScale: undefined,
     });
 
-    // Omitting lora_scale applies catalog recommended_scale (0.6)
+    // Omitting lora_scale applies catalog recommended_scale (0.9)
     expect(
       resolveRequestLora("lenovo_qwen21.safetensors", undefined, SAMPLE_PRESETS[1], gwCfg, installed)
     ).toEqual({
       loraPath: "lenovo_qwen21.safetensors",
-      loraScale: 0.6,
+      loraScale: 0.9,
     });
 
     // Rejects custom style LoRA on 4step & non-Qwen presets
