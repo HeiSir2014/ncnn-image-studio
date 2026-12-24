@@ -144,6 +144,7 @@ fn run() -> Result<(), String> {
             for (lp, scale) in &lora_args {
                 println!("[LoRA] Loading {} (scale={scale})", lp.display());
                 loras.push(LoraSpec {
+                    name: lp.display().to_string(),
                     file: SafeTensorsFile::open(lp)?,
                     scale: *scale,
                 });

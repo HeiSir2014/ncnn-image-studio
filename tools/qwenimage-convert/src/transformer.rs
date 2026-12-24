@@ -45,6 +45,7 @@ impl DitQuantMode {
 }
 
 pub struct LoraSpec {
+    pub name: String,
     pub file: SafeTensorsFile,
     pub scale: f32,
 }
@@ -57,7 +58,10 @@ impl LoraSpec {
     ) -> Option<(String, String, Option<String>)> {
         let prefixes = [
             format!("diffusion_model.transformer_blocks.{block_idx}."),
+            format!("model.diffusion_model.transformer_blocks.{block_idx}."),
             format!("transformer.transformer_blocks.{block_idx}."),
+            format!("base_model.model.transformer_blocks.{block_idx}."),
+            format!("base_model.model.transformer.transformer_blocks.{block_idx}."),
             format!("transformer_blocks.{block_idx}."),
             format!("lora_unet_transformer_blocks_{block_idx}_"),
         ];
@@ -70,23 +74,74 @@ impl LoraSpec {
                 };
                 for (a_sfx, b_sfx) in [
                     (".lora_A.weight", ".lora_B.weight"),
+                    (".lora_A.default.weight", ".lora_B.default.weight"),
                     (".lora_down.weight", ".lora_up.weight"),
+                    (".lora_down", ".lora_up"),
                 ] {
                     let ak = format!("{base}{a_sfx}");
                     let bk = format!("{base}{b_sfx}");
                     if self.file.has(&ak) && self.file.has(&bk) {
-                        let alpha_k = format!("{base}.alpha");
-                        let alpha = if self.file.has(&alpha_k) {
-                            Some(alpha_k)
-                        } else {
-                            None
-                        };
+                        let alpha = [format!("{base}.alpha"), format!("{base}.lora_alpha")]
+                            .into_iter()
+                            .find(|k| self.file.has(k));
                         return Some((ak, bk, alpha));
                     }
                 }
             }
         }
         None
+    }
+
+    fn apply_delta_rows(
+        w: &mut [f32],
+        a: &[f32],
+        b_rows: &[f32],
+        rank: usize,
+        in_dim: usize,
+        factor: f32,
+    ) {
+        w.par_chunks_mut(in_dim).enumerate().for_each(|(n, row)| {
+            let b_row = &b_rows[n * rank..(n + 1) * rank];
+            for r in 0..rank {
+                let br = b_row[r] * factor;
+                if br == 0.0 {
+                    continue;
+                }
+                let a_row = &a[r * in_dim..(r + 1) * in_dim];
+                for k in 0..in_dim {
+                    row[k] += br * a_row[k];
+                }
+            }
+        });
+    }
+
+    fn load_pair(
+        &self,
+        ak: &str,
+        bk: &str,
+        alpha_k: Option<&str>,
+        expected_out_dim: usize,
+        in_dim: usize,
+    ) -> Result<(usize, f32, Vec<f32>, Vec<f32>), String> {
+        let (sa, a) = self.file.read_f32(ak)?;
+        let (sb, b) = self.file.read_f32(bk)?;
+        if sa.len() != 2 || sb.len() != 2 || sa[0] == 0 {
+            return Err(format!("LoRA rank mismatch for {ak}/{bk}"));
+        }
+        let rank = sa[0];
+        if sa[1] != in_dim || sb[0] != expected_out_dim || sb[1] != rank {
+            return Err(format!(
+                "LoRA shape mismatch for {ak} ({sa:?}) / {bk} ({sb:?}), expected [{expected_out_dim},{in_dim}]"
+            ));
+        }
+        let alpha = if let Some(ak_alpha) = alpha_k {
+            let (_, av) = self.file.read_f32(ak_alpha)?;
+            av.first().copied().unwrap_or(rank as f32)
+        } else {
+            rank as f32
+        };
+        let factor = self.scale * (alpha / rank as f32);
+        Ok((rank, factor, a, b))
     }
 
     fn apply_linear(
@@ -100,38 +155,55 @@ impl LoraSpec {
         let Some((ak, bk, alpha_k)) = self.find_pair(block_idx, slots) else {
             return Ok(false);
         };
-        let (sa, a) = self.file.read_f32(&ak)?;
-        let (sb, b) = self.file.read_f32(&bk)?;
-        if sa.len() != 2 || sb.len() != 2 {
-            return Err(format!("LoRA rank mismatch for {ak}/{bk}"));
-        }
-        let rank = sa[0];
-        if sa[1] != in_dim || sb[0] != out_dim || sb[1] != rank {
-            return Err(format!(
-                "LoRA shape mismatch for {ak} ({sa:?}) / {bk} ({sb:?}), expected [{out_dim},{in_dim}]"
-            ));
-        }
-        let alpha = if let Some(ak_alpha) = alpha_k {
-            let (_, av) = self.file.read_f32(&ak_alpha)?;
-            av.first().copied().unwrap_or(rank as f32)
-        } else {
-            rank as f32
-        };
-        let factor = self.scale * (alpha / rank as f32);
-        w.par_chunks_mut(in_dim).enumerate().for_each(|(n, row)| {
-            let b_row = &b[n * rank..(n + 1) * rank];
-            for r in 0..rank {
-                let br = b_row[r] * factor;
-                if br == 0.0 {
-                    continue;
-                }
-                let a_row = &a[r * in_dim..(r + 1) * in_dim];
-                for k in 0..in_dim {
-                    row[k] += br * a_row[k];
-                }
-            }
-        });
+        let (rank, factor, a, b) =
+            self.load_pair(&ak, &bk, alpha_k.as_deref(), out_dim, in_dim)?;
+        Self::apply_delta_rows(w, &a, &b, rank, in_dim, factor);
         Ok(true)
+    }
+
+    /// Merge either separate (`img_mlp.gate_layer` / `img_mlp.proj`) or ComfyUI-style
+    /// fused (`img_mlp.gate_up` = vertical stack `[gate; up]`) MLP LoRA weights.
+    fn apply_mlp_gate_up(
+        &self,
+        w_gate: &mut [f32],
+        w_up: &mut [f32],
+        half_out_dim: usize,
+        in_dim: usize,
+        block_idx: usize,
+    ) -> Result<usize, String> {
+        let mut hits = 0;
+        if self.apply_linear(w_gate, half_out_dim, in_dim, block_idx, &["img_mlp.gate_layer"])? {
+            hits += 1;
+        }
+        if self.apply_linear(w_up, half_out_dim, in_dim, block_idx, &["img_mlp.proj"])? {
+            hits += 1;
+        }
+        if hits > 0 {
+            return Ok(hits);
+        }
+        let Some((ak, bk, alpha_k)) = self.find_pair(block_idx, &["img_mlp.gate_up"]) else {
+            return Ok(0);
+        };
+        let (rank, factor, a, b) =
+            self.load_pair(&ak, &bk, alpha_k.as_deref(), half_out_dim * 2, in_dim)?;
+        let split = half_out_dim * rank;
+        Self::apply_delta_rows(w_gate, &a, &b[..split], rank, in_dim, factor);
+        Self::apply_delta_rows(w_up, &a, &b[split..], rank, in_dim, factor);
+        Ok(2)
+    }
+
+    fn has_any_block_target(&self, num_blocks: usize) -> bool {
+        const SLOTS: &[&str] = &[
+            "attn.to_q",
+            "attn.to_k",
+            "attn.to_v",
+            "attn.to_out.0",
+            "img_mlp.gate_layer",
+            "img_mlp.proj",
+            "img_mlp.gate_up",
+            "img_mlp.out",
+        ];
+        (0..num_blocks).any(|i| self.find_pair(i, SLOTS).is_some())
     }
 }
 
@@ -350,7 +422,16 @@ pub fn convert_transformer(
         g.add_layer("Split", "merged_split_in2", &["in2"], &as_refs(&cos_tops), "");
         g.add_layer("Split", "merged_split_in3", &["in3"], &as_refs(&sin_tops), "");
 
-        let mut lora_hits = 0usize;
+        // Fail fast before spending minutes converting blocks if any --lora matches nothing.
+        for lora in loras {
+            if !lora.has_any_block_target(NUM_BLOCKS) {
+                return Err(format!(
+                    "LoRA '{}' matched 0 Qwen-Image-2.1 transformer block layers (unsupported format or wrong base model)",
+                    lora.name
+                ));
+            }
+        }
+        let mut per_lora_hits = vec![0usize; loras.len()];
 
         for i in 0..NUM_BLOCKS {
             let p = format!("b{i:02}");
@@ -434,14 +515,13 @@ pub fn convert_transformer(
             )?;
 
             // Optional offline LoRA merge
-            for lora in loras {
-                if lora.apply_linear(&mut w_q, 4096, 4096, i, &["attn.to_q"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_k, 4096, 4096, i, &["attn.to_k"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_v, 4096, 4096, i, &["attn.to_v"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_o, 4096, 4096, i, &["attn.to_out.0"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_gate, 12288, 4096, i, &["img_mlp.gate_layer"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_up, 12288, 4096, i, &["img_mlp.proj"])? { lora_hits += 1; }
-                if lora.apply_linear(&mut w_down, 4096, 12288, i, &["img_mlp.out"])? { lora_hits += 1; }
+            for (li, lora) in loras.iter().enumerate() {
+                if lora.apply_linear(&mut w_q, 4096, 4096, i, &["attn.to_q"])? { per_lora_hits[li] += 1; }
+                if lora.apply_linear(&mut w_k, 4096, 4096, i, &["attn.to_k"])? { per_lora_hits[li] += 1; }
+                if lora.apply_linear(&mut w_v, 4096, 4096, i, &["attn.to_v"])? { per_lora_hits[li] += 1; }
+                if lora.apply_linear(&mut w_o, 4096, 4096, i, &["attn.to_out.0"])? { per_lora_hits[li] += 1; }
+                per_lora_hits[li] += lora.apply_mlp_gate_up(&mut w_gate, &mut w_up, 12288, 4096, i)?;
+                if lora.apply_linear(&mut w_down, 4096, 12288, i, &["img_mlp.out"])? { per_lora_hits[li] += 1; }
             }
 
             // Attention branch
@@ -505,8 +585,11 @@ pub fn convert_transformer(
             }
         }
 
-        if !loras.is_empty() {
-            println!("[Transformer] Merged LoRA into {lora_hits} linear layers");
+        for (lora, hits) in loras.iter().zip(per_lora_hits.iter()) {
+            println!(
+                "[Transformer] Merged LoRA '{}' (scale={}) into {hits} linear layers",
+                lora.name, lora.scale
+            );
         }
         g.finish(tr_dir.join("blocks.ncnn.param"))?;
         println!(
@@ -516,4 +599,129 @@ pub fn convert_transformer(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    fn write_test_safetensors(name: &str, tensors: &[(&str, &[usize], &[f32])]) -> PathBuf {
+        let mut header_entries = Vec::new();
+        let mut raw_data = Vec::new();
+        for (key, shape, data) in tensors {
+            let start = raw_data.len();
+            for &v in *data {
+                raw_data.extend_from_slice(&v.to_le_bytes());
+            }
+            let end = raw_data.len();
+            let shape_str = shape
+                .iter()
+                .map(|d| d.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            header_entries.push(format!(
+                "\"{key}\":{{\"dtype\":\"F32\",\"shape\":[{shape_str}],\"data_offsets\":[{start},{end}]}}"
+            ));
+        }
+        let header = format!("{{{}}}", header_entries.join(","));
+        let path = std::env::temp_dir().join(format!(
+            "qwenimage_convert_test_{}_{}.safetensors",
+            std::process::id(),
+            name
+        ));
+        let mut f = fs::File::create(&path).expect("create temp safetensors");
+        f.write_all(&(header.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(header.as_bytes()).unwrap();
+        f.write_all(&raw_data).unwrap();
+        path
+    }
+
+    #[test]
+    fn fused_gate_up_lora_splits_into_gate_and_up_halves() {
+        // rank=2, in_dim=3, half_out_dim=2 -> fused gate_up has out_dim=4
+        let a = [1.0f32, 2.0, 3.0, -1.0, 0.5, 4.0]; // [2, 3]
+        let b = [
+            // gate rows [0..2]
+            1.0f32, 0.0,
+            0.0, 2.0,
+            // up rows [2..4]
+            -1.0, 1.0,
+            3.0, -2.0,
+        ]; // [4, 2]
+        let alpha = [4.0f32]; // alpha/rank = 2.0; with scale=0.5 -> factor = 1.0
+        let path = write_test_safetensors(
+            "fused_gate_up",
+            &[
+                (
+                    "diffusion_model.transformer_blocks.0.img_mlp.gate_up.lora_A.weight",
+                    &[2, 3],
+                    &a,
+                ),
+                (
+                    "diffusion_model.transformer_blocks.0.img_mlp.gate_up.lora_B.weight",
+                    &[4, 2],
+                    &b,
+                ),
+                (
+                    "diffusion_model.transformer_blocks.0.img_mlp.gate_up.alpha",
+                    &[1],
+                    &alpha,
+                ),
+            ],
+        );
+
+        let lora = LoraSpec {
+            name: "fused_gate_up".to_string(),
+            file: SafeTensorsFile::open(&path).unwrap(),
+            scale: 0.5,
+        };
+        assert!(lora.has_any_block_target(32));
+        let mut w_gate = vec![10.0f32; 2 * 3];
+        let mut w_up = vec![20.0f32; 2 * 3];
+        let hits = lora.apply_mlp_gate_up(&mut w_gate, &mut w_up, 2, 3, 0).unwrap();
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(hits, 2);
+        // gate row 0: 10 + 1*a[0] = [11, 12, 13]
+        // gate row 1: 10 + 2*a[1] = [8, 11, 18]
+        assert_eq!(w_gate, vec![11.0, 12.0, 13.0, 8.0, 11.0, 18.0]);
+        // up row 0: 20 + (-1)*a[0] + 1*a[1] = [18, 18.5, 21]
+        // up row 1: 20 + 3*a[0] - 2*a[1] = [25, 25, 21]
+        assert_eq!(w_up, vec![18.0, 18.5, 21.0, 25.0, 25.0, 21.0]);
+    }
+
+    #[test]
+    fn fused_gate_up_lora_rejects_wrong_shape() {
+        let a = [1.0f32; 6]; // [2, 3]
+        let b = [1.0f32; 6]; // [3, 2] != [4, 2]
+        let path = write_test_safetensors(
+            "fused_gate_up_bad_shape",
+            &[
+                (
+                    "diffusion_model.transformer_blocks.0.img_mlp.gate_up.lora_A.weight",
+                    &[2, 3],
+                    &a,
+                ),
+                (
+                    "diffusion_model.transformer_blocks.0.img_mlp.gate_up.lora_B.weight",
+                    &[3, 2],
+                    &b,
+                ),
+            ],
+        );
+
+        let lora = LoraSpec {
+            name: "fused_gate_up_bad_shape".to_string(),
+            file: SafeTensorsFile::open(&path).unwrap(),
+            scale: 1.0,
+        };
+        let mut w_gate = vec![0.0f32; 6];
+        let mut w_up = vec![0.0f32; 6];
+        let err = lora.apply_mlp_gate_up(&mut w_gate, &mut w_up, 2, 3, 0);
+        let _ = fs::remove_file(&path);
+
+        assert!(err.is_err());
+    }
 }
