@@ -665,7 +665,11 @@ export class WorkerAgent {
   private sendRaw(header: EnvelopeHeader, payload?: Buffer): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     try {
-      this.ws.send(encodeEnvelope(header, payload));
+      const encoded = encodeEnvelope(header, payload);
+      // Copy into an ArrayBuffer-backed Uint8Array so WebSocket.send satisfies strict TS BufferSource typing.
+      const frame = new Uint8Array(encoded.byteLength);
+      frame.set(encoded);
+      this.ws.send(frame);
       return true;
     } catch {
       return false;
