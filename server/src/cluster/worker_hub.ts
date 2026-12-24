@@ -1089,9 +1089,9 @@ export class WorkerHub {
     if (online.length === 0) return null;
 
     const fullWorkers = online.filter((s) => s.workerRoles.includes("full") && hasRequiredLora(s));
-    // Decoupled QIC1 (encode -> denoise) split pipeline is only implemented for qwen-image-2.1
+    // Decoupled (encode -> denoise) split pipeline is supported by qwen-image-2.1 (QIC1) and flux3 (FXC1)
     const modelFamily = this.getModelFamily(online[0], modelId);
-    const supportsSplit = modelFamily === "qwen-image-2.1";
+    const supportsSplit = modelFamily === "qwen-image-2.1" || modelFamily === "flux3";
     const encodeWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("encode")) : [];
     const denoiseWorkers = supportsSplit
       ? online.filter((s) => s.workerRoles.includes("denoise") && hasRequiredLora(s))

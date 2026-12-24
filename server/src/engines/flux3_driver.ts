@@ -54,6 +54,8 @@ export function createFlux3DriverFactory(baseConfig: Omit<EngineConfig, "modelDi
       unload: () => native.unload(),
       cancelCurrent: () => native.cancelCurrent?.(),
       generate: (opts) => native.generate(opts),
+      encodeCondition: native.encodeCondition ? (opts) => native.encodeCondition!(opts) : undefined,
+      hasCondition: native.hasCondition ? (key, isEdit) => native.hasCondition!(key, isEdit) : undefined,
     };
   };
 }
