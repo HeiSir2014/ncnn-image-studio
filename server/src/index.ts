@@ -14,6 +14,7 @@ import { EngineRegistry } from "./engines/registry";
 import { GpuScheduler } from "./gpu_scheduler";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
+import { buildLoraAgentGuide, listLocalLoras, resolveLoraCatalog, supportsRuntimeStyleLora } from "./lora_catalog";
 import { ModelManager } from "./model_manager";
 import { buildOpenApiSpec } from "./openapi";
 import {
@@ -599,6 +600,8 @@ if (cfg.role === "worker") {
           const activePreset = getActivePreset();
           const activeDriver = acquireEngine(activePreset);
           const clusterStatus = hub ? hub.getClusterStatus() : undefined;
+          const rawAvailableLoras = clusterStatus ? clusterStatus.availableLoras : listLocalLoras(cfg.loraDir);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
           return jsonResponse({
             ok: true,
             role: cfg.role,
@@ -621,7 +624,8 @@ if (cfg.role === "worker") {
             controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
             cutoutAvailable: clusterStatus ? clusterStatus.cutoutAvailable : Boolean(localCutout),
             videoAvailable: clusterStatus ? clusterStatus.videoAvailable : Boolean(localVideoRunner?.available),
-            availableLoras: clusterStatus ? clusterStatus.availableLoras : undefined,
+            availableLoras: rawAvailableLoras,
+            loras: loraCatalog,
             modelName: activePreset.id,
             isTurboModel: activePreset.isTurboModel,
             deepseekConfigured: Boolean(loadDeepSeekSettings()),
@@ -630,12 +634,14 @@ if (cfg.role === "worker") {
               label: activePreset.label,
               family: activePreset.family,
               defaultSteps: activePreset.defaultSteps,
+              supportsRuntimeLora: supportsRuntimeStyleLora(activePreset),
             },
             presets: presets.map((p) => ({
               id: p.id,
               label: p.label,
               family: p.family,
               defaultSteps: p.defaultSteps,
+              supportsRuntimeLora: supportsRuntimeStyleLora(p),
               capabilities: capabilitiesForFamily(p.family),
               onlineWorkers: clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) : 1,
             })),
@@ -1080,20 +1086,44 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/openapi.json") {
-          return jsonResponse(buildOpenApiSpec(cfg.publicBaseUrl, listPresets()));
+          const presets = listPresets();
+          const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
+          return jsonResponse(buildOpenApiSpec(cfg.publicBaseUrl, presets, loraCatalog));
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/loras") {
+          const presets = listPresets();
+          const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
+          return jsonResponse({
+            object: "list",
+            selection_guide: buildLoraAgentGuide(loraCatalog),
+            data: loraCatalog,
+          });
         }
 
         if (req.method === "GET" && url.pathname === "/v1/models") {
+          const presets = listPresets();
+          const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
           return jsonResponse({
             object: "list",
-            data: listPresets().map((p) => ({
-              id: p.id,
-              object: "model",
-              owned_by: hub ? `cluster-${p.family}` : `local-${p.family}`,
-              label: p.label,
-              family: p.family,
-              default_steps: p.defaultSteps,
-            })),
+            data: presets.map((p) => {
+              const supportsLora = supportsRuntimeStyleLora(p);
+              return {
+                id: p.id,
+                object: "model",
+                owned_by: hub ? `cluster-${p.family}` : `local-${p.family}`,
+                label: p.label,
+                family: p.family,
+                default_steps: p.defaultSteps,
+                supports_runtime_lora: supportsLora,
+                available_loras: supportsLora
+                  ? loraCatalog.filter((l) => l.compatible_models.includes(p.id)).map((l) => l.id)
+                  : [],
+              };
+            }),
           });
         }
 
@@ -1615,11 +1645,13 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/generations") {
-          return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger);
+          const liveLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/edits") {
-          return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger);
+          const liveLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/cutout") {

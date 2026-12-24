@@ -2457,6 +2457,85 @@
       border: 1px dashed var(--border-strong);
       border-radius: var(--radius-md);
     }
+    .lora-bar {
+      justify-content: space-between;
+      border-style: solid;
+    }
+    .lora-bar-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .lora-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      white-space: nowrap;
+    }
+    .lora-select {
+      min-height: 32px;
+      max-width: 260px;
+      padding: 4px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface-1);
+      color: var(--text);
+      font: inherit;
+      font-size: 12.5px;
+    }
+    .lora-select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .lora-scale-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .lora-range {
+      width: 92px;
+      accent-color: var(--accent);
+    }
+    .lora-range:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .lora-scale-output {
+      font-variant-numeric: tabular-nums;
+      min-width: 30px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .lora-hint {
+      font-size: 11.5px;
+      color: var(--text-3);
+      line-height: 1.4;
+    }
+    @supports not (accent-color: auto) {
+      .lora-range {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+      }
+      .lora-range::-webkit-slider-runnable-track {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--border-strong);
+      }
+      .lora-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        margin-top: -4px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+    }
     .ref-thumb {
       position: relative;
       width: 72px;
@@ -5502,6 +5581,22 @@
             </label>
           </div>
 
+          <div class="ref-bar lora-bar mobile-adv-item desktop-adv-field hidden" id="lora-bar">
+            <div class="lora-bar-main">
+              <label for="lora-select" class="lora-label">🎨 风格 LoRA</label>
+              <select id="lora-select" name="lora_path" class="lora-select" aria-describedby="lora-status-hint">
+                <option value="">关闭（原生权重）</option>
+              </select>
+              <div id="lora-scale-wrap" class="lora-scale-wrap hidden">
+                <label for="lora-scale-input">强度</label>
+                <input type="range" id="lora-scale-input" class="lora-range" min="0.1" max="1.2" step="0.05" value="0.60" />
+                <output id="lora-scale-val" for="lora-scale-input" class="lora-scale-output">0.60</output>
+                <button type="button" class="btn ghost sm" id="lora-clear-btn" title="关闭 LoRA">× 关闭</button>
+              </div>
+            </div>
+            <span id="lora-status-hint" class="lora-hint">仅 Qwen-Image-2.1 Turbo（8 步）支持运行时风格 LoRA；关闭即走纯净原生权重</span>
+          </div>
+
           <div class="field-group">
             <div class="param-capsule-row">
               <button type="button" class="param-capsule-btn" id="img-spec-trigger" popovertarget="img-spec-popover">
@@ -6653,6 +6748,7 @@
               <button type="button" class="docs-toc-link" data-target="doc-stream">⚡ SSE 流式与实时取消</button>
               <button type="button" class="docs-toc-link" data-target="doc-edits">🖼️ 多图编辑 (Edits)</button>
               <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
+              <button type="button" class="docs-toc-link" data-target="doc-loras">🎨 LoRA 风格增强 &amp; Agent 选型</button>
               <button type="button" class="docs-toc-link" data-target="doc-cutout">✂️ 智能抠图 (Cutout)</button>
               <button type="button" class="docs-toc-link" data-target="doc-video">🎬 音画视频 &amp; 拼接 (Videos)</button>
               <button type="button" class="docs-toc-link" data-target="doc-tts">🎙️ 语音合成 / 克隆 / 捏声 (TTS)</button>
@@ -6785,13 +6881,39 @@
                   <tbody>
                     <tr><td><code>control_image</code></td><td>file / data URL</td><td>-</td><td>白模渲染图、深度图、线稿或姿态图；可单独使用，也可与 <code>image</code> 参考图叠加</td></tr>
                     <tr><td><code>control_scale</code></td><td>number (0~2)</td><td><code>1.0</code></td><td>控制强度；<strong>白模渲染推荐 <code>0.75 ~ 0.95</code></strong>（既锁住空间结构，又允许丰富材质光影）</td></tr>
-                    <tr><td><code>lora_path</code></td><td>string</td><td>按预设自动</td><td>可选 <code>models/loras/</code> 下的 <code>.safetensors</code> 文件名（如 <code>Qwen-Image-2.1-Fun-Acc-4Step.safetensors</code>）</td></tr>
+                    <tr><td><code>lora_path</code></td><td>string</td><td>不传 = 关闭</td><td>可选 <code>GET /v1/loras</code> 返回的 <code>.safetensors</code> 文件名（搭配 <code>qwen-image-2.1-turbo</code> 使用；留空或 <code>"none"</code> 关闭）</td></tr>
+                    <tr><td><code>lora_scale</code></td><td>number (0.05~2.0)</td><td>自动按推荐值</td><td>LoRA 强度；不传时自动应用 <code>GET /v1/loras</code> 中该 LoRA 的 <code>recommended_scale</code></td></tr>
                     <tr><td><code>background</code></td><td>string</td><td><code>auto</code></td><td>设为 <code>"transparent"</code> 输出原生 32-bit RGBA 透明背景 PNG/WebP（兼容 OpenAI <code>gpt-image-1</code>）</td></tr>
                   </tbody>
                 </table>
                 <div class="doc-code-box">
                   <div class="doc-code-head"><span>ControlNet 白模控图 &amp; 透明背景调用示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-controlnet">复制</button></div>
                   <pre class="doc-code-pre" id="code-controlnet"></pre>
+                </div>
+              </article>
+
+              <!-- 5.6 Runtime LoRA Catalog & Agent Selection -->
+              <article class="doc-section" id="doc-loras">
+                <div class="doc-sec-head">
+                  <span class="http-badge get">GET</span>
+                  <code class="doc-path">/v1/loras</code>
+                  <h2>运行时 LoRA 风格增强 &amp; Agent 自主选型</h2>
+                </div>
+                <p class="doc-desc">
+                  支持在 <code>POST /v1/images/generations</code> 与 <code>POST /v1/images/edits</code> 中动态挂载/关闭写实、胶片、细节精修、多图一致性及老照片修复 LoRA（不传 <code>lora_path</code> 或传 <code>"none"</code> 即关闭）。AI Agent 可先调用 <code>GET /v1/loras</code> 或直接读取 <code>GET /openapi.json</code> 中的动态 <code>enum</code> 与 <code>use_when</code> 决策指引。
+                </p>
+                <div class="doc-callout">
+                  💡 <strong>模型兼容性提醒</strong>：风格/任务 LoRA 需搭配 <code>qwen-image-2.1-turbo</code>（8 步）；<code>qwen-image-2.1-4step</code> 已独占单 LoRA 槽位用于 4 步加速，传入自定义 LoRA 会返回 <code>400</code> 提示切换为 Turbo。未传 <code>lora_scale</code> 时，服务端会自动应用每个 LoRA 的 <code>recommended_scale</code>。
+                </div>
+                <table class="doc-table">
+                  <thead><tr><th>LoRA 文件名 (<code>lora_path</code>)</th><th>推荐强度</th><th>适用模式</th><th>用途与 Agent 选型指引</th></tr></thead>
+                  <tbody id="doc-loras-tbody">
+                    <tr><td colspan="4" style="color:var(--text-3);">正在加载当前在线集群已安装的 LoRA 清单…</td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>查询 LoRA 清单 &amp; 启用/关闭 LoRA 调用示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-loras">复制</button></div>
+                  <pre class="doc-code-pre" id="code-loras"></pre>
                 </div>
               </article>
 
@@ -7118,6 +7240,9 @@
       comparePos: 50,
       lastOptSnapshot: null,
       presetsById: {},
+      loras: [],
+      lorasById: {},
+      pendingDraftLora: null,
       videoAvailable: false,
       pendingGenerations: [],
     };
@@ -7311,19 +7436,23 @@
       const activeParts = [];
       if ($("neg-prompt-input")?.value.trim()) activeParts.push("负面词");
       if (state.controlFile) activeParts.push("白模控图");
+      if ($("lora-select")?.value) {
+        const lm = state.lorasById[$("lora-select").value];
+        activeParts.push(`LoRA ${lm ? lm.label.split(" ")[0] : "已启"}`);
+      }
       if ($("transparent-bg-toggle")?.checked) activeParts.push("透明");
       if (Number($("cfg-input")?.value || 1) > 1.0) activeParts.push(`CFG ${$("cfg-input").value}`);
       if ($("seed-input")?.value.trim()) activeParts.push("固定Seed");
       btn.classList.toggle("has-active", activeParts.length > 0);
       $("mobile-adv-label").textContent = activeParts.length > 0
         ? `⚙️ 高级选项（已启用：${activeParts.join(" · ")}）`
-        : "⚙️ 高级选项（负面词 · 白模控图 · 透明 · CFG · Seed）";
+        : "⚙️ 高级选项（负面词 · 白模控图 · LoRA · 透明 · CFG · Seed）";
     }
     $("mobile-adv-toggle").onclick = () => {
       const open = $("composer-dropzone").classList.toggle("adv-open");
       $("mobile-adv-arrow").textContent = open ? "收起 ▴" : "展开 ▾";
     };
-    ["neg-prompt-input", "cfg-input", "seed-input", "transparent-bg-toggle"].forEach((id) => {
+    ["neg-prompt-input", "cfg-input", "seed-input", "transparent-bg-toggle", "lora-select", "lora-scale-input"].forEach((id) => {
       $(id)?.addEventListener("input", updateMobileAdvBadge);
       $(id)?.addEventListener("change", updateMobileAdvBadge);
     });
@@ -7693,11 +7822,64 @@
       if (ctrlHint && !state.controlFile && preset && preset.family && preset.family !== "qwen-image-2.1") {
         ctrlHint.textContent = "当前模型暂不支持 ControlNet 控图（仅 Qwen-Image-2.1 支持）";
       }
+      renderLoraControls();
       if (state.refs.length > 0 && typeof renderRefs === "function") {
         renderRefs();
       }
       checkCfgWarn();
     }
+    function isSelectedPresetLoraCompatible() {
+      const preset = getSelectedPreset();
+      if (!preset) return false;
+      if (typeof preset.supportsRuntimeLora === "boolean") return preset.supportsRuntimeLora;
+      return preset.family === "qwen-image-2.1" && !String(preset.id || "").includes("4step");
+    }
+    function renderLoraControls() {
+      const bar = $("lora-bar");
+      const sel = $("lora-select");
+      const scaleWrap = $("lora-scale-wrap");
+      const hint = $("lora-status-hint");
+      if (!bar || !sel) return;
+      const hasAny = Array.isArray(state.loras) && state.loras.length > 0;
+      bar.classList.toggle("hidden", !hasAny);
+      if (!hasAny) return;
+      const compatible = isSelectedPresetLoraCompatible();
+      const chosenId = sel.value || "";
+      const chosen = chosenId ? state.lorasById[chosenId] : null;
+      if (scaleWrap) scaleWrap.classList.toggle("hidden", !chosenId);
+      bar.style.opacity = compatible || !chosenId ? "" : "0.72";
+      if (hint) {
+        if (!compatible) {
+          const preset = getSelectedPreset();
+          const hasTurbo = Boolean(state.presetsById["qwen-image-2.1-turbo"]);
+          hint.textContent = chosenId
+            ? `当前模型 (${preset?.id || "非 Turbo"}) 不支持风格 LoRA，提交时将忽略${hasTurbo ? "；可切换为 8-Step Turbo 启用" : ""}`
+            : `选择 LoRA 将${hasTurbo ? "自动切换至 Qwen-Image-2.1 8-Step Turbo" : "需要 Qwen-Image-2.1 Turbo 模型"}`;
+        } else if (chosen) {
+          const rangeText = Array.isArray(chosen.scale_range) ? `${chosen.scale_range[0]}–${chosen.scale_range[1]}` : "0.4–0.8";
+          hint.textContent = `${chosen.description}（推荐强度 ${chosen.recommended_scale}，常用 ${rangeText}）`;
+        } else {
+          hint.textContent = "关闭即使用纯净原生权重；选择 LoRA 可增强写实抓拍、胶片氛围、细节精修或编辑一致性";
+        }
+      }
+      updateMobileAdvBadge();
+    }
+    function renderLoraDocsTable() {
+      const tbody = $("doc-loras-tbody");
+      if (!tbody) return;
+      if (!Array.isArray(state.loras) || state.loras.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-3);">当前在线节点未检测到可选风格 LoRA（将 <code>.safetensors</code> 放入 <code>models/loras/</code> 后自动上线）</td></tr>';
+        return;
+      }
+      tbody.innerHTML = state.loras
+        .map((l) => {
+          const range = Array.isArray(l.scale_range) ? ` (${l.scale_range[0]}–${l.scale_range[1]})` : "";
+          const modes = Array.isArray(l.modes) ? l.modes.join(" / ") : "t2i / edit";
+          return `<tr><td><code>${esc(l.id)}</code><div style="font-size:11.5px;color:var(--text-3);margin-top:2px;">${esc(l.label)}</div></td><td><code>${esc(String(l.recommended_scale))}</code>${esc(range)}</td><td><code>${esc(modes)}</code></td><td><div>${esc(l.description)}</div><div style="font-size:11.5px;color:var(--text-3);margin-top:3px;"><strong>Agent:</strong> ${esc(l.use_when)}</div></td></tr>`;
+        })
+        .join("");
+    }
+    let lastLoraSig = "";
     $("neg-prompt-input").oninput = checkCfgWarn;
     $("cfg-input").oninput = checkCfgWarn;
     $("model-select").addEventListener("change", applyModelCapabilities);
@@ -7813,6 +7995,32 @@
             }
             applyModelCapabilities();
           }
+        }
+        if (Array.isArray(d.loras)) {
+          state.loras = d.loras;
+          state.lorasById = {};
+          for (const item of d.loras) state.lorasById[item.id] = item;
+          const loraSig = d.loras.map((l) => `${l.id}:${l.recommended_scale}`).join("|");
+          if (loraSig !== lastLoraSig) {
+            lastLoraSig = loraSig;
+            const lsel = $("lora-select");
+            if (lsel) {
+              const prevLora = lsel.value;
+              lsel.innerHTML =
+                '<option value="">关闭（原生权重）</option>' +
+                d.loras
+                  .map((l) => `<option value="${esc(l.id)}">${esc(l.label)} (推荐 ${esc(String(l.recommended_scale))})</option>`)
+                  .join("");
+              if (state.pendingDraftLora && state.lorasById[state.pendingDraftLora]) {
+                lsel.value = state.pendingDraftLora;
+                state.pendingDraftLora = null;
+              } else if (prevLora && state.lorasById[prevLora]) {
+                lsel.value = prevLora;
+              }
+            }
+            renderLoraDocsTable();
+          }
+          renderLoraControls();
         }
         $("mobile-status-dot").className = $("status-dot").className;
         $("mobile-status-text").textContent = $("status-text").textContent;
@@ -10720,6 +10928,10 @@
             fd.append("control_image", job.controlFile);
             fd.append("control_scale", String(job.controlScale));
           }
+          if (job.loraPath) {
+            fd.append("lora_path", job.loraPath);
+            if (job.loraScale != null) fd.append("lora_scale", String(job.loraScale));
+          }
           res = await fetch("/v1/images/edits", {
             method: "POST",
             headers: { "X-Client-Source": "studio" },
@@ -10736,6 +10948,8 @@
               negative_prompt: job.negativePrompt || undefined,
               guidance_scale: job.cfgVal > 1.0 ? job.cfgVal : undefined,
               background: job.transparentBg ? "transparent" : undefined,
+              lora_path: job.loraPath || undefined,
+              lora_scale: job.loraPath && job.loraScale != null ? job.loraScale : undefined,
               size: job.size,
               n: job.n,
               stream: true,
@@ -10868,11 +11082,15 @@
       const selectedModel = $("model-select").value || undefined;
       const transparentBg = Boolean($("transparent-bg-toggle")?.checked);
       const controlScale = $("control-scale-input")?.value || "0.85";
+      const rawLoraPath = $("lora-select")?.value || "";
+      const loraPath = rawLoraPath && isSelectedPresetLoraCompatible() ? rawLoraPath : undefined;
+      const loraScale = loraPath ? Number($("lora-scale-input")?.value || state.lorasById[loraPath]?.recommended_scale || 0.6) : undefined;
 
       const refSig = state.refs.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join("|");
       const ctrlSig = state.controlFile
         ? `${state.controlFile.name}:${state.controlFile.size}:${controlScale}`
         : "";
+      const loraSig = loraPath ? `${loraPath}:${loraScale ?? ""}` : "";
       const submitSig = JSON.stringify([
         selectedModel || "",
         prompt,
@@ -10884,6 +11102,7 @@
         seedStr,
         refSig,
         ctrlSig,
+        loraSig,
       ]);
       const now = Date.now();
       if (submitSig === lastSubmitSig && now - lastSubmitAt < DUP_SUBMIT_WINDOW_MS) {
@@ -10913,6 +11132,8 @@
         refCount: state.refs.length,
         controlFile: state.controlFile,
         controlScale,
+        loraPath,
+        loraScale,
         partialFiles: [],
         stageText: state.pendingGenerations.length === 0 ? "正在推理生成中..." : "已加入队列等待执行...",
         createdAt: now,
@@ -10978,6 +11199,41 @@
     $("control-scale-input").oninput = (e) => {
       $("control-scale-val").textContent = Number(e.target.value).toFixed(2);
     };
+    if ($("lora-select")) {
+      $("lora-select").onchange = (e) => {
+        const val = e.target.value;
+        if (val) {
+          const meta = state.lorasById[val];
+          if (meta && $("lora-scale-input")) {
+            const rec = Number(meta.recommended_scale || 0.6);
+            $("lora-scale-input").value = rec.toFixed(2);
+            if ($("lora-scale-val")) $("lora-scale-val").textContent = rec.toFixed(2);
+          }
+          if (!isSelectedPresetLoraCompatible()) {
+            const msel = $("model-select");
+            if (msel && [...msel.options].some((o) => o.value === "qwen-image-2.1-turbo")) {
+              msel.value = "qwen-image-2.1-turbo";
+              applyModelCapabilities();
+              toast("已自动切换至 Qwen-Image-2.1 8-Step Turbo（风格 LoRA 需搭配 Turbo 模型）");
+              return;
+            }
+          }
+        }
+        renderLoraControls();
+      };
+    }
+    if ($("lora-scale-input")) {
+      $("lora-scale-input").oninput = (e) => {
+        if ($("lora-scale-val")) $("lora-scale-val").textContent = Number(e.target.value).toFixed(2);
+      };
+    }
+    if ($("lora-clear-btn")) {
+      $("lora-clear-btn").onclick = () => {
+        if ($("lora-select")) $("lora-select").value = "";
+        renderLoraControls();
+        $("lora-select")?.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    }
     $("transparent-bg-toggle").onchange = (e) => {
       if (e.target.checked) {
         const sel = $("model-select");
@@ -11308,6 +11564,25 @@ curl -s ${origin}/v1/images/generations \\
   -H "Authorization: Bearer $AGI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"qwen-image-2.1-4step","prompt":"极简蓝白几何科技感 App 图标","background":"transparent","output_format":"png","response_format":"b64_json"}'`,
+          loras:
+`# 1) 查询当前在线集群已安装的 LoRA 清单与 Agent 选型指南
+curl -s ${origin}/v1/loras \\
+  -H "Authorization: Bearer $AGI_API_KEY"
+
+# 2) 开启写实 LoRA（搭配 qwen-image-2.1-turbo；不传 lora_scale 自动应用推荐值）
+curl -s ${origin}/v1/images/generations \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "qwen-image-2.1-turbo",
+    "prompt": "自然窗光半身人像，真实皮肤纹理，85mm 镜头",
+    "size": "1088x1920",
+    "lora_path": "lenovo_qwen21.safetensors",
+    "lora_scale": 0.6,
+    "response_format": "url"
+  }'
+
+# 3) 关闭 LoRA：直接省略 lora_path（或传 "lora_path": "none"）`,
           cutout:
 `# 1) 白底 JPEG 二进制直出（默认 binary）
 curl -s ${origin}/v1/images/cutout \\
@@ -11469,6 +11744,24 @@ resp = client.images.generate(
     prompt="极简蓝白几何科技感 App 图标",
     extra_body={"background": "transparent", "output_format": "png"},
     response_format="b64_json",
+)`,
+          loras:
+`import httpx, os
+
+# 1) Agent 自动发现当前集群已安装的 LoRA 与使用场景
+loras = httpx.get(
+    "${origin}/v1/loras",
+    headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+).json()["data"]
+print([(x["id"], x["recommended_scale"], x["use_when"]) for x in loras])
+
+# 2) 开启 LoRA（通过 extra_body 传 lora_path / lora_scale；关闭则不传）
+resp = client.images.generate(
+    model="qwen-image-2.1-turbo",
+    prompt="自然窗光半身人像，真实皮肤纹理，85mm 镜头",
+    size="1088x1920",
+    extra_body={"lora_path": "lenovo_qwen21.safetensors", "lora_scale": 0.6},
+    response_format="url",
 )`,
           cutout:
 `import base64, httpx, os
@@ -11642,6 +11935,28 @@ const transparentRes = await fetch("${origin}/v1/images/generations", {
     response_format: "b64_json",
   }),
 });`,
+          loras:
+`// 1) 查询当前在线 LoRA 目录与 Agent 选型指引
+const { data: loras } = await fetch("${origin}/v1/loras", {
+  headers: { Authorization: \`Bearer \${process.env.AGI_API_KEY}\` },
+}).then((r) => r.json());
+
+// 2) 启用写实 LoRA（不传 lora_path 即关闭）
+const res = await fetch("${origin}/v1/images/generations", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "qwen-image-2.1-turbo",
+    prompt: "自然窗光半身人像，真实皮肤纹理，85mm 镜头",
+    size: "1088x1920",
+    lora_path: "lenovo_qwen21.safetensors",
+    lora_scale: 0.6,
+    response_format: "url",
+  }),
+});`,
           cutout:
 `// 1) 二进制直出（透明 PNG）
 const form1 = new FormData();
@@ -11742,6 +12057,7 @@ console.log(speech.url, speech.duration_ms);`,
       $("code-sse").textContent = s.sse;
       $("code-edit").textContent = s.edit;
       $("code-controlnet").textContent = s.controlnet;
+      if ($("code-loras")) $("code-loras").textContent = s.loras;
       $("code-cutout").textContent = s.cutout;
       $("code-video").textContent = s.video;
       if ($("code-tts")) $("code-tts").textContent = s.tts;
@@ -14865,6 +15181,8 @@ console.log(speech.url, speech.duration_ms);`,
             seed: $("seed-input")?.value || "",
             transparentBg: Boolean($("transparent-bg-toggle")?.checked),
             controlScale: $("control-scale-input")?.value || "0.85",
+            loraPath: $("lora-select")?.value || "",
+            loraScale: $("lora-scale-input")?.value || "0.60",
             advOpen: Boolean($("view-create")?.classList.contains("desktop-adv-open")),
           };
           localStorage.setItem(CREATE_TEXT_KEY, JSON.stringify(payload));
@@ -14962,6 +15280,18 @@ console.log(speech.url, speech.duration_ms);`,
             $("control-scale-input").value = String(d.controlScale);
             if ($("control-scale-val")) $("control-scale-val").textContent = Number(d.controlScale).toFixed(2);
           }
+          if (d.loraScale && $("lora-scale-input")) {
+            $("lora-scale-input").value = String(d.loraScale);
+            if ($("lora-scale-val")) $("lora-scale-val").textContent = Number(d.loraScale).toFixed(2);
+          }
+          if (d.loraPath) {
+            const lsel = $("lora-select");
+            if (lsel && [...lsel.options].some((o) => o.value === d.loraPath)) {
+              lsel.value = d.loraPath;
+            } else {
+              state.pendingDraftLora = d.loraPath;
+            }
+          }
           if (d.model) {
             const sel = $("model-select");
             if (sel && [...sel.options].some((o) => o.value === d.model)) {
@@ -14970,7 +15300,7 @@ console.log(speech.url, speech.duration_ms);`,
               state.pendingDraftModel = d.model;
             }
           }
-          const hasAdvValues = Boolean(d.advOpen || d.negPrompt || d.seed || d.transparentBg || Number(d.cfg || 1) > 1);
+          const hasAdvValues = Boolean(d.advOpen || d.negPrompt || d.seed || d.transparentBg || d.loraPath || Number(d.cfg || 1) > 1);
           if (hasAdvValues && $("view-create")) {
             $("view-create").classList.add("desktop-adv-open");
             $("desktop-adv-toggle")?.setAttribute("aria-expanded", "true");
@@ -15083,12 +15413,17 @@ console.log(speech.url, speech.duration_ms);`,
           if ($("transparent-bg-toggle")) $("transparent-bg-toggle").checked = false;
           if ($("control-scale-input")) $("control-scale-input").value = "0.85";
           if ($("control-scale-val")) $("control-scale-val").textContent = "0.85";
+          if ($("lora-select")) $("lora-select").value = "";
+          if ($("lora-scale-input")) $("lora-scale-input").value = "0.60";
+          if ($("lora-scale-val")) $("lora-scale-val").textContent = "0.60";
           setImageSizeSpec("1024x1024");
           state.refs = [];
           state.controlFile = null;
           state.pendingDraftModel = null;
+          state.pendingDraftLora = null;
           renderRefs();
           renderControlSlot();
+          renderLoraControls();
           checkCfgWarn();
           try { localStorage.removeItem(CREATE_TEXT_KEY); } catch {}
           await idbDelete("create-files");

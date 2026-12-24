@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../config";
 import type { HistoryItemMeta, HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
+import { getKnownLoraMeta, isInternalLora, supportsRuntimeStyleLora } from "../lora_catalog";
 import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings } from "../types";
 import {
   errorResponse,
@@ -20,6 +22,67 @@ type EngineResolver = (preset: ModelPreset) => NativeQwenEngine;
 
 let inFlightJobs = 0;
 const activeStudioCancelers = new Map<string, () => void>();
+
+const SAFE_LORA_FILENAME_RE = /^[a-zA-Z0-9._-]+\.safetensors$/;
+
+export function resolveRequestLora(
+  rawLoraPath: string | undefined,
+  rawLoraScale: unknown,
+  preset: Pick<ModelPreset, "id" | "family" | "defaultLoraPath" | "defaultLoraScale">,
+  cfg: Pick<ServerConfig, "role" | "loraDir">,
+  availableLoras?: string[]
+): { loraPath?: string; loraScale?: number } {
+  const trimmed = typeof rawLoraPath === "string" ? rawLoraPath.trim() : "";
+  const lower = trimmed.toLowerCase();
+  const explicit = trimmed && lower !== "none" && lower !== "off" && lower !== "null" ? trimmed : "";
+  const parsedScale = parseOptionalFiniteNumber(rawLoraScale, "lora_scale");
+  if (parsedScale !== undefined && (parsedScale <= 0 || parsedScale > 2.0)) {
+    throw new Error("lora_scale must be within (0, 2.0]");
+  }
+
+  if (!explicit) {
+    return {
+      loraPath: preset.defaultLoraPath,
+      loraScale: parsedScale ?? preset.defaultLoraScale,
+    };
+  }
+
+  if (!SAFE_LORA_FILENAME_RE.test(explicit) || explicit.includes("..")) {
+    throw new Error("lora_path must be a .safetensors filename inside models/loras/ (no directory separators)");
+  }
+
+  const isSameAsPresetDefault =
+    Boolean(preset.defaultLoraPath) && path.basename(preset.defaultLoraPath!) === explicit;
+  if (!isSameAsPresetDefault && !supportsRuntimeStyleLora(preset)) {
+    throw new Error(
+      `Model '${preset.id}' does not support runtime style LoRAs` +
+        (preset.id.includes("4step")
+          ? " (4-step reserves its single LoRA slot for the 4-step accelerator). Switch model to 'qwen-image-2.1-turbo' to use style/task LoRAs."
+          : " (only Qwen-Image-2.1 Turbo/Base supports runtime LoRAs).")
+    );
+  }
+
+  let resolvedPath: string | undefined;
+  if (cfg.role === "gateway") {
+    if (Array.isArray(availableLoras) && availableLoras.length > 0 && !availableLoras.includes(explicit)) {
+      const publicLoras = availableLoras.filter((f) => !isInternalLora(f));
+      throw new Error(
+        `LoRA '${explicit}' is not installed on online workers. Available: ${
+          publicLoras.length > 0 ? publicLoras.join(", ") : "(none)"
+        }`
+      );
+    }
+    resolvedPath = explicit;
+  } else {
+    resolvedPath = resolveSafeLoraPath(explicit, cfg.loraDir);
+  }
+
+  const knownMeta = getKnownLoraMeta(explicit);
+  return {
+    loraPath: resolvedPath,
+    loraScale: parsedScale ?? knownMeta?.recommended_scale ?? preset.defaultLoraScale ?? 1.0,
+  };
+}
 
 function resolveBaseSeed(seedVal?: number): number {
   if (typeof seedVal === "number" && Number.isFinite(seedVal) && seedVal > 0) {
@@ -450,7 +513,8 @@ export async function handleOpenAIGenerations(
   getEngine: EngineResolver,
   cfg: ServerConfig,
   history: HistoryStore,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  availableLoras?: string[]
 ): Promise<Response> {
   let body: OpenAIGenerateBody;
   try {
@@ -540,10 +604,13 @@ export async function handleOpenAIGenerations(
     try {
       ({ width, height } = parseSize(body.size, isEdit, body.aspect_ratio, body.resolution));
       steps = validateSteps(body.steps ?? preset.defaultSteps, preset.isTurboModel, preset.family, preset.defaultSteps);
-      loraPath = body.lora_path
-        ? (cfg.role === "gateway" ? body.lora_path.trim() : resolveSafeLoraPath(body.lora_path, cfg.loraDir))
-        : preset.defaultLoraPath;
-      loraScale = parseOptionalFiniteNumber(body.lora_scale, "lora_scale") ?? preset.defaultLoraScale;
+      ({ loraPath, loraScale } = resolveRequestLora(
+        body.lora_path,
+        body.lora_scale,
+        preset,
+        cfg,
+        availableLoras
+      ));
       controlScale = controlBuffer
         ? Math.max(0, Math.min(2.0, parseOptionalFiniteNumber(body.control_scale, "control_scale") ?? 1.0))
         : undefined;
@@ -757,7 +824,8 @@ export async function handleOpenAIEdits(
   getEngine: EngineResolver,
   cfg: ServerConfig,
   history: HistoryStore,
-  logger?: RotatingLogger
+  logger?: RotatingLogger,
+  availableLoras?: string[]
 ): Promise<Response> {
   let form: FormData;
   try {
@@ -872,10 +940,13 @@ export async function handleOpenAIEdits(
       }
       seedVal = parseOptionalFiniteNumber(form.get("seed"), "seed");
       guidanceVal = parseOptionalFiniteNumber(form.get("guidance_scale"), "guidance_scale");
-      loraPath = form.get("lora_path")
-        ? (cfg.role === "gateway" ? String(form.get("lora_path")).trim() : resolveSafeLoraPath(String(form.get("lora_path")), cfg.loraDir))
-        : preset.defaultLoraPath;
-      loraScale = parseOptionalFiniteNumber(form.get("lora_scale"), "lora_scale") ?? preset.defaultLoraScale;
+      ({ loraPath, loraScale } = resolveRequestLora(
+        form.get("lora_path") ? String(form.get("lora_path")) : undefined,
+        form.get("lora_scale"),
+        preset,
+        cfg,
+        availableLoras
+      ));
       controlScale = controlBuffer
         ? Math.max(0, Math.min(2.0, parseOptionalFiniteNumber(form.get("control_scale"), "control_scale") ?? 1.0))
         : undefined;

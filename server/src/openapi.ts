@@ -1,9 +1,28 @@
 import type { EngineDescriptor } from "./engines/driver";
+import { buildLoraAgentGuide, type LoraCatalogItem } from "./lora_catalog";
 import { H3_SIX_SECTION_PROMPT_GUIDE } from "./optimizer";
 
-export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
+export function buildOpenApiSpec(
+  baseUrl: string,
+  presets: EngineDescriptor[],
+  loras: LoraCatalogItem[] = []
+) {
   const modelIds = presets.map((p) => p.id);
   const defaultModel = modelIds[0] ?? "qwen-image-2.1-4step";
+  const loraIds = loras.map((l) => l.id);
+  const loraDescription = buildLoraAgentGuide(loras);
+  const loraPathSchema: Record<string, unknown> = {
+    type: "string",
+    description: loraDescription,
+    ...(loraIds.length > 0 ? { enum: loraIds } : {}),
+  };
+  const loraScaleSchema: Record<string, unknown> = {
+    type: "number",
+    minimum: 0.05,
+    maximum: 2.0,
+    description:
+      "LoRA strength multiplier (0.05–2.0). Omit to automatically use the selected LoRA's recommended_scale from GET /v1/loras.",
+  };
 
   return {
     openapi: "3.1.0",
@@ -33,9 +52,53 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
       "/v1/models": {
         get: {
           tags: ["Models"],
-          summary: "List available image generation models",
+          summary: "List available image generation models (with supports_runtime_lora & available_loras)",
           responses: {
             "200": { description: "OpenAI-compatible model list" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/v1/loras": {
+        get: {
+          tags: ["Models"],
+          summary: "List currently installed runtime style/task LoRAs with Agent selection guidance",
+          description:
+            "Returns every runtime LoRA currently installed on online workers (excluding internal preset accelerators), including compatible_models, recommended_scale, scale_range, modes (t2i/edit), use_when, and avoid_when so Agents can pick the right LoRA or omit lora_path for clean base output.",
+          responses: {
+            "200": {
+              description: "Installed runtime LoRA catalog",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      object: { type: "string", enum: ["list"] },
+                      selection_guide: { type: "string" },
+                      data: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: {
+                            id: { type: "string", description: "Filename to pass as lora_path" },
+                            label: { type: "string" },
+                            family: { type: "string" },
+                            category: { type: "string" },
+                            compatible_models: { type: "array", items: { type: "string" } },
+                            modes: { type: "array", items: { type: "string", enum: ["t2i", "edit"] } },
+                            recommended_scale: { type: "number" },
+                            scale_range: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+                            description: { type: "string" },
+                            use_when: { type: "string" },
+                            avoid_when: { type: "string" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
             "401": { description: "Unauthorized" },
           },
         },
@@ -89,8 +152,8 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                         "Optional ControlNet condition image (clay render / depth / canny / pose). Supports '/files/<name>', '/files/refs/<name>', 'asset:<id>', data URL, or base64.",
                     },
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2, description: "ControlNet strength (0.7~1.0 recommended for clay/white-model renders)" },
-                    lora_path: { type: "string", description: "Optional .safetensors LoRA filename in models/loras" },
-                    lora_scale: { type: "number", default: 1.0 },
+                    lora_path: loraPathSchema,
+                    lora_scale: loraScaleSchema,
                     background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto", description: "Set 'transparent' for native 32-bit RGBA PNG/WebP output" },
                     stream: { type: "boolean", default: false, description: "Enable SSE incremental image streaming" },
                     response_format: { type: "string", enum: ["url", "b64_json"], default: "b64_json" },
@@ -138,8 +201,8 @@ export function buildOpenApiSpec(baseUrl: string, presets: EngineDescriptor[]) {
                         "Optional ControlNet clay-render / depth / canny / pose condition image (binary file or server reference string).",
                     },
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2 },
-                    lora_path: { type: "string", description: "Optional .safetensors LoRA filename" },
-                    lora_scale: { type: "number", default: 1.0 },
+                    lora_path: loraPathSchema,
+                    lora_scale: loraScaleSchema,
                     background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto" },
                     resolution: {
                       type: "string",
