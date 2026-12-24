@@ -34,6 +34,7 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(AESTHETICS_DESIGN_SKILL).toContain("未修图自然实拍");
     expect(AESTHETICS_DESIGN_SKILL).toContain("次表面散射微光");
     expect(AESTHETICS_DESIGN_SKILL).toContain("严禁堆砌");
+    expect(AESTHETICS_DESIGN_SKILL).toContain("一律以目标模型 Profile 为准");
   });
 
   test("FLUX.3 profile enforces unretouched natural portrait realism and empty negative prompt", () => {
