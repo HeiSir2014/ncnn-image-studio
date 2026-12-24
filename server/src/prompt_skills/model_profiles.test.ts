@@ -45,9 +45,10 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(flux3.supportsNegativePrompt).toBe(false);
     expect(flux3.defaultNegativeHint).toBe("");
     expect(flux3.formatRefTag(1)).toBe("<ref_image_0>");
-    expect(flux3.systemGuide).toContain("防“真人漫画感/CG蜡像感”红线");
-    expect(flux3.systemGuide).toContain("纪实自然光实拍人像摄影");
-    expect(flux3.systemGuide).toContain("中国/东亚人物防欧化漂移铁律");
-    expect(flux3.systemGuide).toContain("纯黑/乌黑发色");
+    expect(flux3.systemGuide).toContain("保东亚高级颜值红线");
+    expect(flux3.systemGuide).toContain("清透自然光胶片人像写真实拍");
+    expect(flux3.systemGuide).toContain("严禁在 FLUX.3 年轻人像中堆砌致丑/显老的瑕疵词");
+    expect(flux3.systemGuide).toContain("中国/东亚人物颜值与防欧化漂移铁律");
+    expect(flux3.systemGuide).toContain("纯黑/乌黑柔顺发色");
   });
 });

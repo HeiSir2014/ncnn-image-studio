@@ -96,8 +96,8 @@ describe("lora_catalog", () => {
     expect(buildLoraAgentGuide(catalog)).toContain("recommended_scale=0.9");
 
     const genOp = spec.paths["/v1/images/generations"].post;
-    expect(genOp.description).toContain("Prevent 'Real-Person Comic / Plastic / Waxy Skin'");
-    expect(genOp.description).toContain("Prevent Western/Mixed-Face Drift");
+    expect(genOp.description).toContain("WITHOUT Making Faces Ugly");
+    expect(genOp.description).toContain("Anti-Western-Drift");
     expect(genOp.description).toContain("<ref_image_0>");
     expect(genOp["x-image-agent-guide"].model_defaults["flux3-klein"].steps).toBe(16);
     expect(genOp["x-image-agent-guide"].pitfalls.length).toBeGreaterThanOrEqual(5);

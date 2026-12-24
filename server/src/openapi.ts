@@ -117,13 +117,13 @@ export function buildOpenApiSpec(
             "",
             "### Critical Agent Pitfall-Avoidance Rules (MUST FOLLOW)",
             "1. **No `negative_prompt` on Distilled / CFG=1.0 Models**: `qwen-image-2.1-turbo`, `qwen-image-2.1-4step`, `flux3-klein*`, `minimax-h3-image`, and `z-image-turbo` ignore `negative_prompt` at `guidance_scale=1.0`. Omit `negative_prompt` (or pass `\"\"`) and express quality/realism rules in positive affirmative sentences.",
-            "2. **Prevent 'Real-Person Comic / Plastic / Waxy Skin' Look (Candid Portrait Guardrail)**:",
-            "   - For realistic human portraits, open with **documentary natural-light candid photography** (`写实自然光实拍人像摄影` / `Candid natural-light portrait photograph`), specify **flat overcast/window diffused daylight**, **unretouched matte skin** (visible fine pores, subtle under-eye creases, natural uneven tone), **dry wispy flyaway hair**, and keep portrait prompts concise (~180–360 Chinese chars).",
-            "   - **NEVER** stack clichés that trigger CG/comic/waxy skin: `studio softbox / 棚拍柔光箱`, `flawless porcelain skin / 完美无瑕陶瓷肌`, `subsurface scattering glow / 次表面散射微光`, `dramatic backlit rim light / 华丽逆光轮廓`, `hyper-detailed CG / 精致美颜`.",
-            "3. **Prevent Western/Mixed-Face Drift on Chinese/East-Asian Portraits (`flux3-klein*` ONLY)**:",
-            "   - FLUX.3 Klein has a strong Western training prior. When depicting Chinese / East-Asian people, **ALWAYS explicitly anchor East-Asian traits**: soft East-Asian facial bone structure (`典型东亚柔和面部骨相`), **pure jet-black hair** (`纯黑/乌黑发色` — NEVER just say 'hair tied back' without specifying black hair, or it drifts to brown-haired European/mixed faces), deep dark-brown eyes (`深黑褐色瞳孔`), and natural warm-ivory matte skin (avoid European freckles).",
-            "   - **NEVER inject Europeanized place/style tokens into Chinese street scenes**: e.g., do NOT expand `上海老街/梧桐树` into `法租界 / French Concession`, `法国梧桐 / French plane tree`, or `欧式老洋房 / European villa` — use native local descriptors (`上海老街红砖与灰白粉刷街墙、茂密梧桐树荫、本土街景`) so neither the subject nor background drifts into Europe.",
-            "   - For dense Chinese text/calligraphy/signboards, prefer `qwen-image-2.1-turbo` over `flux3-klein`.",
+            "2. **Prevent 'Real-Person Comic / Plastic Skin' WITHOUT Making Faces Ugly**:",
+            "   - Achieve photographic realism via **lighting, optics, and film grain** (`清透自然光胶片人像写真实拍`, flat overcast/window diffused daylight, airy Kodak Portra 400 / Japanese film tones, 85mm/50mm shallow DOF, subtle natural film grain) — and **NEVER** stack CGI/wax triggers (`studio softbox / 棚拍柔光箱`, `subsurface scattering glow`, `dramatic backlit rim light / 华丽逆光轮廓`, `hyper-detailed CG`).",
+            "   - **CRITICAL FOR `flux3-klein*` YOUNG PORTRAITS**: FLUX.3 is hyper-literal! Unless the user asks for an aged/weathered character, **DO NOT** write flaw/aging words (`visible pores / 可见毛孔`, `uneven skin tone / 肤色不均`, `under-eye wrinkles / 眼下细纹`, `dry frizzy hair / 干燥碎发`, `fabric pilling / 起球`, `chin pit / 凹坑`) — on FLUX.3 those directly produce rough, aged, unattractive faces! Instead use `fair clear soft-matte skin with subtle natural texture / 白皙清透的自然柔和哑光肤色` and `silky healthy jet-black hair / 丰盈柔顺乌黑长发`.",
+            "3. **Chinese/East-Asian Portrait Beauty & Anti-Western-Drift (`flux3-klein*`)**:",
+            "   - FLUX.3 Klein has a strong Western training prior. When depicting young Chinese / East-Asian people, **ALWAYS explicitly anchor refined East-Asian beauty traits**: delicate small East-Asian oval face (`精致小巧的东亚鹅蛋脸`), clear dark-brown almond eyes (`灵动清澈的深黑褐色杏眼`), slender nose bridge (`小巧挺直的鼻梁`), **silky jet-black hair** (`丰盈柔顺乌黑发色` — NEVER omit black hair color or it drifts to brown-haired European/mixed faces), and fair clear natural matte complexion.",
+            "   - **NEVER inject Europeanized place/style tokens into Chinese street scenes**: e.g., do NOT expand `上海老街/梧桐树` into `法租界 / French Concession`, `法国梧桐 / French plane tree`, or `欧式老洋房 / European villa` — use native local descriptors (`上海老街红砖与灰白粉刷街墙、茂密梧桐树荫、本土街景`).",
+            "   - For dense Chinese text/calligraphy/signboards or classic Chinese aesthetic portraits out-of-the-box, prefer `qwen-image-2.1-turbo`.",
             "4. **Reference Image Tag Syntax & FLUX.3 Full-Scene Caption Rule**:",
             "   - `qwen-image-2.1-*`: 1-based `<image1>`, `<image2>`, ... (anchor faces to ref tags; do not re-describe facial features).",
             "   - `flux3-klein*`: **0-based** `<ref_image_0>`, `<ref_image_1>`, ... AND **MUST write a complete, self-contained full-scene caption** of the target output (never a bare short instruction like 'change background to beach').",
@@ -138,10 +138,10 @@ export function buildOpenApiSpec(
             },
             pitfalls: [
               "Do not pass negative_prompt on distilled/CFG=1.0 presets (qwen-image-2.1-turbo, qwen-image-2.1-4step, flux3-klein*, minimax-h3-image, z-image-turbo); use positive affirmative constraints instead.",
-              "Anti-comic portrait rule: open with documentary natural-light candid photography, flat overcast/window diffused light, unretouched matte skin with pores, dry flyaway hair; avoid studio softbox, porcelain skin, subsurface scattering glow, dramatic rim light, or CG beauty buzzwords.",
-              "FLUX.3 Chinese/East-Asian anti-Western-drift rule: explicitly specify soft East-Asian facial bone structure, pure jet-black hair (never omit hair color), deep dark-brown eyes, and warm-ivory East-Asian matte skin; never inject Europeanized tokens like 法租界/法国梧桐/欧式老洋房 into Chinese scenes.",
+              "Anti-comic & anti-aging portrait rule: get realism from flat overcast/window daylight, 85mm/50mm film optics, Kodak Portra 400 tones & subtle film grain; avoid studio softbox/CG rim-light clichés; on hyper-literal flux3-klein young portraits NEVER stack flaw/aging words (visible pores, uneven skin tone, under-eye wrinkles, dry frizzy hair, pilling, chin pits) which make faces rough and unattractive.",
+              "FLUX.3 Chinese/East-Asian beauty & anti-Western-drift rule: explicitly anchor delicate small East-Asian oval face, clear dark-brown almond eyes, slender nose bridge, silky jet-black hair (never omit hair color), and fair clear natural matte skin; never inject Europeanized tokens like 法租界/法国梧桐/欧式老洋房 into Chinese scenes.",
               "FLUX.3 editing rule: use 0-based <ref_image_0>, <ref_image_1> and write a full self-contained scene caption (not a short edit command).",
-              "Keep default steps=16 on flux3-klein for crisp eyes, pores, and micro-texture; use qwen-image-2.1-turbo when rendering dense Chinese signage or calligraphy.",
+              "Keep default steps=16 on flux3-klein for crisp eyes and film texture; use qwen-image-2.1-turbo when rendering dense Chinese signage or calligraphy.",
             ],
           },
           requestBody: {
@@ -162,7 +162,7 @@ export function buildOpenApiSpec(
                     prompt: {
                       type: "string",
                       description:
-                        "Positive prompt (Chinese or English). For realistic portraits avoid plastic/comic buzzwords (softbox, porcelain skin, rim glow); for FLUX.3 Chinese portraits explicitly anchor jet-black hair, dark-brown eyes & East-Asian facial features and avoid Europeanized scene words (法租界/法国梧桐/欧式洋房).",
+                        "Positive prompt (Chinese or English). For realistic portraits achieve realism via natural daylight + film optics/grain (avoid softbox/CG buzzwords); on FLUX.3 young Chinese portraits explicitly anchor delicate East-Asian oval face, jet-black hair, clear dark-brown eyes & fair clear matte skin, do NOT stack flaw/aging words (pores/wrinkles/uneven tone), and avoid Europeanized scene words (法租界/法国梧桐/欧式洋房).",
                     },
                     negative_prompt: {
                       type: "string",
