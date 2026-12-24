@@ -1,0 +1,38 @@
+import { describe, expect, test } from "bun:test";
+import { AESTHETICS_DESIGN_SKILL } from "./aesthetics_skill";
+import { isDistilledModelPreset, resolveImageModelProfile } from "./model_profiles";
+
+describe("model_profiles & aesthetics_skill", () => {
+  test("distilled Qwen presets disable negative_prompt while non-distilled Base keeps it", () => {
+    expect(isDistilledModelPreset("qwen-image-2.1-turbo")).toBe(true);
+    expect(isDistilledModelPreset("qwen-image-2.1-4step")).toBe(true);
+    expect(isDistilledModelPreset("qwen-image-2.1-base")).toBe(false);
+
+    const turbo = resolveImageModelProfile({
+      modelFamily: "qwen-image-2.1",
+      modelId: "qwen-image-2.1-turbo",
+      modelLabel: "Qwen-Image-2.1 8-Step Turbo Q8_SQ",
+    });
+    expect(turbo.supportsNegativePrompt).toBe(false);
+    expect(turbo.defaultNegativeHint).toBe("");
+    expect(turbo.systemGuide).toContain("CFG=1.0");
+
+    const fourStep = resolveImageModelProfile({
+      modelFamily: "qwen-image-2.1",
+      modelId: "qwen-image-2.1-4step",
+    });
+    expect(fourStep.supportsNegativePrompt).toBe(false);
+
+    const base = resolveImageModelProfile({
+      modelFamily: "qwen-image-2.1",
+      modelId: "qwen-image-2.1-base",
+    });
+    expect(base.supportsNegativePrompt).toBe(true);
+  });
+
+  test("aesthetics skill explicitly avoids plastic studio portrait cliches", () => {
+    expect(AESTHETICS_DESIGN_SKILL).toContain("未修图自然实拍");
+    expect(AESTHETICS_DESIGN_SKILL).toContain("次表面散射微光");
+    expect(AESTHETICS_DESIGN_SKILL).toContain("严禁堆砌");
+  });
+});

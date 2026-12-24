@@ -21,6 +21,23 @@ export interface ImageModelPromptProfile {
   defaultNegativeHint: string;
 }
 
+export function isDistilledModelPreset(modelId?: string, modelLabel?: string): boolean {
+  const combined = `${modelId ?? ""} ${modelLabel ?? ""}`.toLowerCase();
+  return combined.includes("4step") || combined.includes("4-step") || combined.includes("turbo");
+}
+
+const QWEN21_BASE_SYSTEM_GUIDE = `# 目标模型：Qwen-Image-2.1（文生图 + 最多 10 张参考图编辑，支持原生 RGBA 透明图、ControlNet 与反向提示词，中文理解与中英文画面文字渲染极强）
+- **参考图引用标记**：一律严格使用 \`<image1>\`、\`<image2>\`……（不要写“图1”“第一张图”“<Picture 1>”）；用户输入里的“图1”“图2”对应 \`<image1>\`、\`<image2>\`。
+- **有参考图（编辑/合成模式）**：以明确的操作意图开头；先逐张声明每张参考图的角色——哪张是主画布（构图与未改区域保持不变），其余各提供什么（人物长相、服装、道具、场景或光线），每张单独说明不合并；人物长相与发型直接指向参考图（如“人物长相与发型和 <image2> 保持一致”），**不要用文字重新描写五官**以免重绘走样；只具体描写需要新增/修改的部分，保持不变的部分只点名类别（如“其余人物、陈设与环境光线与 <image1> 保持一致”）。
+- **无参考图（文生图模式）**：第一句定调媒介风格、核心主体与整体氛围；接着按画面方位与景深落位，写清主次与材质微纹理；光线与篇幅严格按题材范式匹配（自然光写实人像克制平软、电影/大场景充分展开）。
+- **反向提示词**：仅在非蒸馏 Base 模型（CFG > 1.0）下给出高价值防崩坏词；主体正提示词本身仍须足够完整。`;
+
+const QWEN21_DISTILLED_SYSTEM_GUIDE = `# 目标模型：Qwen-Image-2.1 蒸馏极速版（4-Step / Turbo，固定 CFG=1.0，不支持反向提示词；支持最多 10 张参考图编辑、原生 RGBA 透明图与 ControlNet，中文理解与画面文字渲染极强）
+- **参考图引用标记**：一律严格使用 \`<image1>\`、\`<image2>\`……（不要写“图1”“第一张图”“<Picture 1>”）；用户输入里的“图1”“图2”对应 \`<image1>\`、\`<image2>\`。
+- **有参考图（编辑/合成模式）**：以明确的操作意图开头；逐张声明参考图角色，人物长相与发型直接锚定参考图，**不要用文字重新描写五官**；只具体描写需要新增/修改的区域，不变区域只点名类别。
+- **无参考图（文生图模式）**：第一句定调媒介风格、核心主体与整体氛围；光线与篇幅严格按题材匹配——写实生活/情绪人像采用平软自然漫射光与克制篇幅，拒绝棚拍柔光箱高光与塑料磨皮词；历史电影/大场景长卷充分展开空间与氛围细节。
+- **反向提示词（硬约束）**：当前为 CFG=1.0 蒸馏预设，推理引擎不消费反向提示词；\`negative_prompt\` 字段**必须固定返回空字符串 \`""\`**，所有防磨皮、防畸形与画质约束请用自然肯定句直接融入正向提示词。`;
+
 const QWEN21_PROFILE: ImageModelPromptProfile = {
   family: "qwen-image-2.1",
   displayName: "Qwen-Image-2.1",
@@ -32,11 +49,15 @@ const QWEN21_PROFILE: ImageModelPromptProfile = {
   supportsControlNet: true,
   defaultNegativeHint:
     "低清晰度, 畸形手指, 多余肢体, 比例失调, 穿模悬浮, 文字乱码, 过度磨皮, 塑料感, 贴图感",
-  systemGuide: `# 目标模型：Qwen-Image-2.1（文生图 + 最多 10 张参考图编辑，支持原生 RGBA 透明图、ControlNet 与反向提示词，中文理解与中英文画面文字渲染极强）
-- **参考图引用标记**：一律严格使用 \`<image1>\`、\`<image2>\`……（不要写“图1”“第一张图”“<Picture 1>”）；用户输入里的“图1”“图2”对应 \`<image1>\`、\`<image2>\`。
-- **有参考图（编辑/合成模式）**：以明确的操作意图开头；先逐张声明每张参考图的角色——哪张是主画布（构图与未改区域保持不变），其余各提供什么（人物长相、服装、道具、场景或光线），每张单独说明不合并；人物长相与发型直接指向参考图（如“人物长相与发型和 <image2> 保持一致”），**不要用文字重新描写五官**以免重绘走样；只具体描写需要新增/修改的部分，保持不变的部分只点名类别（如“其余人物、陈设与环境光线与 <image1> 保持一致”）。
-- **无参考图（文生图模式）**：第一句定调媒介风格、核心主体与整体氛围；接着按前/中/后景与画面方位逐区落位，写清主次与空间层次；明确主光/辅光/轮廓光方向、色温冷暖、接触阴影与材质微纹理；最后收束镜头光学（景别、焦段、景深）与色调。
-- **反向提示词**：仅列出高价值防崩坏词与题材强相关偏差；若目标预设为 4-Step / Turbo 蒸馏模型（推荐 CFG=1.0），仍可给简洁反向提示词备用，但主体正提示词必须自身足够完整、不依赖反向提示词纠偏。`,
+  systemGuide: QWEN21_BASE_SYSTEM_GUIDE,
+};
+
+const QWEN21_DISTILLED_PROFILE: ImageModelPromptProfile = {
+  ...QWEN21_PROFILE,
+  displayName: "Qwen-Image-2.1 (4-Step / Turbo 蒸馏版)",
+  supportsNegativePrompt: false,
+  defaultNegativeHint: "",
+  systemGuide: QWEN21_DISTILLED_SYSTEM_GUIDE,
 };
 
 const H3IMAGE_PROFILE: ImageModelPromptProfile = {
@@ -103,8 +124,11 @@ export function resolveImageModelProfile(opts: {
   modelId?: string;
   modelLabel?: string;
 }): ImageModelPromptProfile {
+  const distilled = isDistilledModelPreset(opts.modelId, opts.modelLabel);
   const rawFamily = (opts.modelFamily ?? "").trim().toLowerCase();
-  if (rawFamily === "qwen-image-2.1" || rawFamily === "qwen") return PROFILES["qwen-image-2.1"];
+  if (rawFamily === "qwen-image-2.1" || rawFamily === "qwen") {
+    return distilled ? QWEN21_DISTILLED_PROFILE : PROFILES["qwen-image-2.1"];
+  }
   if (rawFamily === "h3image" || rawFamily === "minimax-h3-image") return PROFILES.h3image;
   if (rawFamily === "flux3" || rawFamily === "flux") return PROFILES.flux3;
   if (rawFamily === "zimage" || rawFamily === "z-image") return PROFILES.zimage;
@@ -119,5 +143,5 @@ export function resolveImageModelProfile(opts: {
   if (combined.includes("z-image") || combined.includes("zimage")) {
     return PROFILES.zimage;
   }
-  return PROFILES["qwen-image-2.1"];
+  return distilled ? QWEN21_DISTILLED_PROFILE : PROFILES["qwen-image-2.1"];
 }

@@ -15,6 +15,7 @@ import { GpuScheduler } from "./gpu_scheduler";
 import { HistoryStore } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { buildLoraAgentGuide, listLocalLoras, resolveLoraCatalog, supportsRuntimeStyleLora } from "./lora_catalog";
+import { isDistilledModelPreset } from "./prompt_skills/model_profiles";
 import { ModelManager } from "./model_manager";
 import { buildOpenApiSpec } from "./openapi";
 import {
@@ -636,15 +637,22 @@ if (cfg.role === "worker") {
               defaultSteps: activePreset.defaultSteps,
               supportsRuntimeLora: supportsRuntimeStyleLora(activePreset),
             },
-            presets: presets.map((p) => ({
-              id: p.id,
-              label: p.label,
-              family: p.family,
-              defaultSteps: p.defaultSteps,
-              supportsRuntimeLora: supportsRuntimeStyleLora(p),
-              capabilities: capabilitiesForFamily(p.family),
-              onlineWorkers: clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) : 1,
-            })),
+            presets: presets.map((p) => {
+              const baseCap = capabilitiesForFamily(p.family);
+              const distilled = isDistilledModelPreset(p.id, p.label);
+              return {
+                id: p.id,
+                label: p.label,
+                family: p.family,
+                defaultSteps: p.defaultSteps,
+                supportsRuntimeLora: supportsRuntimeStyleLora(p),
+                capabilities: {
+                  ...baseCap,
+                  supportsNegativePrompt: baseCap.supportsNegativePrompt && !distilled,
+                },
+                onlineWorkers: clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) : 1,
+              };
+            }),
           });
         }
 

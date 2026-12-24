@@ -7776,10 +7776,11 @@
     function checkCfgWarn() {
       const hasNeg = $("neg-prompt-input").value.trim().length > 0;
       const cfg = Number($("cfg-input").value || 1.0);
-      const distilled = isDistilledModelSelected();
-      if (distilled) {
+      const preset = getSelectedPreset();
+      const noNeg = preset?.capabilities?.supportsNegativePrompt === false || isDistilledModelSelected();
+      if (noNeg) {
         const show = cfg > 1.0;
-        $("cfg-warn-text").textContent = "⚡ 4-Step/Turbo 蒸馏模型推荐 CFG=1.0（>1.0 将触发双分支推理，耗时翻倍）";
+        $("cfg-warn-text").textContent = "⚡ 当前蒸馏/无负面词模型务必保持 CFG=1.0（>1.0 会过曝塑料感且耗时翻倍）";
         $("fix-cfg-btn").textContent = "恢复 1.0";
         $("fix-cfg-btn").onclick = () => { $("cfg-input").value = "1.0"; checkCfgWarn(); };
         $("cfg-warn").classList.toggle("hidden", !show);
@@ -7816,8 +7817,16 @@
             : "可拖入或粘贴图片进入多图编辑模式";
         }
       }
+      const noNeg = cap?.supportsNegativePrompt === false || isDistilledModelSelected();
       if (negEl) {
-        negEl.style.opacity = cap && cap.supportsNegativePrompt === false ? "0.6" : "";
+        negEl.style.opacity = noNeg ? "0.55" : "";
+        negEl.placeholder = noNeg
+          ? "当前为蒸馏/无负面词模型（固定 CFG=1.0），不支持负面词，请直接在正向词用肯定句描述"
+          : "不想出现的元素，例如：blurry, low quality, deformed hands, watermark...";
+      }
+      if (noNeg && $("cfg-input") && Number($("cfg-input").value || 1.0) > 1.0) {
+        $("cfg-input").value = "1.0";
+        toast("已自动将 CFG 恢复为 1.0（蒸馏模型调高 CFG 会产生塑料感且耗时翻倍）");
       }
       if (ctrlHint && !state.controlFile && preset && preset.family && preset.family !== "qwen-image-2.1") {
         ctrlHint.textContent = "当前模型暂不支持 ControlNet 控图（仅 Qwen-Image-2.1 支持）";
@@ -10234,8 +10243,12 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error?.message || "优化失败");
         $("prompt-input").value = data.prompt;
-        if (selectedPreset?.capabilities?.supportsNegativePrompt === false) {
+        const noNeg = selectedPreset?.capabilities?.supportsNegativePrompt === false || isDistilledModelSelected();
+        if (noNeg) {
           $("neg-prompt-input").value = "";
+          if ($("cfg-input") && Number($("cfg-input").value || 1.0) > 1.0) {
+            $("cfg-input").value = "1.0";
+          }
         } else if (data.negative_prompt) {
           $("neg-prompt-input").value = data.negative_prompt;
         }
