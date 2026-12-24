@@ -193,19 +193,19 @@ export function loadConfig(): ServerConfig {
   const base4StepCandidates: Array<{ dir: string; label: string }> = [
     {
       dir: path.join(modelsDir, "qwenimage21-q8sq-base-4step"),
-      label: "4-Step Base Q8_SQ（默认·INT8 极速）",
+      label: "Qwen-Image-2.1 4-Step Base Q8_SQ（默认·INT8 极速）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4sq-base-4step"),
-      label: "4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
+      label: "Qwen-Image-2.1 4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4-sq-base-4step"),
-      label: "4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
+      label: "Qwen-Image-2.1 4-Step Base Q4_SQ（默认·SmoothQuant 极速）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4-base-4step"),
-      label: "4-Step Base Q4（默认·官方极速）",
+      label: "Qwen-Image-2.1 4-Step Base Q4（默认·官方极速）",
     },
   ];
   const base4Step = base4StepCandidates.find((c) =>
@@ -227,19 +227,19 @@ export function loadConfig(): ServerConfig {
   const turboCandidates: Array<{ dir: string; label: string }> = [
     {
       dir: path.join(modelsDir, "qwenimage21-q8sq-turbo"),
-      label: "8-Step Turbo Q8_SQ（INT8 极速）",
+      label: "Qwen-Image-2.1 8-Step Turbo Q8_SQ（INT8 极速）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4sq-turbo"),
-      label: "8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
+      label: "Qwen-Image-2.1 8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4-sq-turbo"),
-      label: "8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
+      label: "Qwen-Image-2.1 8-Step Turbo Q4_SQ（SmoothQuant 8 步）",
     },
     {
       dir: path.join(modelsDir, "qwenimage21-q4-turbo"),
-      label: "8-Step Turbo Q4（标准 8 步）",
+      label: "Qwen-Image-2.1 8-Step Turbo Q4（标准 8 步）",
     },
   ];
   const turboModel = turboCandidates.find((c) =>
@@ -260,7 +260,7 @@ export function loadConfig(): ServerConfig {
   if (has4StepLora && fs.existsSync(path.join(turbo4StepDir, "transformer", "blocks.ncnn.bin"))) {
     candidates.push({
       id: "qwen-image-2.1-turbo-4step",
-      label: "4-Step Turbo Q4（混血 0.5）",
+      label: "Qwen-Image-2.1 4-Step Turbo Q4（混血 0.5）",
       family: "qwen-image-2.1",
       modelDir: turbo4StepDir,
       isTurboModel: false,
