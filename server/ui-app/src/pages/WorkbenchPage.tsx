@@ -67,6 +67,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [mobileFilmstripOpen, setMobileFilmstripOpen] = useState(false);
   const [pngInfoInitial, setPngInfoInitial] = useState<ParsedPngInfo | null>(null);
   const [promptHistoryOpen, setPromptHistoryOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -404,21 +405,35 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         if (f) void handleDropPngOnWorkbench(f);
       }}
     >
-      {/* LEFT PANE: Model & Pipeline Inspector */}
+      {/* LEFT PANE: Model & Pipeline Inspector (Slide-over Sheet < lg, Docked Sidebar >= lg) */}
       {mobileInspectorOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
           onClick={() => setMobileInspectorOpen(false)}
         />
       )}
       <aside
-        style={{ width: wb.leftPaneWidth }}
+        style={{ width: mobileInspectorOpen ? undefined : wb.leftPaneWidth }}
         className={`${
           mobileInspectorOpen
-            ? "fixed inset-y-12 left-0 z-40 flex max-w-[88vw] shadow-2xl"
+            ? "fixed inset-y-0 left-0 z-50 flex w-[min(88dvw,360px)] shadow-2xl"
             : "hidden"
         } h-full shrink-0 flex-col overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:shadow-none`}
       >
+        {/* Mobile/Tablet Drawer Header */}
+        <div className="safe-top sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3 lg:hidden">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+            <span className="text-sm font-semibold text-[var(--ink-primary)]">模型与参数设置</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileInspectorOpen(false)}
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-3 text-xs font-semibold text-[var(--accent)]"
+          >
+            完成
+          </button>
+        </div>
         <div className="space-y-4 p-3.5">
           {/* Quick Utility Row: Recipes + Playbooks + PNG Info */}
           <div className="grid grid-cols-3 gap-1.5">
@@ -1108,7 +1123,58 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       />
 
       {/* CENTER PANE: Hero Optical Stage + Enhanced Prompt Composer */}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto md:overflow-hidden">
+        {/* Mobile & iPad Quick-Control Strip (< xl) */}
+        <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 xl:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileInspectorOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] lg:hidden"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span className="max-w-[120px] truncate">{activePreset?.label ?? wb.model}</span>
+            <span className="font-mono-num rounded bg-[var(--bg-panel)] px-1 text-[11px] text-[var(--ink-secondary)]">
+              {wb.useCustomSize ? `${wb.customWidth}×${wb.customHeight}` : wb.aspectRatio}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLoraDrawerOpen(true)}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium lg:hidden ${
+              wb.loraPath
+                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+            }`}
+          >
+            <span>LoRA: {activeLoraMeta?.name ?? (wb.loraPath ? wb.loraPath.replace(/\.safetensors$/i, "") : "原味")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPlaybooksOpen(true);
+              setMobileInspectorOpen(true);
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-secondary)] lg:hidden"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+            画风集
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileFilmstripOpen(true)}
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
+          >
+            <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>最近 / 队列</span>
+            <span className="font-mono-num rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--accent)]">
+              {recentImages.length}
+            </span>
+          </button>
+        </div>
+
         {draggingPng && (
           <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-panel)]/90 backdrop-blur">
             <div className="flex flex-col items-center gap-2 text-center">
@@ -1134,7 +1200,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         />
 
         {/* Bottom Prompt Composer Dock */}
-        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 sm:p-3.5">
           {/* DeepSeek Word-Level Red/Green Diff Bar */}
           {wb.lastOptimizeDiff && (
             <div className="mb-2.5 space-y-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs">
@@ -1218,28 +1284,6 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           {/* Toolbar above Prompt Textarea */}
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Mobile inspector drawer button & model selector */}
-              <button
-                type="button"
-                onClick={() => setMobileInspectorOpen((o) => !o)}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] lg:hidden"
-              >
-                <SlidersHorizontal className="h-3 w-3 text-[var(--accent)]" />
-                参数
-              </button>
-              <select
-                aria-label="选择模型"
-                value={wb.model}
-                onChange={(e) => wb.patch({ model: e.target.value })}
-                className="max-w-[140px] truncate rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] lg:hidden"
-              >
-                {presets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-
               {wb.refImages.map((slot, idx) => {
                 const tag = refTagFor(idx + 1);
                 return (
@@ -1380,7 +1424,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           </div>
 
           {/* Prompt Style Quick Chips */}
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {PROMPT_STYLE_CHIPS.map((chip) => (
               <button
                 key={chip.label}
@@ -1455,13 +1499,23 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         onPointerDown={(e) => startPaneResize("right", e.clientX)}
       />
 
-      {/* RIGHT PANE: Live Queue + Recent Filmstrip */}
+      {/* RIGHT PANE: Live Queue + Recent Filmstrip (Slide-over Drawer < xl, Docked Sidebar >= xl) */}
+      {mobileFilmstripOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] xl:hidden"
+          onClick={() => setMobileFilmstripOpen(false)}
+        />
+      )}
       <aside
-        style={{ width: wb.rightPaneWidth }}
-        className="hidden h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex"
+        style={{ width: mobileFilmstripOpen ? undefined : wb.rightPaneWidth }}
+        className={`${
+          mobileFilmstripOpen
+            ? "fixed inset-y-0 right-0 z-50 flex w-[min(86dvw,340px)] shadow-2xl"
+            : "hidden"
+        } h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:static xl:z-auto xl:flex xl:shadow-none`}
       >
         {/* Compact Queue Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2">
+        <div className="safe-top flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2.5">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-semibold text-[var(--ink-primary)]">队列与胶片条</span>
             {queue.items.filter((x) => x.status === "queued" || x.status === "running").length > 0 && (
@@ -1470,14 +1524,24 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => queue.togglePause()}
-            className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          >
-            {queue.paused ? <Play className="h-3 w-3 text-[var(--ok)]" /> : <Pause className="h-3 w-3" />}
-            {queue.paused ? "继续" : "暂停"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => queue.togglePause()}
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {queue.paused ? <Play className="h-3 w-3 text-[var(--ok)]" /> : <Pause className="h-3 w-3" />}
+              {queue.paused ? "继续" : "暂停"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileFilmstripOpen(false)}
+              aria-label="关闭胶片条"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] xl:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Active / Queued Local Jobs with Visual Thumbnails */}
@@ -1557,6 +1621,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                         activeImageUrl: thumbUrl,
                         compareMode: false,
                       });
+                      setMobileFilmstripOpen(false);
                     }
                   }}
                   className={`group cursor-pointer overflow-hidden rounded-lg border transition-all ${

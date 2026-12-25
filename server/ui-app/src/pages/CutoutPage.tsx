@@ -63,9 +63,9 @@ export function CutoutPage({ health }: CutoutPageProps) {
   const maskUrl = result?.mask_b64 ? `data:image/png;base64,${result.mask_b64}` : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       {/* Left Control Panel */}
-      <aside className="w-full shrink-0 space-y-4 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:w-80 lg:border-b-0 lg:border-r">
+      <aside className="w-full shrink-0 space-y-4 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:w-80 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Scissors className="h-4 w-4 text-[var(--accent)]" />
@@ -178,7 +178,7 @@ export function CutoutPage({ health }: CutoutPageProps) {
       </aside>
 
       {/* Optical Checkerboard Stage */}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-checker">
+      <main className="flex min-h-[48dvh] min-w-0 flex-1 flex-col overflow-hidden bg-checker lg:min-h-0">
         {resultUrl && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 text-xs">
             <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">

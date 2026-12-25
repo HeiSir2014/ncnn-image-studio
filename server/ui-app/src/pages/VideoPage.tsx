@@ -177,9 +177,9 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       {/* Left Video Control Inspector */}
-      <aside className="w-full shrink-0 space-y-4 overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:w-84">
+      <aside className="order-2 w-full shrink-0 space-y-4 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:order-none lg:w-84 lg:overflow-y-auto lg:border-r lg:border-t-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Film className="h-4 w-4 text-[var(--accent)]" />
@@ -448,8 +448,8 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
       </aside>
 
       {/* Center Video Player + Director Prompt */}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center bg-[var(--bg-stage)] p-4">
+      <main className="order-1 flex min-w-0 shrink-0 flex-col lg:order-none lg:flex-1 lg:overflow-hidden">
+        <div className="relative flex min-h-[32dvh] flex-1 flex-col items-center justify-center bg-[var(--bg-stage)] p-4 lg:min-h-0">
           {displayVideoUrl ? (
             <video
               key={displayVideoUrl}
@@ -550,7 +550,7 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
       </main>
 
       {/* Right Video Clips & Lossless Concat Strip */}
-      <aside className="hidden w-72 shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex">
+      <aside className="order-3 flex w-full shrink-0 flex-col border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:order-none xl:w-72 xl:border-l xl:border-t-0">
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2">
           <span className="text-xs font-semibold">视频成片与拼接 ({videoHistory.length})</span>
           {concatSelected.length >= 2 && (

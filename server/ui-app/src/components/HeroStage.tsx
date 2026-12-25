@@ -146,10 +146,10 @@ export function HeroStage({
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-stage)]">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--bg-stage)] md:overflow-hidden">
       {/* Top micro telemetry strip over stage */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-[11px] backdrop-blur">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="no-scrollbar flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-[11px] backdrop-blur">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           {activeRecord ? (
             <>
               <span className="font-mono-num rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-medium text-[var(--ink-primary)]">
@@ -188,7 +188,7 @@ export function HeroStage({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           {compareBefore && currentUrl && compareBefore !== currentUrl && (
             <button
               type="button"
@@ -232,7 +232,7 @@ export function HeroStage({
 
       {/* Main optical viewport */}
       <div
-        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 ${
+        className={`relative flex min-h-[38dvh] max-h-[54dvh] flex-1 items-center justify-center overflow-hidden p-3 sm:p-4 md:min-h-0 md:max-h-none ${
           checker ? "bg-checker" : ""
         }`}
         onMouseMove={(e) => {
@@ -424,10 +424,10 @@ export function HeroStage({
         </div>
       )}
 
-      {/* Bottom Floating Action Dock when an image is on stage */}
+      {/* Bottom Floating Action Dock when an image is on stage (single horizontal swipe row on mobile) */}
       {currentUrl && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-scrollbar flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 md:flex-wrap">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap md:flex-wrap">
             {upscaleAvailable && (
               <div className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
                 <button
@@ -499,7 +499,7 @@ export function HeroStage({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
             <button
               type="button"
               onClick={() => onQuickSaveAsset(currentUrl, activeRecord?.prompt || wb.prompt)}

@@ -16,11 +16,18 @@ import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface FloatingDirectorProps {
   health?: HealthResponse;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function FloatingDirector({ health }: FloatingDirectorProps) {
+export function FloatingDirector({ health, open: controlledOpen, onOpenChange }: FloatingDirectorProps) {
   const wb = useWorkbenchStore();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setUncontrolledOpen(next);
+  };
   const [mode, setMode] = useState<"director" | "qa">("director");
   const [targetKind, setTargetKind] = useState<"image" | "video">("image");
   const [brief, setBrief] = useState("");
@@ -94,23 +101,16 @@ export function FloatingDirector({ health }: FloatingDirectorProps) {
     setTimeout(() => setCopied(false), 1400);
   };
 
+  if (!open) return null;
+
   return (
-    <div className="fixed bottom-4 right-4 z-40">
-      {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="打开 AI 导演助手与审片官"
-          className="btn-primary-glow inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-white shadow-xl"
-        >
-          <Bot className="h-4 w-4" />
-          <span>AI 导演</span>
-          {activeImageUrl && (
-            <span className="h-2 w-2 rounded-full bg-[var(--ok)]" title="当前舞台有图可审片" />
-          )}
-        </button>
-      ) : (
-        <div className="flex w-[390px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl">
+    <>
+      <div
+        className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] lg:hidden"
+        onClick={() => setOpen(false)}
+      />
+      <div className="fixed inset-x-3 bottom-3 z-50 safe-bottom lg:inset-x-auto lg:bottom-4 lg:right-4 lg:p-0">
+        <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl lg:w-[390px]">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
             <div className="flex items-center gap-2">
@@ -319,7 +319,7 @@ export function FloatingDirector({ health }: FloatingDirectorProps) {
             )}
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }

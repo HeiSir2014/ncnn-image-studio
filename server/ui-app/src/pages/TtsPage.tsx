@@ -25,6 +25,7 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
   const [cloneName, setCloneName] = useState("");
   const [refAudioUrl, setRefAudioUrl] = useState("");
   const [refText, setRefText] = useState("");
+  const [mobileVoicesOpen, setMobileVoicesOpen] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,20 +110,41 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      {/* Left Voice Library Sidebar */}
-      <aside className="hidden w-76 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:flex">
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+      {/* Left Voice Library Sidebar (Slide-over Sheet < lg, Docked Sidebar >= lg) */}
+      {mobileVoicesOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobileVoicesOpen(false)}
+        />
+      )}
+      <aside
+        className={`${
+          mobileVoicesOpen
+            ? "fixed inset-y-0 left-0 z-50 flex w-[min(86dvw,320px)] shadow-2xl"
+            : "hidden"
+        } shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:w-76 lg:shadow-none`}
+      >
+        <div className="safe-top flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
           <div className="flex items-center gap-2">
             <Mic className="h-4 w-4 text-[var(--accent)]" />
             <span className="text-xs font-semibold">音色与声纹库</span>
           </div>
-          <span
-            className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-medium ${
-              available ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"
-            }`}
-          >
-            {available ? "TTS 在线" : "离线"}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                available ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"
+              }`}
+            >
+              {available ? "TTS 在线" : "离线"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileVoicesOpen(false)}
+              className="rounded-md border border-[var(--border-hairline)] px-2 py-1 text-xs text-[var(--ink-secondary)] lg:hidden"
+            >
+              完成
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5">
@@ -203,8 +225,23 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
       </aside>
 
       {/* Main TTS Studio */}
-      <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-3.5 sm:p-4">
         <div className="mx-auto w-full max-w-4xl space-y-4">
+          {/* Mobile/Tablet Voice Picker Bar */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 lg:hidden">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              <Mic className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="text-[var(--ink-secondary)]">当前音色：</span>
+              <span className="font-mono-num truncate font-semibold text-[var(--ink-primary)]">{voice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileVoicesOpen(true)}
+              className="shrink-0 rounded-lg bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)]"
+            >
+              切换音色库
+            </button>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-sm font-semibold text-[var(--ink-primary)]">Qwen3-TTS 语音合成与声纹克隆工坊</h1>

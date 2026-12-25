@@ -92,6 +92,7 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   background: var(--bg-canvas);
@@ -99,8 +100,73 @@ body,
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.55;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+/* Safe-area helpers for notched iOS/Android & iPadOS edge-to-edge viewports */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.safe-bottom-bar {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Ergonomic touch target minimums on coarse-pointer devices (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  :where(select, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+    min-block-size: 40px;
+  }
+
+  input[type="range"].studio-range {
+    height: 8px;
+  }
+
+  input[type="range"].studio-range::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  input[type="range"].studio-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 .font-mono-num {
@@ -134,9 +200,22 @@ dialog {
   background: var(--bg-panel);
   color: var(--ink-primary);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52);
-  max-width: min(95vw, 1320px);
-  max-height: 93vh;
+  max-width: min(95dvw, 1320px);
+  max-height: 92dvh;
   overflow: hidden;
+}
+
+/* Edge-to-edge bottom sheet ergonomics on mobile phones */
+@media (max-width: 639px) {
+  dialog {
+    width: 100dvw !important;
+    max-width: 100dvw;
+    max-height: 94dvh;
+    margin: auto auto 0 auto;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    border-inline: 0;
+  }
 }
 
 dialog[open] {

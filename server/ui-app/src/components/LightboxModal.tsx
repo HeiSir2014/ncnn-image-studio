@@ -264,7 +264,7 @@ export function LightboxModal({
           </div>
 
           <div
-            className="relative flex min-h-[420px] flex-1 items-center justify-center overflow-hidden p-4"
+            className="relative flex min-h-[36dvh] max-h-[54dvh] flex-1 items-center justify-center overflow-hidden p-3 sm:p-4 lg:min-h-[460px] lg:max-h-none"
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY < 0 ? 0.2 : -0.2;

@@ -76,24 +76,24 @@ export function ModalDialog({
         pointerDownOnBackdrop.current = false;
       }}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
           {subtitle && <p className="truncate text-xs text-[var(--ink-secondary)]">{subtitle}</p>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {headerExtra}
           <button
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="关闭弹窗"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)]">{children}</div>
+      <div className="safe-bottom min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)]">{children}</div>
     </dialog>
   );
 }

@@ -403,8 +403,7 @@ function InnerFlowCanvas(props: StoryboardNodeCanvasProps) {
             n.type === "assetNode" ? "#6366f1" : n.type === "shotMedia" ? "#10b981" : "#94a3b8"
           }
           maskColor="rgba(99, 102, 241, 0.12)"
-          style={{ marginBottom: 56 }}
-          className="!rounded-lg !border !border-[var(--border-strong)] !bg-[var(--bg-panel)]"
+          className="hidden sm:block !rounded-lg !border !border-[var(--border-strong)] !bg-[var(--bg-panel)]"
         />
       </ReactFlow>
     </div>

@@ -383,8 +383,8 @@ export function CanvasEditorModal({
     >
       <div className="flex flex-col">
         {/* Top Tool Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 text-xs sm:flex-wrap sm:px-4 sm:py-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:flex-wrap">
             {(
               [
                 { id: "brush", label: "画笔", icon: <Paintbrush className="h-3.5 w-3.5" /> },
@@ -514,8 +514,8 @@ export function CanvasEditorModal({
         </div>
 
         {/* Layers + Outpaint Quick Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-1.5 text-xs">
-          <div className="flex items-center gap-2">
+        <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs sm:flex-wrap sm:px-4">
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <span className="font-medium text-[var(--ink-secondary)]">图层显隐：</span>
             <button
               type="button"
@@ -563,7 +563,7 @@ export function CanvasEditorModal({
 
         {/* Dual-Layer Zoomable Canvas Viewport */}
         <div
-          className="flex max-h-[58vh] min-h-[380px] items-center justify-center overflow-hidden bg-checker p-4"
+          className="flex max-h-[54dvh] min-h-[260px] items-center justify-center overflow-hidden bg-checker p-3 sm:min-h-[380px] sm:p-4"
           onWheel={(e) => {
             e.preventDefault();
             const d = e.deltaY < 0 ? 0.15 : -0.15;

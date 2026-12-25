@@ -50,9 +50,9 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
     .slice(0, 60);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-5">
       {/* Local Persistent Queue with Visual Thumbnails */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5 shadow-sm">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold text-[var(--ink-primary)]">本地可控生成队列</h1>
@@ -278,7 +278,7 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
       </section>
 
       {/* Server Cluster Visual Task Feed (with Thumbnails & Live Preview!) */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5 shadow-sm">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-[var(--ink-primary)]">集群任务实况流（含缩略图 · SSE 实时同步）</h2>

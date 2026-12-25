@@ -380,10 +380,10 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Header Tabs: Dual-View Storyboard (Cards / Node Flow / Backlot / Guided Pipelines) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Clapperboard className="h-4 w-4 text-[var(--accent)]" />
-          <div className="inline-flex flex-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+        <div className="no-scrollbar flex max-w-full items-center gap-2 overflow-x-auto">
+          <Clapperboard className="hidden h-4 w-4 shrink-0 text-[var(--accent)] sm:block" />
+          <div className="inline-flex shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setTab("board")}
