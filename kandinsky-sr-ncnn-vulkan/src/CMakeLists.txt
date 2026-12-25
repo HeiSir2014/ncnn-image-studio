@@ -37,6 +37,7 @@ target_include_directories(kandinsky-sr-ncnn-vulkan PRIVATE ${KSR_INCLUDES})
 
 if(MSVC)
     target_compile_options(kandinsky-sr-ncnn-vulkan PRIVATE /GR-)
+    target_compile_definitions(kandinsky-sr-ncnn-vulkan PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(kandinsky-sr-ncnn-vulkan PRIVATE -fno-rtti)
 endif()
