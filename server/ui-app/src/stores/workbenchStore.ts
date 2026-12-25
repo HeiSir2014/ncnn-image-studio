@@ -114,6 +114,25 @@ export function routeFromPathname(pathname?: string): StudioRoute {
   return "workbench";
 }
 
+const MAX_PERSISTED_DATA_URL_LEN = 65_536;
+
+/**
+ * Only persist URLs that survive a page reload (server /files/* paths, http(s) URLs,
+ * or small inline data URLs). Ephemeral blob: URLs and huge data: blobs are excluded
+ * so localStorage never overflows or shows broken images after refresh.
+ */
+export function isPersistableMediaUrl(url: string | null | undefined): url is string {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith("blob:")) return false;
+  if (trimmed.startsWith("data:") && trimmed.length > MAX_PERSISTED_DATA_URL_LEN) return false;
+  return true;
+}
+
+export function sanitizePersistedRefImages(refs: RefImageSlot[]): RefImageSlot[] {
+  return refs.filter((r) => isPersistableMediaUrl(r?.url)).slice(0, 10);
+}
+
 export const useWorkbenchStore = create<WorkbenchStoreState>()(
   persist(
     (set, get) => ({
@@ -358,12 +377,19 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         useCustomSize: s.useCustomSize,
         customWidth: s.customWidth,
         customHeight: s.customHeight,
+        steps: s.steps,
+        cfg: s.cfg,
+        seed: s.seed,
+        batch: s.batch,
         loraPath: s.loraPath,
         loraScale: s.loraScale,
         srScale: s.srScale,
         srCreativity: s.srCreativity,
         transparent: s.transparent,
         outputFormat: s.outputFormat,
+        refImages: sanitizePersistedRefImages(s.refImages),
+        controlImageUrl: isPersistableMediaUrl(s.controlImageUrl) ? s.controlImageUrl : null,
+        controlScale: s.controlScale,
         promptHistory: s.promptHistory,
         leftPaneWidth: s.leftPaneWidth,
         rightPaneWidth: s.rightPaneWidth,
