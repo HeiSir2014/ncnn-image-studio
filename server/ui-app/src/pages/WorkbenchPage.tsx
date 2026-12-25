@@ -368,20 +368,33 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         web_search: webSearch,
         images: wb.refImages.map((r) => r.url),
       });
+      const rewritten = res.prompt.trim();
+      if (!rewritten) {
+        throw new Error("DeepSeek 未返回有效的改写提示词");
+      }
+      const nextAspect =
+        !wb.useCustomSize &&
+        res.aspect &&
+        res.aspect !== "follow_ref" &&
+        ASPECT_RATIOS.includes(res.aspect)
+          ? res.aspect
+          : wb.aspectRatio;
       wb.patch({
-        prompt: res.optimized_prompt || beforeText,
+        prompt: rewritten,
         negativePrompt:
           supportsNegative && res.negative_prompt ? res.negative_prompt : wb.negativePrompt,
+        aspectRatio: nextAspect,
         lastOptimizeDiff: {
           before: beforeText,
-          after: res.optimized_prompt || beforeText,
+          after: rewritten,
           negativeAfter: res.negative_prompt,
-          reasoning: res.reasoning,
-          searchUsed: res.search_used,
+          reasoning: res.notes,
+          searchUsed: res.web_search_used,
           costCny: res.usage?.costCny,
           durationMs: res.usage?.durationMs,
         },
       });
+      showToast("DeepSeek 提示词润色完成", "ok", 2200);
     } catch (err) {
       setOptimizeError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1598,9 +1611,9 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
           )}
 
-          {/* Toolbar above Prompt Textarea (Single clean horizontal strip on mobile, balanced split on desktop) */}
+          {/* Toolbar above Prompt Textarea (Single clean horizontal strip on mobile, wraps cleanly on desktop when many <imageN> tags exist) */}
           <div className="no-scrollbar mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-between sm:overflow-visible sm:pb-0">
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:shrink sm:flex-wrap">
               {wb.refImages.map((slot, idx) => {
                 const tag = refTagFor(idx + 1);
                 return (

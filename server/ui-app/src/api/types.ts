@@ -195,10 +195,28 @@ export interface ParsedPngInfo {
 }
 
 export interface OptimizePromptResult {
-  optimized_prompt: string;
+  prompt: string;
   negative_prompt?: string;
-  reasoning?: string;
-  search_used?: boolean;
+  aspect?: string;
+  notes?: string;
+  model_family?: string;
+  web_search_enabled?: boolean;
+  web_search_used?: boolean;
+  usage?: {
+    model: string;
+    totalTokens: number;
+    durationMs: number;
+    costCny: number;
+  };
+}
+
+export interface OptimizeVideoPromptResult {
+  prompt: string;
+  camera_move?: string;
+  audio_summary?: string;
+  notes?: string;
+  critic_issues?: string[];
+  warnings?: string[];
   usage?: {
     model: string;
     totalTokens: number;

@@ -32,6 +32,13 @@ export function cancelActiveVideoJob(jobId: string): boolean {
   return true;
 }
 
+function normalizeVideoModelId(raw?: string): string | undefined {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return undefined;
+  if (trimmed.toLowerCase() === "minimax-h3-pika6") return "minimax-h3-video-pika6";
+  return trimmed;
+}
+
 async function resolveVideoImageRef(cfg: ServerConfig, urlOrFile?: string | null): Promise<Buffer | undefined> {
   if (!urlOrFile || typeof urlOrFile !== "string") return undefined;
   const trimmed = urlOrFile.trim();
@@ -90,7 +97,7 @@ async function parseVideoRequest(
   if (ct.includes("multipart/form-data")) {
     const form = await req.formData();
     prompt = String(form.get("prompt") ?? "").trim();
-    const rawModel = String(form.get("model") ?? "").trim();
+    const rawModel = normalizeVideoModelId(String(form.get("model") ?? ""));
     if (rawModel) model = rawModel;
     const rawMode = String(form.get("mode") ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
@@ -223,7 +230,10 @@ async function parseVideoRequest(
   } else {
     const body = (await req.json()) as Record<string, unknown>;
     prompt = String(body.prompt ?? "").trim();
-    if (typeof body.model === "string" && body.model.trim()) model = body.model.trim();
+    if (typeof body.model === "string") {
+      const normalized = normalizeVideoModelId(body.model);
+      if (normalized) model = normalized;
+    }
     const rawMode = String(body.mode ?? "t2va").toLowerCase();
     if (rawMode === "fl2va" || rawMode === "ref2va" || rawMode === "t2va") mode = rawMode;
     const hasExplicitSize = Boolean(

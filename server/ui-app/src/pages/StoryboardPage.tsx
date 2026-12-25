@@ -296,7 +296,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     setError(null);
     try {
       const res = await api.generateVideo({
-        model: "minimax-h3-pika6",
+        model: "minimax-h3-video",
         mode: shot.firstFrameUrl ? "fl2va" : "t2va",
         prompt: shot.prompt.trim(),
         aspect_ratio: activeProject.aspectRatio || "16:9",
@@ -376,7 +376,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
               model_id: "qwen-image-2.1-turbo",
               language: "zh",
             });
-            if (opt.optimized_prompt) finalPrompt = opt.optimized_prompt;
+            if (opt.prompt.trim()) finalPrompt = opt.prompt.trim();
           } catch {
             // fallback to template prompt if DeepSeek fails
           }

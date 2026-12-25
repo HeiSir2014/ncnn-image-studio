@@ -44,7 +44,7 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<"t2va" | "fl2va" | "ref2va">(wb.videoDraftFirstFrame ? "fl2va" : "t2va");
-  const [model, setModel] = useState("minimax-h3-pika6");
+  const [model, setModel] = useState("minimax-h3-video");
   const [resolution, setResolution] = useState<"360P" | "480P" | "720P" | "1080P">("720P");
   const [aspectRatio, setAspectRatio] = useState("16:9");
   const [durationSec, setDurationSec] = useState(5.2);
@@ -107,7 +107,12 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
         last_frame_url: lastFrameUrl ?? undefined,
         ref_image_urls: refImages.length > 0 ? refImages : undefined,
       });
-      if (res.optimized_prompt) setPrompt(res.optimized_prompt);
+      if (!res.prompt.trim()) {
+        throw new Error("DeepSeek 未返回有效的视频提示词");
+      }
+      setPrompt(res.prompt);
+      const summary = [res.camera_move, res.audio_summary].filter(Boolean).join(" · ");
+      showToast(summary ? `视频词润色完成（${summary}）` : "DeepSeek 视频提示词润色完成", "ok", 2800);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -231,8 +236,8 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
               onChange={(e) => setModel(e.target.value)}
               className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs"
             >
-              <option value="minimax-h3-pika6">H3 Pika6 (6步极速)</option>
-              <option value="minimax-h3-video">H3 标准 (8步精绘)</option>
+              <option value="minimax-h3-video">H3 标准 (8步全模式)</option>
+              <option value="minimax-h3-video-pika6">H3 Pika6 (6步极速 · Ref2VA)</option>
             </select>
           </label>
           <label className="space-y-1">

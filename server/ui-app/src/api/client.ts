@@ -9,6 +9,7 @@ import type {
   LineageResponse,
   LoraOverrideRecord,
   OptimizePromptResult,
+  OptimizeVideoPromptResult,
   ParsedPngInfo,
   ProjectRecord,
   RecipeRecord,
@@ -112,6 +113,81 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
     throw new ApiError(msg, res.status, errObj.error?.type);
   }
   return parsed as T;
+}
+
+function readUsageField(raw: unknown): OptimizePromptResult["usage"] | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  return {
+    model: typeof u.model === "string" ? u.model : "",
+    totalTokens: typeof u.totalTokens === "number" ? u.totalTokens : 0,
+    durationMs: typeof u.durationMs === "number" ? u.durationMs : 0,
+    costCny: typeof u.costCny === "number" ? u.costCny : 0,
+  };
+}
+
+/**
+ * Normalizes /api/optimize-prompt responses so UI callers consistently read
+ * canonical backend fields (`prompt`, `notes`, `web_search_used`, `aspect`)
+ * while tolerating legacy alias names (`optimized_prompt`, `reasoning`, `search_used`).
+ */
+export function normalizeOptimizePromptResult(raw: Record<string, unknown>): OptimizePromptResult {
+  const prompt =
+    typeof raw.prompt === "string" && raw.prompt.trim()
+      ? raw.prompt
+      : typeof raw.optimized_prompt === "string"
+        ? raw.optimized_prompt
+        : "";
+  const notes =
+    typeof raw.notes === "string" && raw.notes.trim()
+      ? raw.notes
+      : typeof raw.reasoning === "string"
+        ? raw.reasoning
+        : undefined;
+  const webSearchUsed =
+    typeof raw.web_search_used === "boolean"
+      ? raw.web_search_used
+      : typeof raw.search_used === "boolean"
+        ? raw.search_used
+        : undefined;
+  return {
+    prompt,
+    negative_prompt: typeof raw.negative_prompt === "string" ? raw.negative_prompt : undefined,
+    aspect: typeof raw.aspect === "string" ? raw.aspect : undefined,
+    notes,
+    model_family: typeof raw.model_family === "string" ? raw.model_family : undefined,
+    web_search_enabled: typeof raw.web_search_enabled === "boolean" ? raw.web_search_enabled : undefined,
+    web_search_used: webSearchUsed,
+    usage: readUsageField(raw.usage),
+  };
+}
+
+/**
+ * Normalizes /api/optimize-video-prompt responses so UI callers consistently read
+ * `prompt`, `camera_move`, `audio_summary`, and `notes`.
+ */
+export function normalizeOptimizeVideoPromptResult(raw: Record<string, unknown>): OptimizeVideoPromptResult {
+  const prompt =
+    typeof raw.prompt === "string" && raw.prompt.trim()
+      ? raw.prompt
+      : typeof raw.optimized_prompt === "string"
+        ? raw.optimized_prompt
+        : "";
+  const notes =
+    typeof raw.notes === "string" && raw.notes.trim()
+      ? raw.notes
+      : typeof raw.reasoning === "string"
+        ? raw.reasoning
+        : undefined;
+  return {
+    prompt,
+    camera_move: typeof raw.camera_move === "string" ? raw.camera_move : undefined,
+    audio_summary: typeof raw.audio_summary === "string" ? raw.audio_summary : undefined,
+    notes,
+    critic_issues: Array.isArray(raw.critic_issues) ? raw.critic_issues.map(String) : undefined,
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : undefined,
+    usage: readUsageField(raw.usage),
+  };
 }
 
 export const api = {
@@ -265,11 +341,11 @@ export const api = {
     web_search?: boolean;
     images?: string[];
   }): Promise<OptimizePromptResult> {
-    return requestJson("/api/optimize-prompt", {
+    return requestJson<Record<string, unknown>>("/api/optimize-prompt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
+    }).then(normalizeOptimizePromptResult);
   },
 
   upscaleImage(payload: {
@@ -387,12 +463,12 @@ export const api = {
     first_frame_url?: string;
     last_frame_url?: string;
     ref_image_urls?: string[];
-  }): Promise<{ optimized_prompt: string; reasoning?: string }> {
-    return requestJson("/api/optimize-video-prompt", {
+  }): Promise<OptimizeVideoPromptResult> {
+    return requestJson<Record<string, unknown>>("/api/optimize-video-prompt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
+    }).then(normalizeOptimizeVideoPromptResult);
   },
 
   extractVideoLastFrame(videoUrl: string): Promise<{ url: string; filename?: string }> {

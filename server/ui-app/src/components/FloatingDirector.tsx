@@ -48,14 +48,24 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
       if (targetKind === "video") {
         const res = await api.optimizeVideoPrompt({
           prompt: brief.trim(),
-          model: "minimax-h3-pika6",
+          model: "minimax-h3-video",
           mode: activeImageUrl ? "fl2va" : "t2va",
           resolution: "720P",
           language: "zh",
           first_frame_url: activeImageUrl ?? undefined,
         });
-        setResultPrompt(res.optimized_prompt || "");
-        setResultReasoning(res.reasoning || "已生成 H3 音画同步运镜导演词。");
+        if (!res.prompt.trim()) {
+          throw new Error("DeepSeek 未返回有效的视频导演提示词");
+        }
+        setResultPrompt(res.prompt);
+        const videoMeta = [
+          res.camera_move ? `运镜：${res.camera_move}` : "",
+          res.audio_summary ? `声景：${res.audio_summary}` : "",
+          res.notes || "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        setResultReasoning(videoMeta || "已生成 H3 音画同步运镜导演词。");
       } else {
         const res = await api.optimizePrompt({
           prompt: brief.trim(),
@@ -63,8 +73,11 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
           model_id: wb.model || "qwen-image-2.1-turbo",
           language: "zh",
         });
-        setResultPrompt(res.optimized_prompt || "");
-        setResultReasoning(res.reasoning || "已结合当前基座模型最佳实践扩展画面、材质与布光细节。");
+        if (!res.prompt.trim()) {
+          throw new Error("DeepSeek 未返回有效的生图提示词");
+        }
+        setResultPrompt(res.prompt);
+        setResultReasoning(res.notes || "已结合当前基座模型最佳实践扩展画面、材质与布光细节。");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -85,8 +98,11 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
         language: "zh",
         images: [activeImageUrl],
       });
-      setResultPrompt(res.optimized_prompt || "");
-      setResultReasoning(res.reasoning || "已完成成图视觉质检，并生成针对性高保真修复提示词。");
+      if (!res.prompt.trim()) {
+        throw new Error("DeepSeek 未返回有效的视觉审片修复词");
+      }
+      setResultPrompt(res.prompt);
+      setResultReasoning(res.notes || "已完成成图视觉质检，并生成针对性高保真修复提示词。");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
