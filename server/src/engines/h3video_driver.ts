@@ -6,6 +6,7 @@ import path from "node:path";
 export type H3VideoMode = "t2va" | "fl2va" | "ref2va";
 export type H3VideoSampler = "res_multistep" | "euler" | "lcm";
 export type H3VideoMdBlend = "pin" | "dpb" | "warmup" | "average";
+export type H3VideoSpectralMode = "off" | "on" | "speed";
 
 const PIKA_6STEP_SIGMAS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0";
 
@@ -43,6 +44,8 @@ export interface VideoGenerateOptions {
   codecGop?: number;
   codecRefPrune?: number;
   vlmDrop?: boolean;
+  spark?: number;
+  spectral?: H3VideoSpectralMode;
   firstFrameBuffer?: Buffer;
   lastFrameBuffer?: Buffer;
   refImageBuffers?: Buffer[];
@@ -373,6 +376,12 @@ export class H3VideoRunner implements VideoRunner {
         }
       } else if (options.vlmDrop) {
         args.push("--vlm-drop");
+      }
+      if (typeof options.spark === "number" && Number.isFinite(options.spark) && options.spark > 0 && options.spark < 1) {
+        args.push("--spark", String(options.spark));
+      }
+      if (options.spectral === "on" || options.spectral === "speed") {
+        args.push("--spectral", options.spectral);
       }
 
       // Coarse-to-Fine + FP16 CoopMat 3D Latent Upscaler (commercial 2-step refine default for 720P).

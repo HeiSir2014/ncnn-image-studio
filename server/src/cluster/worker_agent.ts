@@ -1557,6 +1557,8 @@ export class WorkerAgent {
         dpbRefreshBeat: job.dpbRefreshBeat,
         codecSkip: job.codecSkip,
         codecGop: job.codecGop,
+        spark: job.spark,
+        spectral: job.spectral,
         firstFrameBuffer: staged?.first,
         lastFrameBuffer: staged?.last,
         refImageBuffers: staged?.refs.filter(Boolean),

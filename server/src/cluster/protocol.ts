@@ -295,6 +295,8 @@ export interface VideoDispatchHeader extends EnvelopeHeader {
   dpbRefreshBeat?: boolean;
   codecSkip?: number;
   codecGop?: number;
+  spark?: number;
+  spectral?: "off" | "on" | "speed";
   refCount: number;
   hasFirstFrame?: boolean;
   hasLastFrame?: boolean;

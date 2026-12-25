@@ -2331,6 +2331,8 @@ export class WorkerHub {
         dpbRefreshBeat: options.dpbRefreshBeat,
         codecSkip: options.codecSkip,
         codecGop: options.codecGop,
+        spark: options.spark,
+        spectral: options.spectral,
         refCount: refs.length,
         hasFirstFrame: Boolean(options.firstFrameBuffer && options.firstFrameBuffer.length > 0),
         hasLastFrame: Boolean(options.lastFrameBuffer && options.lastFrameBuffer.length > 0),

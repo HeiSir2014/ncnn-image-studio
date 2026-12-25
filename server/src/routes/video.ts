@@ -88,6 +88,8 @@ async function parseVideoRequest(
   let codecGop: number | undefined;
   let codecRefPrune: number | undefined;
   let vlmDrop: boolean | undefined;
+  let spark: number | undefined;
+  let spectral: "off" | "on" | "speed" | undefined;
   let firstFrameBuffer: Buffer | undefined;
   let lastFrameBuffer: Buffer | undefined;
   const refImageBuffers: Buffer[] = [];
@@ -180,6 +182,14 @@ async function parseVideoRequest(
     }
     if (form.get("codec_gop") !== null && String(form.get("codec_gop")).trim() !== "") {
       codecGop = Number(form.get("codec_gop"));
+    }
+    if (form.get("spark") !== null && String(form.get("spark")).trim() !== "") {
+      const s = Number(form.get("spark"));
+      if (Number.isFinite(s) && s >= 0 && s < 1) spark = s;
+    }
+    const rawSpectral = String(form.get("spectral") ?? "").trim().toLowerCase();
+    if (rawSpectral === "off" || rawSpectral === "on" || rawSpectral === "speed") {
+      spectral = rawSpectral;
     }
     const fAudio = form.get("ref_audio");
     if (fAudio instanceof File && fAudio.size > 0) {
@@ -294,6 +304,12 @@ async function parseVideoRequest(
     if (typeof body.codec_gop === "number") codecGop = body.codec_gop;
     if (typeof body.codec_ref_prune === "number") codecRefPrune = body.codec_ref_prune;
     if (typeof body.vlm_drop === "boolean") vlmDrop = body.vlm_drop;
+    if (typeof body.spark === "number" && Number.isFinite(body.spark) && body.spark >= 0 && body.spark < 1) {
+      spark = body.spark;
+    }
+    if (body.spectral === "off" || body.spectral === "on" || body.spectral === "speed") {
+      spectral = body.spectral;
+    }
     if (body.stream === true) stream = true;
 
     const firstUrl = typeof body.first_frame_url === "string"
@@ -374,6 +390,8 @@ async function parseVideoRequest(
       codecGop,
       codecRefPrune,
       vlmDrop,
+      spark,
+      spectral,
       firstFrameBuffer,
       lastFrameBuffer,
       refImageBuffers: refImageBuffers.length > 0 ? refImageBuffers : undefined,

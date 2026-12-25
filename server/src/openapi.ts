@@ -758,6 +758,18 @@ export function buildOpenApiSpec(
                       default: false,
                       description: "Drop redundant reference vision tokens before Qwen3-VL 32B text encoder (auto-enabled with codec_ref_prune).",
                     },
+                    spark: {
+                      type: "number",
+                      minimum: 0,
+                      exclusiveMaximum: 1,
+                      description: "Spark dynamic content-adaptive Top-K sparse attention ratio in (0, 1) (0=off; recommended 0.2 for long/720p sequences, ~1.81x DiT speedup with zero temporal drift).",
+                    },
+                    spectral: {
+                      type: "string",
+                      enum: ["off", "on", "speed"],
+                      default: "off",
+                      description: "Orthonormal 2D-DCT spectral tracing coarse-to-fine denoising ('on' ~1.4-1.5x DiT speedup with high fidelity; 'speed' more aggressive).",
+                    },
                     first_frame_url: {
                       type: "string",
                       description:
@@ -807,6 +819,8 @@ export function buildOpenApiSpec(
                     dpb_id_image: { type: "string", format: "binary", description: "Optional prop-free character portrait locked into DPB Slot-0 ID-LTP." },
                     codec_gop: { type: "integer" },
                     codec_skip: { type: "number", minimum: 0, maximum: 0.9 },
+                    spark: { type: "number", minimum: 0, exclusiveMaximum: 1 },
+                    spectral: { type: "string", enum: ["off", "on", "speed"], default: "off" },
                     seed: { type: "integer" },
                     first_frame: { type: "string", format: "binary" },
                     last_frame: { type: "string", format: "binary" },
