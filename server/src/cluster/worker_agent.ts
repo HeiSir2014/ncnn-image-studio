@@ -10,6 +10,7 @@ import type { EngineRegistry } from "../engines/registry";
 import { GpuScheduler } from "../gpu_scheduler";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
+import { isInternalLora } from "../lora_catalog";
 import type { NativeCutoutEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import { SystemMetricsSampler } from "./sys_metrics";
@@ -1201,6 +1202,8 @@ export class WorkerAgent {
       const resolvedLoraPath = job.loraPath
         ? resolveSafeLoraPath(job.loraPath, this.cfg.loraDir)
         : preset.defaultLoraPath;
+      const styleLoraName =
+        job.loraPath && !isInternalLora(path.basename(job.loraPath)) ? path.basename(job.loraPath) : undefined;
       this.history.startJob({
         id: job.jobId,
         workerId: this.cfg.workerId,
@@ -1214,8 +1217,8 @@ export class WorkerAgent {
         steps: job.steps,
         seed: job.seed,
         batch: job.batch,
-        loraPath: job.loraPath ? path.basename(job.loraPath) : undefined,
-        loraScale: job.loraPath ? (job.loraScale ?? preset.defaultLoraScale) : undefined,
+        loraPath: styleLoraName,
+        loraScale: styleLoraName ? (job.loraScale ?? preset.defaultLoraScale) : undefined,
         refCount: refs.length,
         refFiles,
       });

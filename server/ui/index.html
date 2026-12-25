@@ -10419,7 +10419,13 @@
             const sc = it.loraScale ?? state.lorasById[it.loraPath]?.recommended_scale ?? 0.9;
             if ($("lora-scale-input")) $("lora-scale-input").value = Number(sc).toFixed(2);
             if ($("lora-scale-val")) $("lora-scale-val").textContent = Number(sc).toFixed(2);
-          } else if (!it.loraPath) {
+          } else if (it.loraPath) {
+            state.pendingDraftLora = it.loraPath;
+            if (it.loraScale != null) {
+              if ($("lora-scale-input")) $("lora-scale-input").value = Number(it.loraScale).toFixed(2);
+              if ($("lora-scale-val")) $("lora-scale-val").textContent = Number(it.loraScale).toFixed(2);
+            }
+          } else {
             lsel.value = "";
           }
           renderLoraControls();

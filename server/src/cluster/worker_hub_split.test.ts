@@ -207,77 +207,77 @@ describe("WorkerHub dual-role encode+full failover & LoRA routing", () => {
     loraScale: 0.8,
   };
 
-  test("prefers split mac->YANTAO when both dual-role encode+full and denoise+full are online on same LAN with LoRA", () => {
-    const mac = makeSession({
-      workerId: "mac-mini-m4",
+  test("prefers split enc->gpu when both dual-role encode+full and denoise+full are online on same LAN with LoRA", () => {
+    const enc = makeSession({
+      workerId: "enc-node-01",
       workerRoles: ["encode", "full"],
       lanUrl: "http://127.0.0.1:18795",
       ewmaJobMs: 180_000,
       availableLoras: ["qwen-image-2.1-restore.safetensors"],
     });
     const gpu = makeSession({
-      workerId: "YANTAO",
+      workerId: "gpu-node-01",
       workerRoles: ["denoise", "full"],
       ewmaJobMs: 65_000,
       availableLoras: ["qwen-image-2.1-restore.safetensors"],
     });
-    const hub = createTestHub([mac, gpu]);
+    const hub = createTestHub([enc, gpu]);
     const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
     const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
 
     expect(plan).not.toBeNull();
     expect(plan?.mode).toBe("split");
     if (plan?.mode === "split") {
-      expect(plan.encoder.workerId).toBe("mac-mini-m4");
-      expect(plan.denoiser.workerId).toBe("YANTAO");
+      expect(plan.encoder.workerId).toBe("enc-node-01");
+      expect(plan.denoiser.workerId).toBe("gpu-node-01");
     }
   });
 
   test("automatically fails over to full on encode+full worker when discrete GPU denoiser is reconnecting/offline", () => {
-    const mac = makeSession({
-      workerId: "mac-mini-m4",
+    const enc = makeSession({
+      workerId: "enc-node-01",
       workerRoles: ["encode", "full"],
       lanUrl: "http://127.0.0.1:18795",
       ewmaJobMs: 180_000,
       availableLoras: ["qwen-image-2.1-restore.safetensors"],
     });
     const gpu = makeSession({
-      workerId: "YANTAO",
+      workerId: "gpu-node-01",
       state: "reconnecting",
       workerRoles: ["denoise", "full"],
       availableLoras: ["qwen-image-2.1-restore.safetensors"],
     });
-    const hub = createTestHub([mac, gpu]);
+    const hub = createTestHub([enc, gpu]);
     const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
     const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
 
     expect(plan).not.toBeNull();
     expect(plan?.mode).toBe("full");
     if (plan?.mode === "full") {
-      expect(plan.worker.workerId).toBe("mac-mini-m4");
+      expect(plan.worker.workerId).toBe("enc-node-01");
     }
   });
 
   test("routes to full on encode+full worker when denoiser lacks the requested LoRA", () => {
-    const mac = makeSession({
-      workerId: "mac-mini-m4",
+    const enc = makeSession({
+      workerId: "enc-node-01",
       workerRoles: ["encode", "full"],
       lanUrl: "http://127.0.0.1:18795",
       availableLoras: ["qwen-image-2.1-restore.safetensors"],
     });
     const gpu = makeSession({
-      workerId: "YANTAO",
+      workerId: "gpu-node-01",
       workerRoles: ["denoise", "full"],
       availableLoras: [],
     });
-    const hub = createTestHub([mac, gpu]);
+    const hub = createTestHub([enc, gpu]);
     const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
     const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
 
     expect(plan).not.toBeNull();
     expect(plan?.mode).toBe("full");
     if (plan?.mode === "full") {
-      expect(plan.worker.workerId).toBe("mac-mini-m4");
+      expect(plan.worker.workerId).toBe("enc-node-01");
     }
   });
 
@@ -285,9 +285,9 @@ describe("WorkerHub dual-role encode+full failover & LoRA routing", () => {
     const hub = new WorkerHub({});
     const internals = hub as unknown as HubInternals;
     internals.sessions.set(
-      "mac-mini-m4",
+      "enc-node-01",
       makeSession({
-        workerId: "mac-mini-m4",
+        workerId: "enc-node-01",
         workerRoles: ["encode"],
         availableLoras: ["qwen-image-2.1-restore.safetensors"],
       })
