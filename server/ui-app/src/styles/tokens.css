@@ -101,6 +101,9 @@ body,
   font-size: 14px;
   line-height: 1.55;
   overflow-wrap: break-word;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
@@ -148,10 +151,14 @@ li {
   display: none;
 }
 
-/* Ergonomic touch target minimums on coarse-pointer devices (WCAG 2.5.5) */
+/* Ergonomic touch target minimums & anti-iOS-auto-zoom 16px input size on touch devices */
 @media (pointer: coarse) {
   :where(select, input:not([type="checkbox"], [type="radio"], [type="range"])) {
     min-block-size: 40px;
+  }
+
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
+    font-size: 16px;
   }
 
   input[type="range"].studio-range {

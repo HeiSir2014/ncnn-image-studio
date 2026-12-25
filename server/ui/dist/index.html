@@ -2,7 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="color-scheme" content="light dark" />
@@ -16,12 +19,20 @@
         } catch (e) {
           /* ignore storage access errors in restricted frames */
         }
+        /* Lock iOS Safari page-level pinch zoom; photo pinch zoom is handled inside Lightbox */
+        document.addEventListener(
+          "gesturestart",
+          function (e) {
+            e.preventDefault();
+          },
+          { passive: false }
+        );
       })();
     </script>
     <title>NCNN Image Studio</title>
     <link rel="icon" type="image/png" href="/assets/favicon.png" />
-    <script type="module" crossorigin src="/ui-v2/index-o_McTCkw.js"></script>
-    <link rel="stylesheet" crossorigin href="/ui-v2/index-f2XjPK3k.css">
+    <script type="module" crossorigin src="/ui-v2/index-Df2llyYN.js"></script>
+    <link rel="stylesheet" crossorigin href="/ui-v2/index-VgtnkxWG.css">
   </head>
   <body>
     <div id="root"></div>

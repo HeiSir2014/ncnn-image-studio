@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -66,14 +66,36 @@ export function LightboxModal({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const [dragOrigin, setDragOrigin] = useState({ x: 0, y: 0 });
+  const [swipeX, setSwipeX] = useState(0);
+  const [pinching, setPinching] = useState(false);
   const [backdrop, setBackdrop] = useState<BackdropTone>("dark");
   const [coverSaved, setCoverSaved] = useState(false);
 
-  // Reset zoom/pan when switching record
+  // Multi-pointer refs for 2-finger pinch-to-zoom, 1-finger pan, swipe prev/next, and double-tap zoom
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    zoom: number;
+    panX: number;
+    panY: number;
+    midX: number;
+    midY: number;
+  } | null>(null);
+  const panOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const hadPinchRef = useRef(false);
+  const lastTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
+
+  // Reset zoom/pan/swipe when switching record
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setSwipeX(0);
+    setDragging(false);
+    setPinching(false);
+    pointersRef.current.clear();
+    pinchStartRef.current = null;
+    swipeStartRef.current = null;
     setActiveFileIdx(0);
     setSrResultUrl(null);
     setCompareRefIdx(null);
@@ -301,27 +323,155 @@ export function LightboxModal({
           </div>
 
           <div
-            className="relative flex min-h-[36dvh] max-h-[54dvh] flex-1 items-center justify-center overflow-hidden p-3 sm:p-4 lg:min-h-[460px] lg:max-h-none"
+            className="relative flex min-h-[36dvh] max-h-[54dvh] flex-1 touch-none select-none items-center justify-center overflow-hidden p-3 sm:p-4 lg:min-h-[460px] lg:max-h-none"
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY < 0 ? 0.2 : -0.2;
               setZoom((z) => {
-                const next = Math.max(0.5, Math.min(4, Number((z + delta).toFixed(2))));
+                const next = Math.max(1, Math.min(4, Number((z + delta).toFixed(2))));
                 if (next <= 1) setPan({ x: 0, y: 0 });
                 return next;
               });
             }}
             onPointerDown={(e) => {
-              if (zoom <= 1 || compareBeforeUrl) return;
-              setDragging(true);
-              setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+              if (compareBeforeUrl) return;
+              // Ignore clicks on overlay buttons (e.g., filmstrip thumbnails)
+              if ((e.target as HTMLElement).closest("button")) return;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // synthetic pointer events may not support capture
+              }
+              pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+              if (pointersRef.current.size === 2) {
+                const [p1, p2] = Array.from(pointersRef.current.values());
+                const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+                pinchStartRef.current = {
+                  dist,
+                  zoom,
+                  panX: pan.x,
+                  panY: pan.y,
+                  midX: (p1.x + p2.x) / 2,
+                  midY: (p1.y + p2.y) / 2,
+                };
+                hadPinchRef.current = true;
+                swipeStartRef.current = null;
+                setSwipeX(0);
+                setDragging(false);
+                setPinching(true);
+              } else if (pointersRef.current.size === 1) {
+                hadPinchRef.current = false;
+                swipeStartRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+                if (zoom > 1) {
+                  setDragging(true);
+                  panOriginRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+                }
+              }
             }}
             onPointerMove={(e) => {
-              if (!dragging) return;
-              setPan({ x: e.clientX - dragOrigin.x, y: e.clientY - dragOrigin.y });
+              if (!pointersRef.current.has(e.pointerId)) return;
+              pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+              if (pointersRef.current.size === 2 && pinchStartRef.current) {
+                const [p1, p2] = Array.from(pointersRef.current.values());
+                const curDist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+                const curMidX = (p1.x + p2.x) / 2;
+                const curMidY = (p1.y + p2.y) / 2;
+                const st = pinchStartRef.current;
+                const nextZoom = Math.max(1, Math.min(4, Number((st.zoom * (curDist / st.dist)).toFixed(3))));
+                setZoom(nextZoom);
+                if (nextZoom <= 1.02) {
+                  setPan({ x: 0, y: 0 });
+                } else {
+                  setPan({
+                    x: st.panX + (curMidX - st.midX),
+                    y: st.panY + (curMidY - st.midY),
+                  });
+                }
+                return;
+              }
+
+              if (pointersRef.current.size === 1) {
+                if (zoom > 1 && dragging) {
+                  setPan({
+                    x: e.clientX - panOriginRef.current.x,
+                    y: e.clientY - panOriginRef.current.y,
+                  });
+                } else if (swipeStartRef.current && onNavigate) {
+                  const dx = e.clientX - swipeStartRef.current.x;
+                  const dy = e.clientY - swipeStartRef.current.y;
+                  if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+                    setSwipeX(dx);
+                  }
+                }
+              }
             }}
-            onPointerUp={() => setDragging(false)}
-            onPointerLeave={() => setDragging(false)}
+            onPointerUp={(e) => {
+              if (!pointersRef.current.has(e.pointerId)) return;
+              pointersRef.current.delete(e.pointerId);
+
+              if (pointersRef.current.size === 1 && pinchStartRef.current) {
+                // Smoothly hand off from 2-finger pinch to 1-finger pan if still zoomed
+                pinchStartRef.current = null;
+                setPinching(false);
+                const remaining = Array.from(pointersRef.current.values())[0];
+                if (remaining && zoom > 1) {
+                  setDragging(true);
+                  panOriginRef.current = { x: remaining.x - pan.x, y: remaining.y - pan.y };
+                }
+                return;
+              }
+
+              if (pointersRef.current.size === 0) {
+                pinchStartRef.current = null;
+                setPinching(false);
+                setDragging(false);
+
+                const sw = swipeStartRef.current;
+                swipeStartRef.current = null;
+                if (sw && !hadPinchRef.current) {
+                  const dx = e.clientX - sw.x;
+                  const dy = e.clientY - sw.y;
+                  const dt = Date.now() - sw.t;
+                  if (
+                    zoom <= 1 &&
+                    onNavigate &&
+                    Math.abs(dx) > Math.abs(dy) &&
+                    (Math.abs(dx) > 54 || (Math.abs(dx) > 28 && dt < 240))
+                  ) {
+                    setSwipeX(0);
+                    onNavigate(dx < 0 ? 1 : -1);
+                    return;
+                  }
+                  // Touch double-tap zoom toggle (1x <-> 2x) at any zoom level
+                  if (e.pointerType === "touch" && Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 260) {
+                    const now = Date.now();
+                    const prev = lastTapRef.current;
+                    if (prev && now - prev.t < 280 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 32) {
+                      lastTapRef.current = null;
+                      setZoom((z) => (z > 1 ? 1 : 2));
+                      setPan({ x: 0, y: 0 });
+                    } else {
+                      lastTapRef.current = { x: e.clientX, y: e.clientY, t: now };
+                    }
+                  }
+                }
+                setSwipeX(0);
+              }
+            }}
+            onPointerCancel={(e) => {
+              pointersRef.current.delete(e.pointerId);
+              if (pointersRef.current.size < 2) {
+                pinchStartRef.current = null;
+                setPinching(false);
+              }
+              if (pointersRef.current.size === 0) {
+                swipeStartRef.current = null;
+                setDragging(false);
+                setSwipeX(0);
+              }
+            }}
           >
             {compareBeforeUrl && activeUrl ? (
               <div className="relative inline-block max-h-[64dvh] overflow-hidden rounded-lg select-none shadow-2xl">
@@ -362,14 +512,16 @@ export function LightboxModal({
                 alt={record.prompt}
                 draggable={false}
                 style={{
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transform: `translate(${pan.x + swipeX}px, ${pan.y}px) scale(${zoom})`,
                   cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
                 }}
                 onDoubleClick={() => {
                   setZoom((z) => (z > 1 ? 1 : 2));
                   setPan({ x: 0, y: 0 });
                 }}
-                className="max-h-[64vh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl transition-transform duration-100"
+                className={`max-h-[64dvh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl ${
+                  dragging || pinching || swipeX !== 0 ? "" : "transition-transform duration-150"
+                }`}
               />
             )}
 
