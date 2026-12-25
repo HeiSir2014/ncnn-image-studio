@@ -1,0 +1,99 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+
+interface ModalDialogProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  widthClass?: string;
+  headerExtra?: ReactNode;
+  children: ReactNode;
+}
+
+/**
+ * Native <dialog> modal wrapper following modern-web-guidance `dialog`:
+ * - Uses top-layer showModal() without redundant role="dialog"/aria-modal/focus-trap/Esc hacks.
+ * - Uses closedby="any" with pointerdown/pointerup backdrop fallback for browsers lacking closedBy.
+ */
+export function ModalDialog({
+  open,
+  onClose,
+  title,
+  subtitle,
+  widthClass = "w-[min(92vw,760px)]",
+  headerExtra,
+  children,
+}: ModalDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdrop = useRef(false);
+
+  const supportsClosedBy =
+    typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (supportsClosedBy) {
+      dialog.setAttribute("closedby", "any");
+    }
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open, supportsClosedBy]);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const handleClose = () => {
+      onClose();
+    };
+    dialog.addEventListener("close", handleClose);
+    return () => dialog.removeEventListener("close", handleClose);
+  }, [onClose]);
+
+  const isBackdropClick = (dialog: HTMLDialogElement, clientX: number, clientY: number): boolean => {
+    const rect = dialog.getBoundingClientRect();
+    return clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom;
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      className={widthClass}
+      onPointerDown={(e) => {
+        if (supportsClosedBy || !ref.current) return;
+        pointerDownOnBackdrop.current = e.target === ref.current && isBackdropClick(ref.current, e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (supportsClosedBy || !ref.current) return;
+        const upOnBackdrop = e.target === ref.current && isBackdropClick(ref.current, e.clientX, e.clientY);
+        if (pointerDownOnBackdrop.current && upOnBackdrop) {
+          ref.current.close();
+        }
+        pointerDownOnBackdrop.current = false;
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
+          {subtitle && <p className="truncate text-xs text-[var(--ink-secondary)]">{subtitle}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          {headerExtra}
+          <button
+            type="button"
+            onClick={() => ref.current?.close()}
+            aria-label="关闭弹窗"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)]">{children}</div>
+    </dialog>
+  );
+}

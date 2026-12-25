@@ -1,0 +1,1512 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  AtSign,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  Dices,
+  FileSearch,
+  Heart,
+  ImagePlus,
+  Info,
+  Layers,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from "lucide-react";
+import { api, resolveMediaUrl } from "../api/client";
+import type { GenerateRequestPayload, HealthResponse, HistoryRecord, ParsedPngInfo, StudioAssetRecord } from "../api/types";
+import { CanvasEditorModal } from "../components/CanvasEditorModal";
+import { HeroStage } from "../components/HeroStage";
+import { LoraDrawerModal } from "../components/LoraDrawerModal";
+import { PngInfoModal } from "../components/PngInfoModal";
+import { RecipesModal } from "../components/RecipesModal";
+import { computeWorkflowAdvice, getRefTagSyntax } from "../lib/advice";
+import { useQueueStore } from "../stores/queueStore";
+import { useWorkbenchStore } from "../stores/workbenchStore";
+
+interface WorkbenchPageProps {
+  health?: HealthResponse;
+  recentHistory: HistoryRecord[];
+}
+
+const ASPECT_RATIOS = ["1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
+const RESOLUTIONS: Array<"512" | "1K" | "2K"> = ["512", "1K", "2K"];
+
+export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
+  const qc = useQueryClient();
+  const wb = useWorkbenchStore();
+  const queue = useQueueStore();
+
+  const [loraDrawerOpen, setLoraDrawerOpen] = useState(false);
+  const [recipesOpen, setRecipesOpen] = useState(false);
+  const [pngInfoOpen, setPngInfoOpen] = useState(false);
+  const [canvasEditorUrl, setCanvasEditorUrl] = useState<string | null>(null);
+  const [canvasEditorOpen, setCanvasEditorOpen] = useState(false);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState("");
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [pngInfoInitial, setPngInfoInitial] = useState<ParsedPngInfo | null>(null);
+  const [promptHistoryOpen, setPromptHistoryOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optimizeError, setOptimizeError] = useState<string | null>(null);
+  const [uploadingRef, setUploadingRef] = useState(false);
+  const [draggingPane, setDraggingPane] = useState<"left" | "right" | null>(null);
+  const [draggingPng, setDraggingPng] = useState(false);
+
+  const promptTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const refFileInputRef = useRef<HTMLInputElement>(null);
+  const ctrlFileInputRef = useRef<HTMLInputElement>(null);
+
+  const presets = health?.presets ?? [];
+  const loras = health?.loras ?? [];
+  const activePreset = useMemo(
+    () => presets.find((p) => p.id === wb.model) ?? presets[0],
+    [presets, wb.model]
+  );
+
+  // Keep persisted wb.model aligned with actual online presets from /health
+  useEffect(() => {
+    if (presets.length > 0 && !presets.some((p) => p.id === wb.model)) {
+      const preferred = presets.find((p) => p.onlineWorkers > 0) ?? presets[0];
+      if (preferred) wb.patch({ model: preferred.id });
+    }
+  }, [presets, wb]);
+
+  // Sync saved recipe count badge & studio assets for @mentions
+  const { data: recipesData } = useQuery({
+    queryKey: ["recipes"],
+    queryFn: () => api.listRecipes(),
+    staleTime: 30_000,
+  });
+
+  const { data: assetsData } = useQuery({
+    queryKey: ["studio-assets"],
+    queryFn: () => api.listStudioAssets(),
+    staleTime: 30_000,
+  });
+
+  const studioAssets = assetsData?.items ?? [];
+  const filteredMentions = useMemo(() => {
+    const k = mentionQuery.trim().toLowerCase();
+    if (!k) return studioAssets.slice(0, 8);
+    return studioAssets
+      .filter((a) => a.name.toLowerCase().includes(k) || a.tags.some((t) => t.toLowerCase().includes(k)))
+      .slice(0, 8);
+  }, [studioAssets, mentionQuery]);
+
+  const applyAssetMention = (asset: StudioAssetRecord) => {
+    // Auto-mount asset image as reference (deduplicated) and insert model-specific ref tag + snippet
+    let refIdx = wb.refImages.findIndex((r) => r.url === asset.imageUrl);
+    if (refIdx < 0) {
+      refIdx = wb.refImages.length;
+      wb.addRefImage({ id: crypto.randomUUID(), url: asset.imageUrl, name: asset.name });
+    }
+    const tag = refTagFor(refIdx + 1);
+    const snippet = asset.promptSnippet ? `${tag}（${asset.name}，${asset.promptSnippet}）` : `${tag}（${asset.name}）`;
+    const replaced = wb.prompt.replace(/@[^\s@]*$/, snippet);
+    wb.patch({ prompt: replaced === wb.prompt ? `${wb.prompt}${wb.prompt ? " " : ""}${snippet}` : replaced });
+    setMentionOpen(false);
+    setMentionQuery("");
+    promptTextareaRef.current?.focus();
+  };
+
+  const handleQuickSaveAsset = async (url: string, promptHint: string) => {
+    const name = window.prompt("输入新资产名称（保存后可在任意提示词输入 @名称 一键引用）：", "新角色");
+    if (!name || !name.trim()) return;
+    await api.saveStudioAsset({
+      name: name.trim(),
+      kind: "character",
+      imageUrl: url,
+      promptSnippet: promptHint.slice(0, 200),
+    });
+    void qc.invalidateQueries({ queryKey: ["studio-assets"] });
+  };
+
+  const activeLoraMeta = useMemo(
+    () => (wb.loraPath ? loras.find((l) => l.id === wb.loraPath) : undefined),
+    [loras, wb.loraPath]
+  );
+
+  const adviceList = useMemo(
+    () =>
+      computeWorkflowAdvice({
+        preset: activePreset,
+        prompt: wb.prompt,
+        loraPath: wb.loraPath,
+        loraScale: wb.loraScale,
+        loras,
+        srScale: wb.srScale,
+        srCreativity: wb.srCreativity,
+        refCount: wb.refImages.length,
+      }),
+    [activePreset, wb.prompt, wb.loraPath, wb.loraScale, loras, wb.srScale, wb.srCreativity, wb.refImages.length]
+  );
+
+  const activeRecord = useMemo(() => {
+    if (wb.stage.activeRecordId) {
+      const found = recentHistory.find((r) => r.id === wb.stage.activeRecordId);
+      if (found) return found;
+    }
+    if (wb.stage.activeImageUrl) {
+      const fname = wb.stage.activeImageUrl.slice(wb.stage.activeImageUrl.lastIndexOf("/") + 1);
+      const byFile = recentHistory.find((r) => r.files.includes(fname));
+      if (byFile) return byFile;
+    }
+    return recentHistory.find((r) => r.status === "done" && r.files.length > 0 && r.source !== "video" && r.source !== "tts") ?? null;
+  }, [recentHistory, wb.stage.activeRecordId, wb.stage.activeImageUrl]);
+
+  const refTagFor = getRefTagSyntax(activePreset?.id ?? wb.model, activePreset?.family);
+  const supportsNegative = activePreset?.capabilities.supportsNegativePrompt ?? false;
+  const supportsCfg = activePreset?.capabilities.supportsGuidanceScale ?? supportsNegative;
+  const supportsLora = activePreset?.supportsRuntimeLora ?? true;
+  const upscaleAvailable = Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable);
+  const cutoutAvailable = Boolean(health?.cutoutAvailable ?? health?.cluster?.cutoutAvailable);
+  const controlnetAvailable = Boolean(health?.controlnetAvailable ?? health?.cluster?.controlnetAvailable);
+
+  const buildPayload = (): GenerateRequestPayload | null => {
+    const cleanPrompt = wb.prompt.trim();
+    if (!cleanPrompt) return null;
+    const seedNum = wb.seed.trim() ? Number(wb.seed.trim()) : undefined;
+    const payload: GenerateRequestPayload = {
+      model: activePreset?.id ?? wb.model,
+      prompt: cleanPrompt,
+      n: wb.batch,
+      output_format: wb.outputFormat,
+      response_format: "url",
+      stream: true,
+    };
+    if (supportsNegative && wb.negativePrompt.trim()) {
+      payload.negative_prompt = wb.negativePrompt.trim();
+    }
+    if (wb.useCustomSize) {
+      payload.size = `${wb.customWidth}x${wb.customHeight}`;
+    } else {
+      payload.aspect_ratio = wb.aspectRatio;
+      payload.resolution = wb.resolution;
+    }
+    if (wb.steps && wb.steps > 0) payload.steps = wb.steps;
+    if (supportsCfg && wb.cfg && wb.cfg > 0) payload.guidance_scale = wb.cfg;
+    if (seedNum && Number.isFinite(seedNum) && seedNum > 0) payload.seed = Math.trunc(seedNum);
+    if (supportsLora && wb.loraPath) {
+      payload.lora_path = wb.loraPath;
+      payload.lora_scale = wb.loraScale;
+    }
+    if (upscaleAvailable && wb.srScale > 0) {
+      payload.sr_scale = wb.srScale;
+      payload.sr_creativity = wb.srCreativity;
+    }
+    if (wb.transparent) {
+      payload.background = "transparent";
+      if (payload.output_format === "jpeg") payload.output_format = "png";
+    }
+    if (wb.refImages.length > 0) {
+      payload.images = wb.refImages.map((r) => r.url);
+    }
+    if (wb.controlImageUrl) {
+      payload.control_image = wb.controlImageUrl;
+      payload.control_scale = wb.controlScale;
+    }
+    if (wb.parentId) {
+      payload.parent_id = wb.parentId;
+    }
+    return payload;
+  };
+
+  const handleSubmitGenerate = () => {
+    const payload = buildPayload();
+    if (!payload) return;
+    wb.pushPromptHistory(wb.prompt);
+    queue.enqueue(payload, wb.prompt.trim().slice(0, 46));
+  };
+
+  const handleOptimizePrompt = async () => {
+    if (!wb.prompt.trim() || optimizing) return;
+    setOptimizeError(null);
+    setOptimizing(true);
+    const beforeText = wb.prompt;
+    try {
+      const res = await api.optimizePrompt({
+        prompt: beforeText,
+        negative_prompt: supportsNegative ? wb.negativePrompt : undefined,
+        aspect: wb.useCustomSize ? `${wb.customWidth}x${wb.customHeight}` : wb.aspectRatio,
+        model_id: activePreset?.id ?? wb.model,
+        model_family: activePreset?.family,
+        model: activePreset?.label,
+        language: "zh",
+        transparent: wb.transparent,
+        has_control_image: Boolean(wb.controlImageUrl),
+        images: wb.refImages.map((r) => r.url),
+      });
+      wb.patch({
+        prompt: res.optimized_prompt || beforeText,
+        negativePrompt:
+          supportsNegative && res.negative_prompt ? res.negative_prompt : wb.negativePrompt,
+        lastOptimizeDiff: {
+          before: beforeText,
+          after: res.optimized_prompt || beforeText,
+          negativeAfter: res.negative_prompt,
+          costCny: res.usage?.costCny,
+          durationMs: res.usage?.durationMs,
+        },
+      });
+    } catch (err) {
+      setOptimizeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  const handleUploadRefs = async (files: FileList | File[]) => {
+    const list = Array.from(files).slice(0, Math.max(0, 10 - wb.refImages.length));
+    if (list.length === 0) return;
+    setUploadingRef(true);
+    try {
+      for (const file of list) {
+        const uploaded = await api.uploadRefFile(file);
+        wb.addRefImage({ id: crypto.randomUUID(), url: uploaded.url, name: file.name });
+      }
+    } finally {
+      setUploadingRef(false);
+    }
+  };
+
+  const handleUploadControl = async (file: File) => {
+    const uploaded = await api.uploadRefFile(file);
+    wb.patch({ controlImageUrl: uploaded.url });
+  };
+
+  const insertAtCursor = (snippet: string) => {
+    const el = promptTextareaRef.current;
+    if (!el) {
+      wb.patch({ prompt: `${wb.prompt}${wb.prompt ? " " : ""}${snippet}` });
+      return;
+    }
+    const start = el.selectionStart ?? wb.prompt.length;
+    const end = el.selectionEnd ?? wb.prompt.length;
+    const next = `${wb.prompt.slice(0, start)}${snippet}${wb.prompt.slice(end)}`;
+    wb.patch({ prompt: next });
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + snippet.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const startPaneResize = (side: "left" | "right", startX: number) => {
+    setDraggingPane(side);
+    const startWidth = side === "left" ? wb.leftPaneWidth : wb.rightPaneWidth;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (side === "left") {
+        wb.patch({ leftPaneWidth: Math.max(260, Math.min(440, startWidth + dx)) });
+      } else {
+        wb.patch({ rightPaneWidth: Math.max(220, Math.min(400, startWidth - dx)) });
+      }
+    };
+    const onUp = () => {
+      setDraggingPane(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const handleInspectStagePng = async (url: string) => {
+    try {
+      const info = await api.parsePngInfoUrl(url);
+      setPngInfoInitial(info);
+      setPngInfoOpen(true);
+    } catch {
+      setPngInfoInitial(null);
+      setPngInfoOpen(true);
+    }
+  };
+
+  const handleDropPngOnWorkbench = async (file: File) => {
+    if (!file.type.includes("png") && !file.name.toLowerCase().endsWith(".png")) {
+      await handleUploadRefs([file]);
+      return;
+    }
+    try {
+      const parsed = await api.parsePngInfoFile(file);
+      if (parsed.prompt || parsed.model) {
+        setPngInfoInitial(parsed);
+        setPngInfoOpen(true);
+        return;
+      }
+    } catch {
+      // fallback to uploading as reference image
+    }
+    await handleUploadRefs([file]);
+  };
+
+  const recentImages = useMemo(
+    () =>
+      recentHistory
+        .filter((r) => r.source !== "video" && r.source !== "tts" && (r.files.length > 0 || r.status === "running"))
+        .slice(0, 30),
+    [recentHistory]
+  );
+
+  return (
+    <div
+      className="flex min-h-0 flex-1 overflow-hidden"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDraggingPng(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDraggingPng(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDraggingPng(false);
+        const f = e.dataTransfer.files[0];
+        if (f) void handleDropPngOnWorkbench(f);
+      }}
+    >
+      {/* LEFT PANE: Model & Pipeline Inspector */}
+      {mobileInspectorOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          onClick={() => setMobileInspectorOpen(false)}
+        />
+      )}
+      <aside
+        style={{ width: wb.leftPaneWidth }}
+        className={`${
+          mobileInspectorOpen
+            ? "fixed inset-y-12 left-0 z-40 flex max-w-[88vw] shadow-2xl"
+            : "hidden"
+        } h-full shrink-0 flex-col overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:shadow-none`}
+      >
+        <div className="space-y-4 p-3.5">
+          {/* Quick Utility Row: Recipes + PNG Info */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setRecipesOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+            >
+              <Bookmark className="h-3.5 w-3.5 text-[var(--accent)]" />
+              配方库
+              {recipesData?.items?.length ? (
+                <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1 text-[10px] text-[var(--accent)]">
+                  {recipesData.items.length}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPngInfoInitial(null);
+                setPngInfoOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+            >
+              <FileSearch className="h-3.5 w-3.5 text-[var(--accent)]" />
+              PNG Info
+            </button>
+          </div>
+
+          {/* Model Selection */}
+          <section className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="wb-model-select" className="text-xs font-semibold text-[var(--ink-primary)]">
+                生成模型
+              </label>
+              {activePreset && (
+                <span className="inline-flex items-center gap-1 font-mono-num text-[11px] text-[var(--ink-secondary)]">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      activePreset.onlineWorkers > 0 ? "bg-[var(--ok)]" : "bg-[var(--warn)]"
+                    }`}
+                  />
+                  {activePreset.onlineWorkers > 0 ? `${activePreset.onlineWorkers} 节点在线` : "离线"}
+                </span>
+              )}
+            </div>
+            <select
+              id="wb-model-select"
+              value={wb.model}
+              onChange={(e) => wb.patch({ model: e.target.value })}
+              className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+            >
+              {presets.length === 0 ? (
+                <option value={wb.model}>{wb.model}</option>
+              ) : (
+                presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} {p.onlineWorkers === 0 ? "(离线)" : ""}
+                  </option>
+                ))
+              )}
+            </select>
+          </section>
+
+          {/* Workflow Advice Banner */}
+          {adviceList.length > 0 && (
+            <section className="space-y-1.5">
+              {adviceList.map((tip) => (
+                <div
+                  key={tip.id}
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                    tip.tone === "warn"
+                      ? "border-[var(--warn)]/40 bg-[var(--warn-soft)]"
+                      : tip.tone === "tip"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                  }`}
+                >
+                  <div className="flex items-start gap-1.5">
+                    {tip.tone === "warn" ? (
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn)]" />
+                    ) : (
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-[var(--ink-primary)]">{tip.title}</p>
+                      <p className="mt-0.5 text-[var(--ink-secondary)]">{tip.detail}</p>
+                      {tip.actionLabel && tip.actionPatch && (
+                        <button
+                          type="button"
+                          onClick={() => wb.patch(tip.actionPatch!)}
+                          className="mt-1.5 rounded bg-[var(--accent)] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                        >
+                          {tip.actionLabel}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {/* Visual LoRA Card Slot */}
+          <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-primary)]">风格 / 编辑 LoRA</span>
+              <span className="font-mono-num text-[11px] text-[var(--ink-muted)]">
+                {loras.length} 可用
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLoraDrawerOpen(true)}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                wb.loraPath
+                  ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                  {activeLoraMeta?.name ?? wb.loraPath ?? "未挂载 LoRA（原汁原味）"}
+                </div>
+                <div className="truncate text-[11px] text-[var(--ink-secondary)]">
+                  {activeLoraMeta?.summary ?? "点击打开 LoRA 视觉卡片抽屉挑选风格"}
+                </div>
+              </div>
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            </button>
+
+            {wb.loraPath && (
+              <div className="space-y-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--ink-secondary)]">LoRA 强度</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-num font-semibold text-[var(--accent)]">
+                      {wb.loraScale.toFixed(2)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => wb.patch({ loraPath: null })}
+                      className="text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                      aria-label="移除 LoRA"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1.5}
+                  step={0.05}
+                  value={wb.loraScale}
+                  onChange={(e) => wb.patch({ loraScale: Number(e.target.value) })}
+                  className="studio-range"
+                />
+              </div>
+            )}
+          </section>
+
+          {/* Aspect Ratio & Resolution */}
+          <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-primary)]">画幅与分辨率</span>
+              <button
+                type="button"
+                onClick={() => wb.patch({ useCustomSize: !wb.useCustomSize })}
+                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+              >
+                {wb.useCustomSize ? "切回预设比例" : "自定义像素"}
+              </button>
+            </div>
+
+            {!wb.useCustomSize ? (
+              <>
+                <div className="grid grid-cols-4 gap-1">
+                  {ASPECT_RATIOS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => wb.patch({ aspectRatio: r })}
+                      className={`font-mono-num rounded border py-1 text-[11px] font-medium transition-colors ${
+                        wb.aspectRatio === r
+                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {RESOLUTIONS.map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => wb.patch({ resolution: tier })}
+                      className={`font-mono-num rounded border py-1 text-[11px] font-medium transition-colors ${
+                        wb.resolution === tier
+                          ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                  <span>宽度 W</span>
+                  <input
+                    type="number"
+                    min={256}
+                    max={2048}
+                    step={32}
+                    value={wb.customWidth}
+                    onChange={(e) => wb.patch({ customWidth: Number(e.target.value) || 1024 })}
+                    className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                  <span>高度 H</span>
+                  <input
+                    type="number"
+                    min={256}
+                    max={2048}
+                    step={32}
+                    value={wb.customHeight}
+                    onChange={(e) => wb.patch({ customHeight: Number(e.target.value) || 1024 })}
+                    className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                  />
+                </label>
+              </div>
+            )}
+          </section>
+
+          {/* Linear Post-Processing Pipeline (Kandinsky-SR + Transparent) */}
+          <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)]">
+                <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+                一体化后处理流水线
+              </span>
+              {!upscaleAvailable && (
+                <span className="text-[10px] text-[var(--ink-muted)]">超分节点离线</span>
+              )}
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[var(--ink-primary)]">Kandinsky-SR 2B 自动超分</span>
+                <span className="font-mono-num text-[var(--accent)]">
+                  {wb.srScale === 0 ? "关闭" : `×${wb.srScale}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {([0, 1, 2, 4] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    disabled={sc > 0 && !upscaleAvailable}
+                    onClick={() => wb.patch({ srScale: sc })}
+                    className={`font-mono-num rounded border py-1 text-[11px] font-medium transition-colors disabled:opacity-35 ${
+                      wb.srScale === sc
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-panel)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {sc === 0 ? "关闭" : `×${sc}`}
+                  </button>
+                ))}
+              </div>
+              {wb.srScale > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[var(--ink-secondary)]">重绘强度 (Creativity)</span>
+                    <span className="font-mono-num font-semibold text-[var(--ink-primary)]">
+                      {wb.srCreativity} / 8
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={8}
+                    step={1}
+                    value={wb.srCreativity}
+                    onChange={(e) => wb.patch({ srCreativity: Number(e.target.value) })}
+                    className="studio-range"
+                  />
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      { label: "动漫/字 2", val: 2 },
+                      { label: "人像 4", val: 4 },
+                      { label: "微距 5", val: 5 },
+                    ].map((p) => (
+                      <button
+                        key={p.val}
+                        type="button"
+                        onClick={() => wb.patch({ srCreativity: p.val })}
+                        className={`rounded border py-0.5 text-[10px] ${
+                          wb.srCreativity === p.val
+                            ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                            : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs">
+              <span className="text-[var(--ink-primary)]">原生透明背景 (RGBA PNG)</span>
+              <input
+                type="checkbox"
+                checked={wb.transparent}
+                onChange={(e) => wb.patch({ transparent: e.target.checked })}
+                className="h-3.5 w-3.5 accent-[var(--accent)]"
+              />
+            </label>
+          </section>
+
+          {/* Reference Images (1..10) + ControlNet */}
+          <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ink-primary)]">
+                参考图编辑 ({wb.refImages.length}/10)
+              </span>
+              <div className="flex items-center gap-2">
+                {wb.refImages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => wb.clearRefImages()}
+                    className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                  >
+                    清空
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={uploadingRef || wb.refImages.length >= 10}
+                  onClick={() => refFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加
+                </button>
+              </div>
+            </div>
+            <input
+              ref={refFileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void handleUploadRefs(e.target.files);
+                e.target.value = "";
+              }}
+            />
+
+            {wb.refImages.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => refFileInputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] py-3 text-xs text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)]"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                上传 1~10 张参考图进行多图融合/修图
+              </button>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5">
+                {wb.refImages.map((slot, idx) => {
+                  const tag = refTagFor(idx + 1);
+                  return (
+                    <div
+                      key={slot.id}
+                      className="group relative overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                    >
+                      <img src={slot.url} alt={slot.name} className="aspect-square w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => insertAtCursor(tag)}
+                        title={`点击插入 ${tag} 到提示词`}
+                        className="font-mono-num absolute bottom-1 left-1 rounded bg-black/75 px-1 py-0.5 text-[9px] text-white hover:bg-[var(--accent)]"
+                      >
+                        {tag}
+                      </button>
+                      <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => wb.moveRefImage(idx, idx - 1)}
+                            className="rounded bg-black/75 p-0.5 text-white hover:bg-[var(--accent)]"
+                            aria-label="左移"
+                          >
+                            <ArrowLeft className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                        {idx < wb.refImages.length - 1 && (
+                          <button
+                            type="button"
+                            onClick={() => wb.moveRefImage(idx, idx + 1)}
+                            className="rounded bg-black/75 p-0.5 text-white hover:bg-[var(--accent)]"
+                            aria-label="右移"
+                          >
+                            <ArrowRight className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => wb.removeRefImage(slot.id)}
+                          className="rounded bg-black/75 p-0.5 text-white hover:bg-[var(--danger)]"
+                          aria-label="移除参考图"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {controlnetAvailable && (
+              <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-[var(--ink-secondary)]">ControlNet 结构约束</span>
+                  <input
+                    ref={ctrlFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadControl(f);
+                    }}
+                  />
+                  {wb.controlImageUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => wb.patch({ controlImageUrl: null })}
+                      className="text-[var(--danger)] hover:underline"
+                    >
+                      清除
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => ctrlFileInputRef.current?.click()}
+                      className="text-[var(--accent)] hover:underline"
+                    >
+                      上传白模/线稿
+                    </button>
+                  )}
+                </div>
+                {wb.controlImageUrl && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <img
+                      src={wb.controlImageUrl}
+                      alt="ControlNet"
+                      className="h-12 w-12 rounded border border-[var(--border-hairline)] object-cover"
+                    />
+                    <div className="flex-1 space-y-1">
+                      <div className="flex justify-between text-[10px]">
+                        <span>控制强度</span>
+                        <span className="font-mono-num">{wb.controlScale.toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={2}
+                        step={0.05}
+                        value={wb.controlScale}
+                        onChange={(e) => wb.patch({ controlScale: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Capability-Adaptive Advanced Parameters */}
+          <section className="border-t border-[var(--border-hairline)] pt-3">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((o) => !o)}
+              className="flex w-full items-center justify-between text-xs font-semibold text-[var(--ink-primary)]"
+            >
+              <span>高级参数（Seed / 批次 / 步数）</span>
+              {advancedOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+
+            {advancedOpen && (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                    <span>生成张数 (Batch)</span>
+                    <select
+                      value={wb.batch}
+                      onChange={(e) => wb.patch({ batch: Number(e.target.value) })}
+                      className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                    >
+                      {[1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 张
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                    <span>输出格式</span>
+                    <select
+                      value={wb.outputFormat}
+                      onChange={(e) => wb.patch({ outputFormat: e.target.value as "png" | "jpeg" | "webp" })}
+                      className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                    >
+                      <option value="png">PNG (含配方元数据)</option>
+                      <option value="webp">WebP</option>
+                      <option value="jpeg">JPEG</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+                    <span>随机种子 (Seed，留空随机)</span>
+                    <div className="flex items-center gap-2">
+                      {activeRecord?.seed != null && activeRecord.seed > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => wb.patch({ seed: String(activeRecord.seed) })}
+                          title="复用当前预览图的 Seed"
+                          className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          复用当前
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => wb.patch({ seed: "" })}
+                        className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
+                      >
+                        <Dices className="h-3 w-3" />
+                        随机
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={wb.seed}
+                    onChange={(e) => wb.patch({ seed: e.target.value.replace(/[^\d]/g, "") })}
+                    placeholder="自动随机"
+                    className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                    <span>推理步数 (默认 {activePreset?.defaultSteps ?? 8})</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={wb.steps ?? ""}
+                      placeholder={String(activePreset?.defaultSteps ?? 8)}
+                      onChange={(e) =>
+                        wb.patch({ steps: e.target.value ? Number(e.target.value) : null })
+                      }
+                      className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                    />
+                  </label>
+
+                  {supportsCfg && (
+                    <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                      <span>CFG 引导系数</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        step={0.5}
+                        value={wb.cfg ?? ""}
+                        placeholder="4.0"
+                        onChange={(e) => wb.patch({ cfg: e.target.value ? Number(e.target.value) : null })}
+                        className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {supportsNegative && (
+                  <label className="block space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                    <span>负向提示词 (Negative Prompt)</span>
+                    <textarea
+                      rows={2}
+                      value={wb.negativePrompt}
+                      onChange={(e) => wb.patch({ negativePrompt: e.target.value })}
+                      placeholder="仅非蒸馏 Base 模型生效…"
+                      className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      </aside>
+
+      {/* Left Pane Resizer */}
+      <div
+        className="pane-resizer hidden lg:block"
+        data-dragging={draggingPane === "left"}
+        onPointerDown={(e) => startPaneResize("left", e.clientX)}
+      />
+
+      {/* CENTER PANE: Hero Optical Stage + Enhanced Prompt Composer */}
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        {draggingPng && (
+          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-panel)]/90 backdrop-blur">
+            <div className="flex flex-col items-center gap-2 text-center">
+              <Upload className="h-7 w-7 text-[var(--accent)]" />
+              <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                松手解析 PNG Info 配方，或作为参考图添加到工作台
+              </p>
+            </div>
+          </div>
+        )}
+
+        <HeroStage
+          activeRecord={activeRecord}
+          upscaleAvailable={upscaleAvailable}
+          cutoutAvailable={cutoutAvailable}
+          onOpenRecipes={() => setRecipesOpen(true)}
+          onInspectPngInfo={(url) => void handleInspectStagePng(url)}
+          onOpenCanvasEditor={(url) => {
+            setCanvasEditorUrl(url);
+            setCanvasEditorOpen(true);
+          }}
+          onQuickSaveAsset={(url, hint) => void handleQuickSaveAsset(url, hint)}
+        />
+
+        {/* Bottom Prompt Composer Dock */}
+        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3">
+          {/* DeepSeek Before/After Diff Bar */}
+          {wb.lastOptimizeDiff && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-2 text-[var(--ink-primary)]">
+                <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>
+                  DeepSeek 已按 <strong>{activePreset?.label ?? wb.model}</strong> 规范润色提示词
+                  {wb.lastOptimizeDiff.durationMs
+                    ? ` (${(wb.lastOptimizeDiff.durationMs / 1000).toFixed(1)}s)`
+                    : ""}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    wb.patch({
+                      prompt: wb.lastOptimizeDiff!.before,
+                      lastOptimizeDiff: null,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  撤销还原
+                </button>
+                <button
+                  type="button"
+                  onClick={() => wb.patch({ lastOptimizeDiff: null })}
+                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  aria-label="关闭润色提示"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {optimizeError && (
+            <div className="mb-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-1 text-xs text-[var(--danger)]">
+              AI 润色失败：{optimizeError}
+            </div>
+          )}
+
+          {/* Toolbar above Prompt Textarea */}
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Mobile inspector drawer button & model selector */}
+              <button
+                type="button"
+                onClick={() => setMobileInspectorOpen((o) => !o)}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] lg:hidden"
+              >
+                <SlidersHorizontal className="h-3 w-3 text-[var(--accent)]" />
+                参数
+              </button>
+              <select
+                aria-label="选择模型"
+                value={wb.model}
+                onChange={(e) => wb.patch({ model: e.target.value })}
+                className="max-w-[140px] truncate rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] lg:hidden"
+              >
+                {presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+
+              {wb.refImages.map((slot, idx) => {
+                const tag = refTagFor(idx + 1);
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() => insertAtCursor(tag)}
+                    className="font-mono-num rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    + {tag}
+                  </button>
+                );
+              })}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMentionOpen((o) => !o)}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <AtSign className="h-3 w-3" />
+                  @资产 ({studioAssets.length})
+                </button>
+                {mentionOpen && (
+                  <div className="absolute bottom-8 left-0 z-20 max-h-64 w-72 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-2xl">
+                    {filteredMentions.length === 0 ? (
+                      <div className="space-y-1.5 p-3 text-center text-xs text-[var(--ink-muted)]">
+                        <p>暂无匹配资产</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMentionOpen(false);
+                            wb.setRoute("assets");
+                          }}
+                          className="text-[var(--accent)] hover:underline"
+                        >
+                          前往资产库新建角色/场景卡 →
+                        </button>
+                      </div>
+                    ) : (
+                      filteredMentions.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => applyAssetMention(a)}
+                          className="flex w-full items-center gap-2 rounded-md p-1.5 text-left hover:bg-[var(--bg-hover)]"
+                        >
+                          <img
+                            src={resolveMediaUrl(a.imageUrl)}
+                            alt={a.name}
+                            className="h-8 w-8 shrink-0 rounded object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                              @{a.name}
+                            </div>
+                            <div className="truncate text-[10px] text-[var(--ink-muted)]">
+                              {a.promptSnippet || a.kind}
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPromptHistoryOpen((o) => !o)}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                >
+                  <Clock className="h-3 w-3" />
+                  历史/收藏 ({wb.promptHistory.length})
+                </button>
+                {promptHistoryOpen && (
+                  <div className="absolute bottom-8 left-0 z-20 max-h-64 w-80 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-2xl">
+                    {wb.promptHistory.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-[var(--ink-muted)]">暂无历史提示词</p>
+                    ) : (
+                      wb.promptHistory.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-start gap-1.5 rounded px-2 py-1.5 hover:bg-[var(--bg-hover)]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => wb.togglePromptFavorite(item.id)}
+                            className={`mt-0.5 shrink-0 ${
+                              item.favorite ? "text-[var(--warn)]" : "text-[var(--ink-muted)]"
+                            }`}
+                            aria-label="收藏提示词"
+                          >
+                            <Star className={`h-3 w-3 ${item.favorite ? "fill-current" : ""}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              wb.patch({ prompt: item.text });
+                              setPromptHistoryOpen(false);
+                            }}
+                            className="line-clamp-2 flex-1 text-left text-xs text-[var(--ink-primary)]"
+                          >
+                            {item.text}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+              <span className="font-mono-num">{wb.prompt.trim().length} 字</span>
+              {wb.prompt && (
+                <button
+                  type="button"
+                  onClick={() => wb.patch({ prompt: "" })}
+                  className="hover:text-[var(--ink-primary)]"
+                >
+                  清空
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <textarea
+              ref={promptTextareaRef}
+              rows={3}
+              value={wb.prompt}
+              onChange={(e) => {
+                const val = e.target.value;
+                wb.patch({ prompt: val });
+                const atMatch = val.match(/@([^\s@]{0,20})$/);
+                if (atMatch && studioAssets.length > 0) {
+                  setMentionOpen(true);
+                  setMentionQuery(atMatch[1]);
+                } else if (mentionOpen && !val.includes("@")) {
+                  setMentionOpen(false);
+                }
+              }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleSubmitGenerate();
+                }
+              }}
+              placeholder="描述主体、景别、光影、材质与媒介质感…（⌘+Enter 立即生成；支持直接拖入 PNG 自动还原配方）"
+              className="min-h-[76px] flex-1 resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] leading-relaxed text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+            />
+
+            <div className="flex shrink-0 flex-row gap-1.5 sm:w-36 sm:flex-col">
+              <button
+                type="button"
+                disabled={!wb.prompt.trim() || optimizing || !health?.deepseekConfigured}
+                onClick={() => void handleOptimizePrompt()}
+                title={health?.deepseekConfigured ? "使用 DeepSeek 按当前模型美学规范润色提示词" : "请先在设置中配置 DeepSeek API Key"}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 sm:flex-none"
+              >
+                <Wand2 className={`h-3.5 w-3.5 ${optimizing ? "animate-spin" : ""}`} />
+                {optimizing ? "润色中…" : "AI 润色"}
+              </button>
+
+              <button
+                type="button"
+                disabled={!wb.prompt.trim()}
+                onClick={handleSubmitGenerate}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-40"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {queue.runningId ? "加入队列" : "立即生成"}
+                <kbd className="font-mono-num hidden rounded bg-white/20 px-1 py-0.5 text-[10px] sm:inline">
+                  ⌘↵
+                </kbd>
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* Right Pane Resizer */}
+      <div
+        className="pane-resizer hidden xl:block"
+        data-dragging={draggingPane === "right"}
+        onPointerDown={(e) => startPaneResize("right", e.clientX)}
+      />
+
+      {/* RIGHT PANE: Live Queue + Recent Filmstrip */}
+      <aside
+        style={{ width: wb.rightPaneWidth }}
+        className="hidden h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex"
+      >
+        {/* Compact Queue Header */}
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-[var(--ink-primary)]">队列与胶片条</span>
+            {queue.items.filter((x) => x.status === "queued" || x.status === "running").length > 0 && (
+              <span className="font-mono-num rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {queue.items.filter((x) => x.status === "queued" || x.status === "running").length}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => queue.togglePause()}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          >
+            {queue.paused ? <Play className="h-3 w-3 text-[var(--ok)]" /> : <Pause className="h-3 w-3" />}
+            {queue.paused ? "继续" : "暂停"}
+          </button>
+        </div>
+
+        {/* Active / Queued Local Jobs */}
+        {queue.items.some((x) => x.status === "running" || x.status === "queued") && (
+          <div className="max-h-48 space-y-1.5 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+            {queue.items
+              .filter((x) => x.status === "running" || x.status === "queued")
+              .map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-[11px]"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate font-medium text-[var(--ink-primary)]">{item.label}</span>
+                    {item.status === "queued" && (
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => queue.duplicateItem(item.id)}
+                          aria-label="复制任务"
+                          className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => queue.removeItem(item.id)}
+                          aria-label="移除排队"
+                          className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
+                    <span className="font-mono-num">{item.payload.model}</span>
+                    <span className={item.status === "running" ? "text-[var(--accent)]" : ""}>
+                      {item.status === "running" ? item.progressText || "推理中…" : "排队中"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+
+        {/* Recent Filmstrip */}
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+          {recentImages.length === 0 ? (
+            <p className="py-10 text-center text-xs text-[var(--ink-muted)]">暂无最近出图</p>
+          ) : (
+            recentImages.map((rec) => {
+              const firstFile = rec.files[0];
+              const thumbUrl = firstFile ? `/files/${firstFile}` : null;
+              const isSelected = activeRecord?.id === rec.id;
+              return (
+                <div
+                  key={rec.id}
+                  onClick={() => {
+                    if (thumbUrl) {
+                      wb.setStage({
+                        activeRecordId: rec.id,
+                        activeImageUrl: thumbUrl,
+                        compareMode: false,
+                      });
+                    }
+                  }}
+                  className={`group cursor-pointer overflow-hidden rounded-lg border transition-all ${
+                    isSelected
+                      ? "border-[var(--accent)] ring-1 ring-[var(--accent)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <div className="relative aspect-[4/3] bg-[var(--bg-stage)]">
+                    {thumbUrl ? (
+                      <img
+                        src={thumbUrl}
+                        alt={rec.prompt}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-[11px] text-[var(--accent)]">
+                        推理中…
+                      </div>
+                    )}
+                    <div className="absolute left-1.5 top-1.5 flex flex-wrap gap-1">
+                      {rec.source === "upscale" && (
+                        <span className="rounded bg-[var(--ok)]/90 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                          SR
+                        </span>
+                      )}
+                      {rec.loraPath && (
+                        <span className="rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
+                          LoRA
+                        </span>
+                      )}
+                    </div>
+                    {thumbUrl && (
+                      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            wb.applyHistoryRecord(rec);
+                          }}
+                          title="复用全部参数"
+                          className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white hover:bg-[var(--accent)]"
+                        >
+                          复用
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void api.toggleFavorite(rec.id).then(() => {
+                              window.dispatchEvent(new CustomEvent("studio:history-refresh"));
+                            });
+                          }}
+                          aria-label="收藏"
+                          className={`rounded bg-black/75 p-1 ${
+                            rec.favorite ? "text-rose-400" : "text-white hover:text-rose-300"
+                          }`}
+                        >
+                          <Heart className={`h-3 w-3 ${rec.favorite ? "fill-current" : ""}`} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-2">
+                    <p className="line-clamp-2 text-[11px] leading-snug text-[var(--ink-primary)]">
+                      {rec.prompt}
+                    </p>
+                    <div className="mt-1 flex items-center justify-between font-mono-num text-[10px] text-[var(--ink-muted)]">
+                      <span className="truncate">{rec.model}</span>
+                      {rec.width > 0 && (
+                        <span>
+                          {rec.width}×{rec.height}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Modals */}
+      <LoraDrawerModal
+        open={loraDrawerOpen}
+        onClose={() => setLoraDrawerOpen(false)}
+        loras={loras}
+        activeModel={activePreset}
+        selectedLora={wb.loraPath}
+        selectedScale={wb.loraScale}
+        onSelect={(loraId, scale) => wb.patch({ loraPath: loraId, loraScale: scale })}
+        onInsertTriggerWord={(tw) => insertAtCursor(tw)}
+      />
+      <RecipesModal open={recipesOpen} onClose={() => setRecipesOpen(false)} />
+      <PngInfoModal
+        open={pngInfoOpen}
+        onClose={() => setPngInfoOpen(false)}
+        initialInfo={pngInfoInitial}
+      />
+      <CanvasEditorModal
+        open={canvasEditorOpen}
+        onClose={() => setCanvasEditorOpen(false)}
+        sourceImageUrl={canvasEditorUrl}
+        onExportAsRef={(url) => wb.addRefImage({ id: crypto.randomUUID(), url, name: "canvas-annotated.png" })}
+        onExportAsControl={(url) => wb.patch({ controlImageUrl: url })}
+      />
+    </div>
+  );
+}

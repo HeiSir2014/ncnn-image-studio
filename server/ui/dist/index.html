@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("color-scheme");
+          var val = saved === "dark" || saved === "light" ? saved : "light dark";
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute("content", val);
+        } catch (e) {
+          /* ignore storage access errors in restricted frames */
+        }
+      })();
+    </script>
+    <title>NCNN Image Studio</title>
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
+    <script type="module" crossorigin src="/ui-v2/index-7UPagnIc.js"></script>
+    <link rel="stylesheet" crossorigin href="/ui-v2/index-D4xXSxim.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

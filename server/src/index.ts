@@ -19,6 +19,7 @@ import { buildLoraAgentGuide, listLocalLoras, resolveLoraCatalog, supportsRuntim
 import { isDistilledModelPreset } from "./prompt_skills/model_profiles";
 import { ModelManager } from "./model_manager";
 import { buildOpenApiSpec } from "./openapi";
+import { parsePngMetadata } from "./png_info";
 import {
   generate3DBoxSceneWithDeepSeek,
   getMaskedDeepSeekSettings,
@@ -239,6 +240,8 @@ if (cfg.role === "worker") {
     ? devUiDir
     : path.join(cfg.resourceDir, "ui");
   const uiIndexPath = path.join(uiDir, "index.html");
+  const uiV2DistDir = path.join(uiDir, "dist");
+  const uiV2IndexPath = path.join(uiV2DistDir, "index.html");
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   let localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
@@ -566,8 +569,59 @@ if (cfg.role === "worker") {
           }
         }
 
-        // Public Studio HTML shell + SPA subpath routes (contains no user data; immediately checks /api/auth/me)
-        const spaPaths = new Set(["/", "/studio", "/create", "/3dbox", "/video", "/tts", "/cutout", "/works", "/tasks", "/assets", "/models", "/settings", "/dashboard", "/nodes", "/docs"]);
+        // Public Studio UI v2 bundled assets (/ui-v2/*)
+        if (req.method === "GET" && url.pathname.startsWith("/ui-v2/")) {
+          const relAsset = url.pathname.slice("/ui-v2/".length);
+          if (relAsset && !relAsset.includes("..") && !relAsset.includes("\\")) {
+            const assetPath = path.join(uiV2DistDir, "ui-v2", relAsset);
+            const assetFile = Bun.file(assetPath);
+            if (await assetFile.exists()) {
+              const ext = path.extname(relAsset).toLowerCase();
+              const ct =
+                ext === ".js"
+                  ? "application/javascript; charset=utf-8"
+                  : ext === ".css"
+                    ? "text/css; charset=utf-8"
+                    : ext === ".svg"
+                      ? "image/svg+xml"
+                      : ext === ".woff2"
+                        ? "font/woff2"
+                        : ext === ".png"
+                          ? "image/png"
+                          : "application/octet-stream";
+              return new Response(assetFile, {
+                headers: {
+                  "Content-Type": ct,
+                  "Cache-Control": "public, max-age=31536000, immutable",
+                  "Cross-Origin-Resource-Policy": "same-origin",
+                  "X-Content-Type-Options": "nosniff",
+                },
+              });
+            }
+          }
+        }
+
+        // Public Studio HTML shell + Dual-Route SPA rollout:
+        // - UI v2 mounted at all modernized routes (falls back to legacy if dist not built)
+        // - Legacy monolith preserved at `/legacy` and `/3dbox` (dedicated Three.js WebGL stage)
+        const uiV2SpaPaths = new Set([
+          "/",
+          "/workbench",
+          "/gallery",
+          "/matrix",
+          "/queue",
+          "/assets",
+          "/video",
+          "/storyboard",
+          "/tts",
+          "/cutout",
+          "/nodes",
+          "/dashboard",
+          "/settings",
+          "/models",
+          "/docs",
+        ]);
+        const legacySpaPaths = new Set(["/legacy", "/studio", "/create", "/3dbox", "/works", "/tasks"]);
         if (req.method === "GET" && url.pathname === "/ui/3dbox.js") {
           const jsFile = Bun.file(path.join(uiDir, "3dbox.js"));
           if (await jsFile.exists()) {
@@ -579,9 +633,23 @@ if (cfg.role === "worker") {
             });
           }
         }
+        if (req.method === "GET" && uiV2SpaPaths.has(url.pathname)) {
+          const v2Html = Bun.file(uiV2IndexPath);
+          const targetHtml = (await v2Html.exists()) ? v2Html : Bun.file(uiIndexPath);
+          if (await targetHtml.exists()) {
+            return new Response(targetHtml, {
+              headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-cache",
+                "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Embedder-Policy": "credentialless",
+              },
+            });
+          }
+        }
         if (
           req.method === "GET" &&
-          (spaPaths.has(url.pathname) || url.pathname.startsWith("/studio/"))
+          (legacySpaPaths.has(url.pathname) || url.pathname.startsWith("/studio/") || url.pathname.startsWith("/legacy/"))
         ) {
           const htmlFile = Bun.file(uiIndexPath);
           if (await htmlFile.exists()) {
@@ -1241,8 +1309,15 @@ if (cfg.role === "worker") {
           const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") ?? 100) || 100));
           const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
           const q = url.searchParams.get("q") ?? undefined;
-          const items = history.list(limit, offset, q);
-          const stats = history.count(q);
+          const filters = {
+            boardId: url.searchParams.get("boardId")?.trim() || undefined,
+            favorite: url.searchParams.get("favorite") === "1" || url.searchParams.get("favorite") === "true" ? true : undefined,
+            model: url.searchParams.get("model")?.trim() || undefined,
+            source: url.searchParams.get("source")?.trim() || undefined,
+            lora: url.searchParams.get("lora")?.trim() || undefined,
+          };
+          const items = history.list(limit, offset, q, filters);
+          const stats = history.count(q, filters);
           return jsonResponse({
             items,
             total: stats.total,
@@ -1251,6 +1326,217 @@ if (cfg.role === "worker") {
             limit,
             hasMore: offset + items.length < stats.total,
           });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/lineage")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/history/".length, -"/lineage".length));
+          const lineage = history.getLineage(id);
+          return lineage.current
+            ? jsonResponse(lineage)
+            : errorResponse("History record not found", 404, "not_found_error");
+        }
+
+        // Studio v2 Recipes API
+        if (req.method === "GET" && url.pathname === "/api/recipes") {
+          return jsonResponse({ items: history.listRecipes() });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/recipes") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await req.json()) as Record<string, unknown>;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const saved = history.saveRecipe({
+              id: typeof body.id === "string" ? body.id : undefined,
+              name: String(body.name ?? ""),
+              description: typeof body.description === "string" ? body.description : undefined,
+              model: String(body.model ?? ""),
+              prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+              negativePrompt: typeof body.negativePrompt === "string" ? body.negativePrompt : undefined,
+              size: typeof body.size === "string" ? body.size : undefined,
+              steps: typeof body.steps === "number" ? body.steps : null,
+              cfg: typeof body.cfg === "number" ? body.cfg : null,
+              loraPath: typeof body.loraPath === "string" ? body.loraPath : null,
+              loraScale: typeof body.loraScale === "number" ? body.loraScale : null,
+              srScale: typeof body.srScale === "number" ? body.srScale : 0,
+              srCreativity: typeof body.srCreativity === "number" ? body.srCreativity : 4,
+              transparent: Boolean(body.transparent),
+            });
+            return jsonResponse({ ok: true, item: saved }, 201);
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/recipes/")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/recipes/".length));
+          const deleted = history.deleteRecipe(id);
+          return deleted
+            ? jsonResponse({ ok: true, id })
+            : errorResponse("Recipe not found", 404, "not_found_error");
+        }
+
+        // Studio v2 Boards (Collections) API
+        if (req.method === "GET" && url.pathname === "/api/boards") {
+          return jsonResponse({ items: history.listBoards() });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/boards") {
+          let body: { name?: string; color?: string };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const item = history.createBoard(String(body.name ?? ""), body.color);
+            return jsonResponse({ ok: true, item }, 201);
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (req.method === "POST" && url.pathname.startsWith("/api/boards/") && url.pathname.endsWith("/items")) {
+          const boardId = decodeURIComponent(url.pathname.slice("/api/boards/".length, -"/items".length));
+          let body: { generationId?: string };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          const genId = String(body.generationId ?? "").trim();
+          if (!genId) return errorResponse("generationId is required", 400, "invalid_request_error");
+          const ok = history.addToBoard(boardId, genId);
+          return ok
+            ? jsonResponse({ ok: true, boardId, generationId: genId })
+            : errorResponse("Board or generation not found", 404, "not_found_error");
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/boards/")) {
+          const rest = url.pathname.slice("/api/boards/".length);
+          const itemIdx = rest.indexOf("/items/");
+          if (itemIdx > 0) {
+            const boardId = decodeURIComponent(rest.slice(0, itemIdx));
+            const genId = decodeURIComponent(rest.slice(itemIdx + "/items/".length));
+            const removed = history.removeFromBoard(boardId, genId);
+            return jsonResponse({ ok: true, boardId, generationId: genId, removed });
+          }
+          const boardId = decodeURIComponent(rest);
+          const deleted = history.deleteBoard(boardId);
+          return deleted
+            ? jsonResponse({ ok: true, id: boardId })
+            : errorResponse("Board not found", 404, "not_found_error");
+        }
+
+        // Studio v2 PNG Info metadata parser (supports ncnn-image-studio JSON + A1111/Forge text chunks)
+        if (req.method === "POST" && url.pathname === "/api/png-info") {
+          const ct = (req.headers.get("content-type") || "").toLowerCase();
+          let imgBuf: Buffer;
+          try {
+            if (ct.includes("application/json")) {
+              const body = (await req.json()) as { image_url?: string; image?: string };
+              const ref = (body.image_url || body.image || "").trim();
+              if (!ref) return errorResponse("Missing image_url or image", 400, "invalid_request_error");
+              imgBuf = await resolveImageInputToBuffer(ref, {
+                allowLocalFiles: cfg.allowLocalRefFiles,
+                localRefRoot: cfg.localRefRoot,
+                allowRemoteUrls: cfg.allowRemoteRefUrls,
+                staticDir: cfg.staticDir,
+                dataDir: cfg.dataDir,
+                publicBaseUrl: cfg.publicBaseUrl,
+              });
+            } else {
+              const form = await req.formData();
+              const entry = form.get("file") ?? form.get("image");
+              if (!(entry instanceof Blob) || entry.size === 0) {
+                return errorResponse("Missing uploaded PNG file", 400, "invalid_request_error");
+              }
+              if (entry.size > MAX_UPLOAD_FILE_BYTES) {
+                return errorResponse("Uploaded file exceeds 20 MB limit", 413, "invalid_request_error");
+              }
+              imgBuf = Buffer.from(await entry.arrayBuffer());
+            }
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+          return jsonResponse(parsePngMetadata(imgBuf));
+        }
+
+        // Studio v2 Unified Asset Hub API (Characters / Scenes / Props / Styles with @mentions & voiceId)
+        if (req.method === "GET" && url.pathname === "/api/studio-assets") {
+          const kind = url.searchParams.get("kind") ?? undefined;
+          return jsonResponse({ items: history.listStudioAssets(kind) });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/studio-assets") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await req.json()) as Record<string, unknown>;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const item = history.saveStudioAsset({
+              id: typeof body.id === "string" ? body.id : undefined,
+              name: String(body.name ?? ""),
+              kind: typeof body.kind === "string" ? (body.kind as "character" | "scene" | "prop" | "style") : "character",
+              description: typeof body.description === "string" ? body.description : undefined,
+              imageUrl: String(body.imageUrl ?? ""),
+              extraImages: Array.isArray(body.extraImages) ? body.extraImages.map(String) : undefined,
+              voiceId: typeof body.voiceId === "string" ? body.voiceId : null,
+              promptSnippet: typeof body.promptSnippet === "string" ? body.promptSnippet : undefined,
+              tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
+            });
+            return jsonResponse({ ok: true, item }, 201);
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/studio-assets/")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/studio-assets/".length));
+          const deleted = history.deleteStudioAsset(id);
+          return deleted
+            ? jsonResponse({ ok: true, id })
+            : errorResponse("Asset not found", 404, "not_found_error");
+        }
+
+        // Studio v2 Projects & Storyboards API
+        if (req.method === "GET" && url.pathname === "/api/projects") {
+          return jsonResponse({ items: history.listProjects() });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/projects") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await req.json()) as Record<string, unknown>;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const item = history.saveProject({
+              id: typeof body.id === "string" ? body.id : undefined,
+              name: String(body.name ?? ""),
+              description: typeof body.description === "string" ? body.description : undefined,
+              aspectRatio: typeof body.aspectRatio === "string" ? body.aspectRatio : undefined,
+              defaultModel: typeof body.defaultModel === "string" ? body.defaultModel : undefined,
+              shots: Array.isArray(body.shots) ? (body.shots as import("./history").StoryboardShot[]) : undefined,
+            });
+            return jsonResponse({ ok: true, item }, 201);
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/projects/")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
+          const deleted = history.deleteProject(id);
+          return deleted
+            ? jsonResponse({ ok: true, id })
+            : errorResponse("Project not found", 404, "not_found_error");
         }
 
         if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {

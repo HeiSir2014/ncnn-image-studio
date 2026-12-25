@@ -10,6 +10,7 @@
     "dev": "bun run server/src/start.ts",
     "worker": "bun run server/src/start.ts --role worker",
     "gateway": "bun run server/src/start.ts --role gateway",
+    "build:ui": "bun run --cwd server/ui-app build",
     "build:native": "bun --cwd server run build:native"
   }
 }

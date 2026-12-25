@@ -1,0 +1,538 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  CheckSquare,
+  Columns2,
+  Folder,
+  FolderPlus,
+  Heart,
+  ImagePlus,
+  RotateCcw,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api } from "../api/client";
+import type { HealthResponse, HistoryRecord } from "../api/types";
+import { CompareDiffModal } from "../components/CompareDiffModal";
+import { LightboxModal } from "../components/LightboxModal";
+import { useWorkbenchStore } from "../stores/workbenchStore";
+
+interface GalleryPageProps {
+  health?: HealthResponse;
+}
+
+const BOARD_COLORS = ["#4F6EF7", "#16A34A", "#D97706", "#E11D48", "#7C3AED", "#0891B2"];
+
+export function GalleryPage({ health }: GalleryPageProps) {
+  const qc = useQueryClient();
+  const wb = useWorkbenchStore();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const [query, setQuery] = useState("");
+  const [selectedBoardId, setSelectedBoardId] = useState<string>("");
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [modelFilter, setModelFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [loraFilter, setLoraFilter] = useState("");
+
+  const [creatingBoard, setCreatingBoard] = useState(false);
+  const [newBoardName, setNewBoardName] = useState("");
+  const [newBoardColor, setNewBoardColor] = useState(BOARD_COLORS[0]);
+
+  const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [cols, setCols] = useState(4);
+
+  useEffect(() => {
+    const updateCols = () => {
+      const w = window.innerWidth;
+      if (w >= 1440) setCols(5);
+      else if (w >= 1100) setCols(4);
+      else if (w >= 760) setCols(3);
+      else setCols(2);
+    };
+    updateCols();
+    window.addEventListener("resize", updateCols);
+    return () => window.removeEventListener("resize", updateCols);
+  }, []);
+
+  const { data: boardsData } = useQuery({
+    queryKey: ["boards"],
+    queryFn: () => api.listBoards(),
+  });
+
+  const { data: historyData, isLoading } = useQuery({
+    queryKey: ["history", "gallery", query, selectedBoardId, favoriteOnly, modelFilter, sourceFilter, loraFilter],
+    queryFn: () =>
+      api.listHistory({
+        limit: 300,
+        q: query || undefined,
+        boardId: selectedBoardId || undefined,
+        favorite: favoriteOnly || undefined,
+        model: modelFilter || undefined,
+        source: sourceFilter || undefined,
+        lora: loraFilter || undefined,
+      }),
+  });
+
+  const createBoardMut = useMutation({
+    mutationFn: () => api.createBoard(newBoardName.trim(), newBoardColor),
+    onSuccess: () => {
+      setNewBoardName("");
+      setCreatingBoard(false);
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+    },
+  });
+
+  const deleteBoardMut = useMutation({
+    mutationFn: (id: string) => api.deleteBoard(id),
+    onSuccess: (_res, id) => {
+      if (selectedBoardId === id) setSelectedBoardId("");
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+    },
+  });
+
+  const items = useMemo(
+    () =>
+      (historyData?.items ?? []).filter(
+        (r) => r.status === "done" && r.files.length > 0 && r.source !== "video" && r.source !== "tts"
+      ),
+    [historyData]
+  );
+
+  const rows = useMemo(() => {
+    const chunked: HistoryRecord[][] = [];
+    for (let i = 0; i < items.length; i += cols) {
+      chunked.push(items.slice(i, i + cols));
+    }
+    return chunked;
+  }, [items, cols]);
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 360,
+    overscan: 3,
+  });
+
+  const toggleSelectPick = (id: string) => {
+    setCompareIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkAddToBoard = async (boardId: string) => {
+    if (!boardId || compareIds.length === 0) return;
+    await Promise.all(compareIds.map((genId) => api.addToBoard(boardId, genId)));
+    void qc.invalidateQueries({ queryKey: ["boards"] });
+    void qc.invalidateQueries({ queryKey: ["history"] });
+    setCompareIds([]);
+  };
+
+  const handleBulkDelete = async () => {
+    if (compareIds.length === 0) return;
+    if (!confirm(`确认永久删除已选中的 ${compareIds.length} 件作品？`)) return;
+    await Promise.all(compareIds.map((genId) => api.deleteHistory(genId)));
+    void qc.invalidateQueries({ queryKey: ["history"] });
+    void qc.invalidateQueries({ queryKey: ["boards"] });
+    setCompareIds([]);
+  };
+
+  const compareLeft = compareIds[0] ? items.find((x) => x.id === compareIds[0]) ?? null : null;
+  const compareRight = compareIds[1] ? items.find((x) => x.id === compareIds[1]) ?? null : null;
+  const boards = boardsData?.items ?? [];
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* Top Filter & Boards Bar */}
+      <div className="shrink-0 space-y-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索提示词、模型、LoRA 名称…"
+              className="w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+
+          <select
+            aria-label="按模型筛选"
+            value={modelFilter}
+            onChange={(e) => setModelFilter(e.target.value)}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+          >
+            <option value="">全部模型</option>
+            {(health?.presets ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+            <option value="kandinsky-sr-2b">Kandinsky-SR 2B</option>
+          </select>
+
+          <select
+            aria-label="按 LoRA 筛选"
+            value={loraFilter}
+            onChange={(e) => setLoraFilter(e.target.value)}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+          >
+            <option value="">全部 LoRA</option>
+            <option value="__any__">仅含 LoRA 作品</option>
+            {(health?.loras ?? []).map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="按类型筛选"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+          >
+            <option value="">全部类型</option>
+            <option value="studio">Studio 生成</option>
+            <option value="upscale">Kandinsky-SR 超分</option>
+            <option value="cutout">BiRefNet 抠图</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setFavoriteOnly((f) => !f)}
+            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              favoriteOnly
+                ? "border-rose-500/50 bg-rose-500/10 text-rose-500"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+            }`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${favoriteOnly ? "fill-current" : ""}`} />
+            收藏
+          </button>
+
+          <span className="font-mono-num ml-auto text-[11px] text-[var(--ink-muted)]">
+            共 {items.length} 件作品
+          </span>
+        </div>
+
+        {/* Boards Strip */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedBoardId("")}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+              selectedBoardId === ""
+                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            <Folder className="h-3 w-3" />
+            全部画板
+          </button>
+
+          {boards.map((b) => (
+            <div key={b.id} className="group inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => setSelectedBoardId(b.id === selectedBoardId ? "" : b.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  selectedBoardId === b.id
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: b.color }} />
+                {b.name}
+                <span className="font-mono-num text-[10px] opacity-70">{b.itemCount}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm(`删除画板「${b.name}」？（不会删除图片本身）`)) {
+                    deleteBoardMut.mutate(b.id);
+                  }
+                }}
+                aria-label={`删除画板 ${b.name}`}
+                className="ml-0.5 hidden rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--danger)] group-hover:inline-flex"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+
+          {creatingBoard ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newBoardName.trim()) createBoardMut.mutate();
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[var(--bg-surface)] px-2 py-0.5"
+            >
+              <div className="flex items-center gap-1">
+                {BOARD_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setNewBoardColor(c)}
+                    className={`h-3 w-3 rounded-full ${newBoardColor === c ? "ring-2 ring-white" : ""}`}
+                    style={{ backgroundColor: c }}
+                    aria-label={`选择颜色 ${c}`}
+                  />
+                ))}
+              </div>
+              <input
+                type="text"
+                autoFocus
+                value={newBoardName}
+                onChange={(e) => setNewBoardName(e.target.value)}
+                placeholder="新画板名…"
+                className="w-24 bg-transparent px-1 text-[11px] text-[var(--ink-primary)] outline-none"
+              />
+              <button type="submit" className="text-[11px] font-medium text-[var(--accent)]">
+                创建
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreatingBoard(false)}
+                className="text-[var(--ink-muted)]"
+                aria-label="取消新建画板"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCreatingBoard(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--border-strong)] px-2.5 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              <FolderPlus className="h-3 w-3" />
+              新建画板
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Virtualized Grid Viewport */}
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto p-4">
+        {isLoading ? (
+          <p className="py-16 text-center text-xs text-[var(--ink-muted)]">加载作品画廊中…</p>
+        ) : items.length === 0 ? (
+          <div className="mx-auto mt-16 max-w-sm rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center text-xs text-[var(--ink-muted)]">
+            当前筛选条件下暂无作品。
+          </div>
+        ) : (
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
+            {virtualizer.getVirtualItems().map((vRow) => {
+              const rowItems = rows[vRow.index] ?? [];
+              return (
+                <div
+                  key={vRow.key}
+                  data-index={vRow.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${vRow.start}px)`,
+                    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                  }}
+                  className="grid gap-3 pb-3"
+                >
+                  {rowItems.map((rec) => {
+                    const thumbUrl = `/files/${rec.files[0]}`;
+                    const pickedIdx = compareIds.indexOf(rec.id);
+                    const picked = pickedIdx >= 0;
+                    return (
+                      <div
+                        key={rec.id}
+                        onClick={() => setLightboxRecord(rec)}
+                        className={`group flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-[var(--bg-panel)] transition-all ${
+                          picked
+                            ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
+                            : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                        }`}
+                      >
+                        <div className="relative aspect-[4/5] overflow-hidden bg-[var(--bg-stage)]">
+                          <img
+                            src={thumbUrl}
+                            alt={rec.prompt}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                          />
+                          <div className="absolute left-2 top-2 flex flex-wrap gap-1">
+                            {rec.source === "upscale" && (
+                              <span className="rounded bg-[var(--ok)]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                SR
+                              </span>
+                            )}
+                            {rec.files.length > 1 && (
+                              <span className="font-mono-num rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                                {rec.files.length}P
+                              </span>
+                            )}
+                            {rec.loraPath && (
+                              <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                                {rec.loraPath.replace(/\.safetensors$/i, "")}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectPick(rec.id);
+                            }}
+                            title="勾选进行双图对比或批量整理"
+                            className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity ${
+                              picked
+                                ? "bg-[var(--accent)] text-white opacity-100"
+                                : "bg-black/65 text-white opacity-0 group-hover:opacity-100"
+                            }`}
+                          >
+                            {picked ? <CheckSquare className="h-3 w-3" /> : <Square className="h-3 w-3" />}
+                            {picked ? `#${pickedIdx + 1}` : "选择"}
+                          </button>
+
+                          {/* Hover Quick Action Bar */}
+                          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  wb.applyHistoryRecord(rec);
+                                }}
+                                title="复用参数"
+                                className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                复用
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  wb.sendToEdit(thumbUrl, rec.id);
+                                }}
+                                title="送去编辑"
+                                className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
+                              >
+                                <ImagePlus className="h-3 w-3" />
+                                编辑
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void api.toggleFavorite(rec.id).then(() => {
+                                  void qc.invalidateQueries({ queryKey: ["history"] });
+                                });
+                              }}
+                              aria-label="收藏作品"
+                              className={`rounded bg-black/75 p-1 backdrop-blur ${
+                                rec.favorite ? "text-rose-400" : "text-white hover:text-rose-300"
+                              }`}
+                            >
+                              <Heart className={`h-3.5 w-3.5 ${rec.favorite ? "fill-current" : ""}`} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="space-y-1 p-2.5">
+                          <p className="line-clamp-2 text-[11px] leading-snug text-[var(--ink-primary)]">
+                            {rec.prompt}
+                          </p>
+                          <div className="flex items-center justify-between font-mono-num text-[10px] text-[var(--ink-muted)]">
+                            <span className="truncate">{rec.model}</span>
+                            <span>
+                              {rec.width}×{rec.height}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Floating Batch / Compare Action Pill */}
+        {compareIds.length > 0 && (
+          <div className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--bg-panel)]/95 px-4 py-2 text-xs shadow-2xl backdrop-blur">
+            <span className="text-[var(--ink-secondary)]">
+              已选 <strong className="font-mono-num text-[var(--accent)]">{compareIds.length}</strong> 项
+            </span>
+            {compareIds.length === 2 && (
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-1 font-semibold text-white hover:bg-[var(--accent-hover)]"
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                双图参数 Diff 对比
+              </button>
+            )}
+            {boards.length > 0 && (
+              <select
+                aria-label="批量加入画板"
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) void handleBulkAddToBoard(e.target.value);
+                  e.target.value = "";
+                }}
+                className="rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--ink-primary)]"
+              >
+                <option value="">批量归入画板…</option>
+                {boards.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleBulkDelete()}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--danger)]/40 px-2.5 py-1 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+            >
+              <Trash2 className="h-3 w-3" />
+              批量删除
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareIds([])}
+              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              aria-label="清空选择"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <LightboxModal
+        record={lightboxRecord}
+        onClose={() => setLightboxRecord(null)}
+        onSelectRecord={(rec) => setLightboxRecord(rec)}
+        boards={boards}
+        upscaleAvailable={Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable)}
+      />
+
+      <CompareDiffModal
+        open={compareOpen && Boolean(compareLeft && compareRight)}
+        onClose={() => setCompareOpen(false)}
+        left={compareLeft}
+        right={compareRight}
+      />
+    </div>
+  );
+}

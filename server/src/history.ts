@@ -30,8 +30,85 @@ export interface HistoryChangeEvent {
 
 export type HistoryChangeListener = (event: HistoryChangeEvent) => void;
 
+export interface RecipeRecord {
+  id: string;
+  name: string;
+  description: string;
+  model: string;
+  prompt: string;
+  negativePrompt: string;
+  size: string;
+  steps: number | null;
+  cfg: number | null;
+  loraPath: string | null;
+  loraScale: number | null;
+  srScale: number;
+  srCreativity: number;
+  transparent: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BoardRecord {
+  id: string;
+  name: string;
+  color: string;
+  itemCount: number;
+  createdAt: number;
+}
+
+export type StudioAssetKind = "character" | "scene" | "prop" | "style";
+
+export interface StudioAssetRecord {
+  id: string;
+  name: string;
+  kind: StudioAssetKind;
+  description: string;
+  imageUrl: string;
+  extraImages: string[];
+  voiceId: string | null;
+  promptSnippet: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoryboardShot {
+  id: string;
+  title: string;
+  prompt: string;
+  durationSec: number;
+  assetIds: string[];
+  voiceId?: string | null;
+  dialogue?: string;
+  firstFrameUrl?: string | null;
+  videoUrl?: string | null;
+  audioUrl?: string | null;
+  status: "draft" | "keyframe" | "rendered";
+}
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  description: string;
+  aspectRatio: string;
+  defaultModel: string;
+  shots: StoryboardShot[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface HistoryListFilters {
+  boardId?: string;
+  favorite?: boolean;
+  model?: string;
+  source?: string;
+  lora?: string;
+}
+
 export interface HistoryRecord {
   id: string;
+  parentId: string | null;
   source: "openai_gen" | "openai_edit" | "studio" | "video" | "cutout" | "upscale" | "tts";
   model: string;
   backend: string;
@@ -48,6 +125,7 @@ export interface HistoryRecord {
   refCount: number;
   refFiles: string[];
   favorite: boolean;
+  boardIds: string[];
   files: string[];
   items: HistoryItemMeta[];
   timings: StageTimings | null;
@@ -147,6 +225,63 @@ export class HistoryStore {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_cutout_usage_created ON cutout_usage(created_at DESC);
+      CREATE TABLE IF NOT EXISTS recipes (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL,
+        prompt TEXT NOT NULL DEFAULT '',
+        negative_prompt TEXT NOT NULL DEFAULT '',
+        size TEXT NOT NULL DEFAULT '1024x1024',
+        steps INTEGER,
+        cfg REAL,
+        lora_path TEXT,
+        lora_scale REAL,
+        sr_scale INTEGER NOT NULL DEFAULT 0,
+        sr_creativity INTEGER NOT NULL DEFAULT 4,
+        transparent INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_recipes_updated ON recipes(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS boards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL DEFAULT '#4F6EF7',
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS board_items (
+        board_id TEXT NOT NULL,
+        generation_id TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (board_id, generation_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_board_items_gen ON board_items(generation_id);
+      CREATE TABLE IF NOT EXISTS studio_assets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'character',
+        description TEXT NOT NULL DEFAULT '',
+        image_url TEXT NOT NULL,
+        extra_images_json TEXT NOT NULL DEFAULT '[]',
+        voice_id TEXT,
+        prompt_snippet TEXT NOT NULL DEFAULT '',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_studio_assets_updated ON studio_assets(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS studio_projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        aspect_ratio TEXT NOT NULL DEFAULT '16:9',
+        default_model TEXT NOT NULL DEFAULT 'qwen-image-2.1-turbo',
+        shots_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_studio_projects_updated ON studio_projects(updated_at DESC);
     `);
     // Safe migration for existing SQLite databases
     const cols = this.db.query(`PRAGMA table_info(generations)`).all() as Array<{ name: string }>;
@@ -172,6 +307,10 @@ export class HistoryStore {
     if (!colNames.has("lora_scale")) {
       this.db.exec(`ALTER TABLE generations ADD COLUMN lora_scale REAL`);
     }
+    if (!colNames.has("parent_id")) {
+      this.db.exec(`ALTER TABLE generations ADD COLUMN parent_id TEXT`);
+    }
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_generations_parent ON generations(parent_id)`);
     // Recover any stale running jobs left over from an unexpected process crash
     this.db
       .query(`UPDATE generations SET status = 'error', error_message = 'Interrupted by server restart', finished_at = ? WHERE status = 'running'`)
@@ -197,6 +336,7 @@ export class HistoryStore {
 
   startJob(input: {
     id?: string;
+    parentId?: string;
     workerId?: string;
     source: HistoryRecord["source"];
     model: string;
@@ -218,14 +358,16 @@ export class HistoryStore {
     const storedLoraScale = storedLoraPath && typeof input.loraScale === "number" && Number.isFinite(input.loraScale)
       ? input.loraScale
       : null;
+    const storedParentId = input.parentId?.trim() || null;
     this.db
       .query(
         `INSERT OR REPLACE INTO generations
-         (id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, lora_path, lora_scale, ref_count, ref_files_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
+         (id, parent_id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, lora_path, lora_scale, ref_count, ref_files_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
       )
       .run(
         id,
+        storedParentId,
         input.source,
         input.model,
         input.backend,
@@ -247,9 +389,50 @@ export class HistoryStore {
     return id;
   }
 
+  private getBoardIdsForGeneration(generationId: string): string[] {
+    const rows = this.db
+      .query(`SELECT board_id FROM board_items WHERE generation_id = ?`)
+      .all(generationId) as Array<{ board_id: string }>;
+    return rows.map((r) => r.board_id);
+  }
+
+  private attachBoardIds(records: HistoryRecord[]): HistoryRecord[] {
+    if (records.length === 0) return records;
+    const ids = records.map((r) => r.id);
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = this.db
+      .query(`SELECT board_id, generation_id FROM board_items WHERE generation_id IN (${placeholders})`)
+      .all(...ids) as Array<{ board_id: string; generation_id: string }>;
+    const map = new Map<string, string[]>();
+    for (const row of rows) {
+      const arr = map.get(row.generation_id) ?? [];
+      arr.push(row.board_id);
+      map.set(row.generation_id, arr);
+    }
+    for (const rec of records) {
+      rec.boardIds = map.get(rec.id) ?? [];
+    }
+    return records;
+  }
+
   getById(id: string): HistoryRecord | null {
     const row = this.db.query(`SELECT * FROM generations WHERE id = ?`).get(id) as Record<string, unknown> | null;
-    return row ? mapRow(row) : null;
+    if (!row) return null;
+    const rec = mapRow(row);
+    rec.boardIds = this.getBoardIdsForGeneration(rec.id);
+    return rec;
+  }
+
+  findByOutputFile(filename: string): HistoryRecord | null {
+    const base = path.basename(filename.trim());
+    if (!base) return null;
+    const row = this.db
+      .query(`SELECT * FROM generations WHERE media_pruned = 0 AND files_json LIKE ? ORDER BY created_at DESC LIMIT 1`)
+      .get(`%"${base}"%`) as Record<string, unknown> | null;
+    if (!row) return null;
+    const rec = mapRow(row);
+    rec.boardIds = this.getBoardIdsForGeneration(rec.id);
+    return rec;
   }
 
   enforceStorageQuota(maxMb: number): number {
@@ -569,44 +752,61 @@ export class HistoryStore {
     this.emit("failed", id);
   }
 
-  list(limit = 100, offset = 0, query?: string): HistoryRecord[] {
-    const safeLimit = Math.max(1, Math.min(500, Number.isFinite(limit) ? Math.trunc(limit) : 100));
-    const safeOffset = Math.max(0, Number.isFinite(offset) ? Math.trunc(offset) : 0);
-    const rows = query?.trim()
-      ? (this.db
-          .query(
-            `SELECT * FROM generations
-             WHERE media_pruned = 0 AND (prompt LIKE ? OR model LIKE ? OR source LIKE ?)
-             ORDER BY created_at DESC LIMIT ? OFFSET ?`
-          )
-          .all(`%${query.trim()}%`, `%${query.trim()}%`, `%${query.trim()}%`, safeLimit, safeOffset) as Record<string, unknown>[])
-      : (this.db
-          .query(`SELECT * FROM generations WHERE media_pruned = 0 ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-          .all(safeLimit, safeOffset) as Record<string, unknown>[]);
-    return rows.map(mapRow);
+  private buildFilterClauses(query?: string, filters?: HistoryListFilters): { where: string; params: Array<string | number> } {
+    const clauses: string[] = ["g.media_pruned = 0"];
+    const params: Array<string | number> = [];
+    if (query?.trim()) {
+      const like = `%${query.trim()}%`;
+      clauses.push("(g.prompt LIKE ? OR g.model LIKE ? OR g.source LIKE ? OR COALESCE(g.lora_path, '') LIKE ?)");
+      params.push(like, like, like, like);
+    }
+    if (filters?.favorite) {
+      clauses.push("g.favorite = 1");
+    }
+    if (filters?.model?.trim()) {
+      clauses.push("g.model = ?");
+      params.push(filters.model.trim());
+    }
+    if (filters?.source?.trim()) {
+      clauses.push("g.source = ?");
+      params.push(filters.source.trim());
+    }
+    if (filters?.lora?.trim()) {
+      if (filters.lora === "__any__") {
+        clauses.push("g.lora_path IS NOT NULL AND g.lora_path != ''");
+      } else {
+        clauses.push("g.lora_path = ?");
+        params.push(filters.lora.trim());
+      }
+    }
+    if (filters?.boardId?.trim()) {
+      clauses.push("EXISTS (SELECT 1 FROM board_items bi WHERE bi.board_id = ? AND bi.generation_id = g.id)");
+      params.push(filters.boardId.trim());
+    }
+    return { where: clauses.join(" AND "), params };
   }
 
-  count(query?: string): { total: number; totalImages: number } {
-    const q = query?.trim();
-    const row = q
-      ? (this.db
-          .query(
-            `SELECT
-               COUNT(*) AS total,
-               COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
-             FROM generations
-             WHERE media_pruned = 0 AND (prompt LIKE ? OR model LIKE ? OR source LIKE ?)`
-          )
-          .get(`%${q}%`, `%${q}%`, `%${q}%`) as { total?: number; total_images?: number } | null)
-      : (this.db
-          .query(
-            `SELECT
-               COUNT(*) AS total,
-               COALESCE(SUM(CASE WHEN status = 'done' THEN json_array_length(files_json) ELSE 0 END), 0) AS total_images
-             FROM generations
-             WHERE media_pruned = 0`
-          )
-          .get() as { total?: number; total_images?: number } | null);
+  list(limit = 100, offset = 0, query?: string, filters?: HistoryListFilters): HistoryRecord[] {
+    const safeLimit = Math.max(1, Math.min(500, Number.isFinite(limit) ? Math.trunc(limit) : 100));
+    const safeOffset = Math.max(0, Number.isFinite(offset) ? Math.trunc(offset) : 0);
+    const { where, params } = this.buildFilterClauses(query, filters);
+    const rows = this.db
+      .query(`SELECT g.* FROM generations g WHERE ${where} ORDER BY g.created_at DESC LIMIT ? OFFSET ?`)
+      .all(...params, safeLimit, safeOffset) as Record<string, unknown>[];
+    return this.attachBoardIds(rows.map(mapRow));
+  }
+
+  count(query?: string, filters?: HistoryListFilters): { total: number; totalImages: number } {
+    const { where, params } = this.buildFilterClauses(query, filters);
+    const row = this.db
+      .query(
+        `SELECT
+           COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN g.status = 'done' THEN json_array_length(g.files_json) ELSE 0 END), 0) AS total_images
+         FROM generations g
+         WHERE ${where}`
+      )
+      .get(...params) as { total?: number; total_images?: number } | null;
     return {
       total: Number(row?.total ?? 0),
       totalImages: Number(row?.total_images ?? 0),
@@ -619,10 +819,316 @@ export class HistoryStore {
       .get(id) as { files_json?: string; ref_files_json?: string } | null;
     if (!row) return false;
     // Delete DB row first so a DB failure never leaves broken file links
+    this.db.query(`DELETE FROM board_items WHERE generation_id = ?`).run(id);
     this.db.query(`DELETE FROM generations WHERE id = ?`).run(id);
     this.cleanupRecordFiles(row.files_json, row.ref_files_json);
     this.emit("deleted", id, false);
     return true;
+  }
+
+  listRecipes(): RecipeRecord[] {
+    const rows = this.db
+      .query(`SELECT * FROM recipes ORDER BY updated_at DESC LIMIT 200`)
+      .all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      description: String(r.description ?? ""),
+      model: String(r.model),
+      prompt: String(r.prompt ?? ""),
+      negativePrompt: String(r.negative_prompt ?? ""),
+      size: String(r.size ?? "1024x1024"),
+      steps: r.steps !== null && r.steps !== undefined ? Number(r.steps) : null,
+      cfg: r.cfg !== null && r.cfg !== undefined ? Number(r.cfg) : null,
+      loraPath: r.lora_path ? String(r.lora_path) : null,
+      loraScale: r.lora_scale !== null && r.lora_scale !== undefined ? Number(r.lora_scale) : null,
+      srScale: Number(r.sr_scale ?? 0),
+      srCreativity: Number(r.sr_creativity ?? 4),
+      transparent: Boolean(r.transparent),
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+    }));
+  }
+
+  saveRecipe(input: {
+    id?: string;
+    name: string;
+    description?: string;
+    model: string;
+    prompt?: string;
+    negativePrompt?: string;
+    size?: string;
+    steps?: number | null;
+    cfg?: number | null;
+    loraPath?: string | null;
+    loraScale?: number | null;
+    srScale?: number;
+    srCreativity?: number;
+    transparent?: boolean;
+  }): RecipeRecord {
+    const now = Date.now();
+    const id = input.id?.trim() || crypto.randomUUID();
+    const existing = this.db.query(`SELECT created_at FROM recipes WHERE id = ?`).get(id) as { created_at?: number } | null;
+    const createdAt = existing?.created_at ?? now;
+    const name = input.name.trim().slice(0, 80);
+    if (!name) throw new Error("Recipe name is required");
+    const model = input.model.trim();
+    if (!model) throw new Error("Recipe model is required");
+    const cleanLora = input.loraPath?.trim() ? path.basename(input.loraPath.trim()) : null;
+    const srScale = input.srScale === 1 || input.srScale === 2 || input.srScale === 4 ? input.srScale : 0;
+    const srCreativity =
+      typeof input.srCreativity === "number" && Number.isFinite(input.srCreativity)
+        ? Math.max(0, Math.min(8, Math.round(input.srCreativity)))
+        : 4;
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO recipes
+         (id, name, description, model, prompt, negative_prompt, size, steps, cfg, lora_path, lora_scale, sr_scale, sr_creativity, transparent, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        name,
+        (input.description ?? "").trim().slice(0, 240),
+        model,
+        (input.prompt ?? "").trim(),
+        (input.negativePrompt ?? "").trim(),
+        (input.size ?? "1024x1024").trim(),
+        typeof input.steps === "number" && Number.isFinite(input.steps) ? Math.trunc(input.steps) : null,
+        typeof input.cfg === "number" && Number.isFinite(input.cfg) ? input.cfg : null,
+        cleanLora,
+        cleanLora && typeof input.loraScale === "number" && Number.isFinite(input.loraScale) ? input.loraScale : null,
+        srScale,
+        srCreativity,
+        input.transparent ? 1 : 0,
+        createdAt,
+        now
+      );
+    return this.listRecipes().find((r) => r.id === id)!;
+  }
+
+  deleteRecipe(id: string): boolean {
+    const res = this.db.query(`DELETE FROM recipes WHERE id = ?`).run(id);
+    return res.changes > 0;
+  }
+
+  listBoards(): BoardRecord[] {
+    const rows = this.db
+      .query(
+        `SELECT b.id, b.name, b.color, b.created_at,
+                COUNT(g.id) AS item_count
+         FROM boards b
+         LEFT JOIN board_items bi ON bi.board_id = b.id
+         LEFT JOIN generations g ON g.id = bi.generation_id AND g.media_pruned = 0
+         GROUP BY b.id
+         ORDER BY b.created_at ASC`
+      )
+      .all() as Array<{ id: string; name: string; color: string; created_at: number; item_count: number }>;
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      color: r.color || "#4F6EF7",
+      itemCount: Number(r.item_count ?? 0),
+      createdAt: Number(r.created_at),
+    }));
+  }
+
+  createBoard(name: string, color?: string): BoardRecord {
+    const trimmed = name.trim().slice(0, 60);
+    if (!trimmed) throw new Error("Board name is required");
+    const safeColor = color && /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : "#4F6EF7";
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db.query(`INSERT INTO boards (id, name, color, created_at) VALUES (?, ?, ?, ?)`).run(id, trimmed, safeColor, now);
+    return { id, name: trimmed, color: safeColor, itemCount: 0, createdAt: now };
+  }
+
+  deleteBoard(id: string): boolean {
+    this.db.query(`DELETE FROM board_items WHERE board_id = ?`).run(id);
+    const res = this.db.query(`DELETE FROM boards WHERE id = ?`).run(id);
+    return res.changes > 0;
+  }
+
+  addToBoard(boardId: string, generationId: string): boolean {
+    const board = this.db.query(`SELECT 1 FROM boards WHERE id = ?`).get(boardId);
+    const gen = this.db.query(`SELECT 1 FROM generations WHERE id = ?`).get(generationId);
+    if (!board || !gen) return false;
+    this.db
+      .query(`INSERT OR IGNORE INTO board_items (board_id, generation_id, added_at) VALUES (?, ?, ?)`)
+      .run(boardId, generationId, Date.now());
+    return true;
+  }
+
+  removeFromBoard(boardId: string, generationId: string): boolean {
+    const res = this.db
+      .query(`DELETE FROM board_items WHERE board_id = ? AND generation_id = ?`)
+      .run(boardId, generationId);
+    return res.changes > 0;
+  }
+
+  getLineage(id: string): {
+    targetId: string;
+    ancestors: HistoryRecord[];
+    current: HistoryRecord | null;
+    descendants: HistoryRecord[];
+  } {
+    const current = this.getById(id);
+    if (!current) {
+      return { targetId: id, ancestors: [], current: null, descendants: [] };
+    }
+    const ancestors: HistoryRecord[] = [];
+    const visited = new Set<string>([current.id]);
+    let cursor: HistoryRecord | null = current;
+    let depth = 0;
+    while (cursor?.parentId && depth < 12) {
+      if (visited.has(cursor.parentId)) break;
+      const parent = this.getById(cursor.parentId);
+      if (!parent) break;
+      visited.add(parent.id);
+      ancestors.unshift(parent);
+      cursor = parent;
+      depth++;
+    }
+
+    const descendants: HistoryRecord[] = [];
+    const queue: string[] = [current.id];
+    while (queue.length > 0 && descendants.length < 32) {
+      const parentId = queue.shift()!;
+      const rows = this.db
+        .query(`SELECT * FROM generations WHERE media_pruned = 0 AND parent_id = ? ORDER BY created_at ASC LIMIT 24`)
+        .all(parentId) as Record<string, unknown>[];
+      for (const row of rows) {
+        const child = mapRow(row);
+        if (visited.has(child.id)) continue;
+        visited.add(child.id);
+        descendants.push(child);
+        queue.push(child.id);
+      }
+    }
+    this.attachBoardIds(descendants);
+
+    return {
+      targetId: current.id,
+      ancestors,
+      current,
+      descendants,
+    };
+  }
+
+  listStudioAssets(kind?: string): StudioAssetRecord[] {
+    const cleanKind = kind?.trim();
+    const rows = cleanKind
+      ? (this.db
+          .query(`SELECT * FROM studio_assets WHERE kind = ? ORDER BY updated_at DESC LIMIT 300`)
+          .all(cleanKind) as Record<string, unknown>[])
+      : (this.db
+          .query(`SELECT * FROM studio_assets ORDER BY updated_at DESC LIMIT 300`)
+          .all() as Record<string, unknown>[]);
+    return rows.map(mapStudioAssetRow);
+  }
+
+  saveStudioAsset(input: {
+    id?: string;
+    name: string;
+    kind?: StudioAssetKind;
+    description?: string;
+    imageUrl: string;
+    extraImages?: string[];
+    voiceId?: string | null;
+    promptSnippet?: string;
+    tags?: string[];
+  }): StudioAssetRecord {
+    const now = Date.now();
+    const id = input.id?.trim() || crypto.randomUUID();
+    const existing = this.db
+      .query(`SELECT created_at FROM studio_assets WHERE id = ?`)
+      .get(id) as { created_at?: number } | null;
+    const name = input.name.trim().slice(0, 60);
+    if (!name) throw new Error("Asset name is required");
+    const imageUrl = input.imageUrl.trim();
+    if (!imageUrl) throw new Error("Asset imageUrl is required");
+    const validKinds = new Set<StudioAssetKind>(["character", "scene", "prop", "style"]);
+    const kind: StudioAssetKind = input.kind && validKinds.has(input.kind) ? input.kind : "character";
+    const extraImages = Array.isArray(input.extraImages)
+      ? input.extraImages.filter((s) => typeof s === "string" && s.trim()).slice(0, 8)
+      : [];
+    const tags = Array.isArray(input.tags)
+      ? input.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+      : [];
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO studio_assets
+         (id, name, kind, description, image_url, extra_images_json, voice_id, prompt_snippet, tags_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        name,
+        kind,
+        (input.description ?? "").trim().slice(0, 400),
+        imageUrl,
+        JSON.stringify(extraImages),
+        input.voiceId?.trim() || null,
+        (input.promptSnippet ?? "").trim().slice(0, 1000),
+        JSON.stringify(tags),
+        existing?.created_at ?? now,
+        now
+      );
+    const row = this.db.query(`SELECT * FROM studio_assets WHERE id = ?`).get(id) as Record<string, unknown>;
+    return mapStudioAssetRow(row);
+  }
+
+  deleteStudioAsset(id: string): boolean {
+    const res = this.db.query(`DELETE FROM studio_assets WHERE id = ?`).run(id);
+    return res.changes > 0;
+  }
+
+  listProjects(): ProjectRecord[] {
+    const rows = this.db
+      .query(`SELECT * FROM studio_projects ORDER BY updated_at DESC LIMIT 100`)
+      .all() as Record<string, unknown>[];
+    return rows.map(mapProjectRow);
+  }
+
+  saveProject(input: {
+    id?: string;
+    name: string;
+    description?: string;
+    aspectRatio?: string;
+    defaultModel?: string;
+    shots?: StoryboardShot[];
+  }): ProjectRecord {
+    const now = Date.now();
+    const id = input.id?.trim() || crypto.randomUUID();
+    const existing = this.db
+      .query(`SELECT created_at FROM studio_projects WHERE id = ?`)
+      .get(id) as { created_at?: number } | null;
+    const name = input.name.trim().slice(0, 80);
+    if (!name) throw new Error("Project name is required");
+    const shots = Array.isArray(input.shots) ? input.shots.slice(0, 60) : [];
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO studio_projects
+         (id, name, description, aspect_ratio, default_model, shots_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        name,
+        (input.description ?? "").trim().slice(0, 400),
+        (input.aspectRatio ?? "16:9").trim() || "16:9",
+        (input.defaultModel ?? "qwen-image-2.1-turbo").trim() || "qwen-image-2.1-turbo",
+        JSON.stringify(shots),
+        existing?.created_at ?? now,
+        now
+      );
+    const row = this.db.query(`SELECT * FROM studio_projects WHERE id = ?`).get(id) as Record<string, unknown>;
+    return mapProjectRow(row);
+  }
+
+  deleteProject(id: string): boolean {
+    const res = this.db.query(`DELETE FROM studio_projects WHERE id = ?`).run(id);
+    return res.changes > 0;
   }
 
   recordOptimizerUsage(entry: {
@@ -1353,9 +1859,54 @@ export class HistoryStore {
   }
 }
 
+function mapStudioAssetRow(r: Record<string, unknown>): StudioAssetRecord {
+  const safeArr = (raw: unknown): string[] => {
+    try {
+      const parsed = JSON.parse(String(raw ?? "[]"));
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    kind: (String(r.kind || "character") as StudioAssetKind),
+    description: String(r.description ?? ""),
+    imageUrl: String(r.image_url ?? ""),
+    extraImages: safeArr(r.extra_images_json),
+    voiceId: r.voice_id ? String(r.voice_id) : null,
+    promptSnippet: String(r.prompt_snippet ?? ""),
+    tags: safeArr(r.tags_json),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+function mapProjectRow(r: Record<string, unknown>): ProjectRecord {
+  let shots: StoryboardShot[] = [];
+  try {
+    const parsed = JSON.parse(String(r.shots_json ?? "[]"));
+    if (Array.isArray(parsed)) shots = parsed as StoryboardShot[];
+  } catch {
+    shots = [];
+  }
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    description: String(r.description ?? ""),
+    aspectRatio: String(r.aspect_ratio ?? "16:9"),
+    defaultModel: String(r.default_model ?? "qwen-image-2.1-turbo"),
+    shots,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
 function mapRow(r: Record<string, unknown>): HistoryRecord {
   return {
     id: String(r.id),
+    parentId: r.parent_id ? String(r.parent_id) : null,
     source: r.source as HistoryRecord["source"],
     model: String(r.model),
     backend: String(r.backend),
@@ -1372,6 +1923,7 @@ function mapRow(r: Record<string, unknown>): HistoryRecord {
     refCount: Number(r.ref_count ?? 0),
     refFiles: JSON.parse(String(r.ref_files_json ?? "[]")),
     favorite: Boolean(r.favorite),
+    boardIds: [],
     files: JSON.parse(String(r.files_json ?? "[]")),
     items: (() => {
       try {

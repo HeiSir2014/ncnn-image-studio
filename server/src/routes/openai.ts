@@ -380,7 +380,25 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
 
         const effectiveSeed =
           typeof img.seed === "number" && Number.isSafeInteger(img.seed) && img.seed > 0 ? img.seed : itemSeed;
-        const url = saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat);
+        const cleanLora =
+          baseOptions.loraPath && !isInternalLora(path.basename(baseOptions.loraPath))
+            ? path.basename(baseOptions.loraPath)
+            : undefined;
+        const url = saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat, {
+          prompt,
+          negativePrompt: baseOptions.negativePrompt,
+          model: baseOptions.modelId,
+          width: outW,
+          height: outH,
+          steps: baseOptions.steps,
+          seed: effectiveSeed,
+          cfg: baseOptions.guidanceScale,
+          loraPath: cleanLora,
+          loraScale: cleanLora ? baseOptions.loraScale : undefined,
+          srScale,
+          srCreativity: srScale ? srCreativity : undefined,
+          backend: itemBackend,
+        });
         const fileName = url.slice(url.lastIndexOf("/") + 1);
         savedFileNames.push(fileName);
         savedItems.push({
@@ -571,6 +589,8 @@ interface OpenAIGenerateBody {
   sr_scale?: number;
   /** Optional Kandinsky-SR creativity (0..8, default 4) */
   sr_creativity?: number;
+  /** Optional lineage parent generation id */
+  parent_id?: string;
 }
 
 export async function handleOpenAIGenerations(
@@ -726,7 +746,21 @@ export async function handleOpenAIGenerations(
         return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
       }
     }
+    let inferredParentId = typeof body.parent_id === "string" && body.parent_id.trim() ? body.parent_id.trim() : undefined;
+    if (!inferredParentId && rawRefInputs.length > 0) {
+      for (const refInput of rawRefInputs) {
+        const m = refInput.match(/\/files\/([^/?#]+)$/);
+        if (m) {
+          const found = history.findByOutputFile(m[1]);
+          if (found) {
+            inferredParentId = found.id;
+            break;
+          }
+        }
+      }
+    }
     const jobId = history.startJob({
+      parentId: inferredParentId,
       source,
       model: preset.id,
       backend: cfg.backend,
@@ -869,8 +903,23 @@ export async function handleOpenAIGenerations(
       batchRun.backend = `${batchRun.backend}+ksr_x${srScale}`;
     }
 
+    const cleanGenLora = loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined;
     const savedUrls = batchRun.items.map((it) =>
-      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
+      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat, {
+        prompt: body.prompt!,
+        negativePrompt: body.negative_prompt,
+        model: preset.id,
+        width: finalWidth,
+        height: finalHeight,
+        steps,
+        seed: it.seed,
+        cfg: guidanceVal,
+        loraPath: cleanGenLora,
+        loraScale: cleanGenLora ? loraScale : undefined,
+        srScale,
+        srCreativity: srScale ? srCreativity : undefined,
+        backend: it.backend,
+      })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
     const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({
@@ -1108,7 +1157,24 @@ export async function handleOpenAIEdits(
         return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
       }
     }
+    let inferredEditParentId =
+      form.get("parent_id") && String(form.get("parent_id")).trim() ? String(form.get("parent_id")).trim() : undefined;
+    if (!inferredEditParentId) {
+      for (const entry of imageEntries) {
+        if (typeof entry === "string") {
+          const m = entry.match(/\/files\/([^/?#]+)$/);
+          if (m) {
+            const found = history.findByOutputFile(m[1]);
+            if (found) {
+              inferredEditParentId = found.id;
+              break;
+            }
+          }
+        }
+      }
+    }
     const jobId = history.startJob({
+      parentId: inferredEditParentId,
       source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
       model: preset.id,
       backend: cfg.backend,
@@ -1251,8 +1317,23 @@ export async function handleOpenAIEdits(
       batchRun.backend = `${batchRun.backend}+ksr_x${srScale}`;
     }
 
+    const cleanEditLora = loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined;
     const savedUrls = batchRun.items.map((it) =>
-      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
+      saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat, {
+        prompt,
+        negativePrompt: negVal,
+        model: preset.id,
+        width: finalWidth,
+        height: finalHeight,
+        steps,
+        seed: it.seed,
+        cfg: guidanceVal,
+        loraPath: cleanEditLora,
+        loraScale: cleanEditLora ? loraScale : undefined,
+        srScale,
+        srCreativity: srScale ? srCreativity : undefined,
+        backend: it.backend,
+      })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
     const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({

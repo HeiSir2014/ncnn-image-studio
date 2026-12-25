@@ -17,9 +17,17 @@
       var view = valid.indexOf(clean) >= 0 ? clean : (valid.indexOf(hash) >= 0 ? hash : "create");
       document.documentElement.dataset.view = view;
       try {
+        var qs = new URLSearchParams(location.search || "");
+        if (qs.get("embed") === "1") {
+          document.documentElement.classList.add("is-embedded");
+        }
+        var urlTheme = qs.get("theme");
         var savedPref = localStorage.getItem("qi-theme") || "system";
         var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-        var resolvedTheme = savedPref === "dark" || savedPref === "light" ? savedPref : (sysDark ? "dark" : "light");
+        var resolvedTheme =
+          urlTheme === "dark" || urlTheme === "light"
+            ? urlTheme
+            : (savedPref === "dark" || savedPref === "light" ? savedPref : (sysDark ? "dark" : "light"));
         document.documentElement.dataset.theme = resolvedTheme;
         document.documentElement.dataset.themePref = savedPref;
         var metaCs = document.querySelector('meta[name="color-scheme"]');
@@ -5697,6 +5705,13 @@
     @media (max-width: 960px) {
       .cutout-layout { grid-template-columns: 1fr; }
       .cutout-panel { position: static; }
+    }
+    html.is-embedded .sidebar,
+    html.is-embedded .mobile-topbar {
+      display: none;
+    }
+    html.is-embedded .shell {
+      grid-template-columns: 1fr;
     }
   </style>
 </head>

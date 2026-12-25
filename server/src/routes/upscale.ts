@@ -5,6 +5,7 @@ import type { ServerConfig } from "../config";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { UpscaleProgressEvent, UpscaleResult, UpscaleRunner, UpscaleScale } from "../types";
+import { embedPngMetadata } from "../png_info";
 import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
 
 const activeUpscaleCancelers = new Map<string, () => void>();
@@ -54,6 +55,8 @@ export async function handleImageUpscale(
   let rawFmt = "";
   let rawRespFmt = "";
   let parentPrompt = "";
+  let parentId: string | undefined;
+  let sourceImageRef = "";
 
   const resolveOpts = {
     allowLocalFiles: cfg.allowLocalRefFiles,
@@ -80,6 +83,7 @@ export async function handleImageUpscale(
     if (!imgRef) {
       return errorResponse("Missing required field: image_url (or image)", 400);
     }
+    sourceImageRef = imgRef;
     try {
       imageBuffer = await resolveImageInputToBuffer(imgRef, resolveOpts);
     } catch (e) {
@@ -89,10 +93,13 @@ export async function handleImageUpscale(
     rawCreativity = body.creativity;
     rawFmt = String(body.output_format ?? "").trim().toLowerCase();
     rawRespFmt = String(body.response_format ?? "").trim().toLowerCase();
+    if (typeof body.parent_id === "string" && body.parent_id.trim()) {
+      parentId = body.parent_id.trim();
+    }
     if (typeof body.prompt === "string" && body.prompt.trim()) {
       parentPrompt = body.prompt.trim();
-    } else if (typeof body.parent_id === "string" && body.parent_id.trim() && history) {
-      const parent = history.getById(body.parent_id.trim());
+    } else if (parentId && history) {
+      const parent = history.getById(parentId);
       if (parent?.prompt) parentPrompt = parent.prompt;
     }
   } else {
@@ -107,12 +114,14 @@ export async function handleImageUpscale(
     if (imageEntry instanceof Blob && imageEntry.size > 0) {
       imageBuffer = Buffer.from(await imageEntry.arrayBuffer());
     } else if (typeof imageUrlEntry === "string" && imageUrlEntry.trim()) {
+      sourceImageRef = imageUrlEntry.trim();
       try {
         imageBuffer = await resolveImageInputToBuffer(imageUrlEntry, resolveOpts);
       } catch (e) {
         return errorResponse(e instanceof Error ? e.message : String(e), 400);
       }
     } else if (typeof imageEntry === "string" && imageEntry.trim()) {
+      sourceImageRef = imageEntry.trim();
       try {
         imageBuffer = await resolveImageInputToBuffer(imageEntry, resolveOpts);
       } catch (e) {
@@ -127,10 +136,13 @@ export async function handleImageUpscale(
     rawRespFmt = String(form.get("response_format") ?? "").trim().toLowerCase();
     const rawPrompt = form.get("prompt");
     const rawParentId = form.get("parent_id");
+    if (typeof rawParentId === "string" && rawParentId.trim()) {
+      parentId = rawParentId.trim();
+    }
     if (typeof rawPrompt === "string" && rawPrompt.trim()) {
       parentPrompt = rawPrompt.trim();
-    } else if (typeof rawParentId === "string" && rawParentId.trim() && history) {
-      const parent = history.getById(rawParentId.trim());
+    } else if (parentId && history) {
+      const parent = history.getById(parentId);
       if (parent?.prompt) parentPrompt = parent.prompt;
     }
   }
@@ -173,9 +185,21 @@ export async function handleImageUpscale(
     ? `[超分 ${modeLabel} · 强度${creativity}] ${cleanSnippet}`
     : `[超分 ${modeLabel} · 强度${creativity}] Kandinsky-ImageSR-2.0-Flash 2B`;
 
+  if (!parentId && sourceImageRef && history) {
+    const fileMatch = sourceImageRef.match(/\/files\/([^/?#]+)$/);
+    if (fileMatch) {
+      const inferred = history.findByOutputFile(fileMatch[1]);
+      if (inferred) {
+        parentId = inferred.id;
+        if (!parentPrompt && inferred.prompt) parentPrompt = inferred.prompt;
+      }
+    }
+  }
+
   const refFiles = history ? history.saveRefBuffers([imageBuffer]) : [];
   history?.startJob({
     id: jobId,
+    parentId,
     source: "upscale",
     model: "kandinsky-sr-2b",
     backend: "kandinsky-sr",
@@ -219,9 +243,21 @@ export async function handleImageUpscale(
   const wallMs = Math.round(performance.now() - t0);
   fs.mkdirSync(cfg.staticDir, { recursive: true });
   const ext = outputFormat === "jpeg" ? "jpg" : outputFormat;
-  const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 10);
+  const finalBuf =
+    outputFormat === "png"
+      ? embedPngMetadata(result.data, {
+          prompt: cleanSnippet || displayPrompt,
+          model: "kandinsky-sr-2b",
+          width: result.width,
+          height: result.height,
+          srScale: scale,
+          srCreativity: creativity,
+          backend: result.workerId ? `kandinsky-sr@${result.workerId}` : "kandinsky-sr",
+        })
+      : result.data;
+  const hash = crypto.createHash("sha256").update(finalBuf).digest("hex").slice(0, 10);
   const outFile = `upscale_x${scale}_${Date.now()}_${hash}.${ext}`;
-  fs.writeFileSync(path.join(cfg.staticDir, outFile), result.data);
+  fs.writeFileSync(path.join(cfg.staticDir, outFile), finalBuf);
 
   const stageTimings = {
     visionMs: 0,

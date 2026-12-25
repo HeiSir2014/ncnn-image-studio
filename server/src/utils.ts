@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { fetchCachedExternalAsset, loadAssetManifest } from "./assets_catalog";
+import { embedPngMetadata, type PngGenerationMeta } from "./png_info";
 
 let defaultCorsOrigin = "http://127.0.0.1:8787";
 
@@ -431,12 +432,14 @@ export function saveGeneratedImage(
   staticDir: string,
   publicBaseUrl: string,
   data: Buffer,
-  ext: "png" | "jpeg" | "webp"
+  ext: "png" | "jpeg" | "webp",
+  pngMeta?: PngGenerationMeta
 ): string {
   fs.mkdirSync(staticDir, { recursive: true });
   const fileExt = ext === "jpeg" ? "jpg" : ext;
   const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${fileExt}`;
-  fs.writeFileSync(path.join(staticDir, filename), data);
+  const outBuf = ext === "png" && pngMeta ? embedPngMetadata(data, pngMeta) : data;
+  fs.writeFileSync(path.join(staticDir, filename), outBuf);
   return `${publicBaseUrl.replace(/\/$/, "")}/files/${filename}`;
 }
 

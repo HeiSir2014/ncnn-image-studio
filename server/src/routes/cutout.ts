@@ -9,7 +9,7 @@ import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils
 
 export type CutoutRunner = (options: CutoutOptions) => Promise<CutoutResult>;
 
-type CutoutResponseFormat = "binary" | "b64_json";
+type CutoutResponseFormat = "binary" | "b64_json" | "url";
 
 /**
  * Resolve response format via RFC 9110 Accept header negotiation when explicit
@@ -177,8 +177,10 @@ export async function handleImageCutout(
     responseFormat = "binary";
   } else if (rawRespFmt === "b64_json" || rawRespFmt === "json") {
     responseFormat = "b64_json";
+  } else if (rawRespFmt === "url") {
+    responseFormat = "url";
   } else {
-    return errorResponse("Invalid 'response_format': expected 'binary' or 'b64_json'", 400);
+    return errorResponse("Invalid 'response_format': expected 'binary', 'b64_json', or 'url'", 400);
   }
 
   const returnMask = rawMask === "1" || rawMask === "true";
@@ -232,31 +234,35 @@ export async function handleImageCutout(
 
   const wallMs = Math.round(performance.now() - t0);
   const inferMs = Math.round(result.timings.totalMs);
-  if (history) {
+  let savedCutoutFile: string | null = null;
+  if (history || responseFormat === "url") {
     try {
       fs.mkdirSync(cfg.staticDir, { recursive: true });
       const ext = result.contentType?.includes("webp") ? "webp" : result.contentType?.includes("jpeg") ? "jpg" : "png";
       const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 10);
       const outFile = `cutout_${Date.now()}_${hash}.${ext}`;
       fs.writeFileSync(path.join(cfg.staticDir, outFile), result.data);
-      const cutoutTimings = {
-        visionMs: 0,
-        textEncoderMs: 0,
-        vaeEncoderMs: 0,
-        transformerMs: inferMs,
-        vaeDecoderMs: 0,
-        totalMs: inferMs,
-      };
-      const backendTag = result.workerId ? `birefnet@${result.workerId}` : "birefnet";
-      history.completeJob(
-        jobId,
-        [outFile],
-        cutoutTimings,
-        result.workerId,
-        [{ file: outFile, seed: 0, timings: cutoutTimings, workerId: result.workerId, backend: backendTag }],
-        { width: result.width, height: result.height, backend: backendTag }
-      );
-      if (cfg.maxStorageMb > 0) history.enforceStorageQuota(cfg.maxStorageMb);
+      savedCutoutFile = outFile;
+      if (history) {
+        const cutoutTimings = {
+          visionMs: 0,
+          textEncoderMs: 0,
+          vaeEncoderMs: 0,
+          transformerMs: inferMs,
+          vaeDecoderMs: 0,
+          totalMs: inferMs,
+        };
+        const backendTag = result.workerId ? `birefnet@${result.workerId}` : "birefnet";
+        history.completeJob(
+          jobId,
+          [outFile],
+          cutoutTimings,
+          result.workerId,
+          [{ file: outFile, seed: 0, timings: cutoutTimings, workerId: result.workerId, backend: backendTag }],
+          { width: result.width, height: result.height, backend: backendTag }
+        );
+        if (cfg.maxStorageMb > 0) history.enforceStorageQuota(cfg.maxStorageMb);
+      }
     } catch {
       // ignore history persistence error so cutout response is never impacted
     }
@@ -294,17 +300,21 @@ export async function handleImageCutout(
     commonHeaders["X-Cutout-Worker"] = result.workerId;
   }
 
-  if (responseFormat === "b64_json") {
+  if (responseFormat === "b64_json" || responseFormat === "url") {
+    const fileUrl = savedCutoutFile ? `/files/${savedCutoutFile}` : undefined;
     return jsonResponse(
       {
         model: result.model || "birefnet_dynamic_ncnn_fp16",
+        history_id: jobId,
+        url: fileUrl,
+        data: fileUrl ? [{ url: fileUrl }] : [],
         width: result.width,
         height: result.height,
         content_type: result.contentType,
         foreground_ratio: Number(result.foregroundRatio.toFixed(4)),
         inference_ms: inferMs,
         timings_ms: result.timings,
-        b64_json: result.data.toString("base64"),
+        b64_json: responseFormat === "b64_json" ? result.data.toString("base64") : undefined,
         mask_b64: result.maskData ? result.maskData.toString("base64") : null,
       },
       200,
