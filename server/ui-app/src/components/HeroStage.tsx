@@ -7,11 +7,13 @@ import {
   Film,
   Grid2x2,
   ImagePlus,
+  Maximize2,
   Paintbrush,
   Scissors,
   Sparkles,
   Square,
   UserPlus,
+  X,
   ZoomIn,
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
@@ -27,6 +29,8 @@ interface HeroStageProps {
   onInspectPngInfo: (url: string) => void;
   onOpenCanvasEditor: (url: string) => void;
   onQuickSaveAsset: (url: string, promptHint: string) => void;
+  onOpenLightbox: () => void;
+  onClearStage: () => void;
 }
 
 export function HeroStage({
@@ -37,6 +41,8 @@ export function HeroStage({
   onInspectPngInfo,
   onOpenCanvasEditor,
   onQuickSaveAsset,
+  onOpenLightbox,
+  onClearStage,
 }: HeroStageProps) {
   const wb = useWorkbenchStore();
   const queue = useQueueStore();
@@ -203,10 +209,21 @@ export function HeroStage({
               前后卷帘
             </button>
           )}
+          {currentUrl && (
+            <button
+              type="button"
+              onClick={onOpenLightbox}
+              title="全屏放大检视（支持滚轮/双指缩放与左右切换）"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              <Maximize2 className="h-3 w-3" />
+              全屏放大
+            </button>
+          )}
           <button
             type="button"
             onClick={() => wb.setStage({ zoom2x: !wb.stage.zoom2x })}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            className={`hidden items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors sm:inline-flex ${
               wb.stage.zoom2x
                 ? "bg-[var(--accent)] text-white"
                 : "border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -227,14 +244,28 @@ export function HeroStage({
             <Grid2x2 className="h-3 w-3" />
             透明底
           </button>
+          {currentUrl && !isRunning && (
+            <button
+              type="button"
+              onClick={onClearStage}
+              aria-label="清空舞台"
+              title="清空当前舞台预览，回到干净创作状态"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--danger)]/40 hover:text-[var(--danger)]"
+            >
+              <X className="h-3 w-3" />
+              清空
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main optical viewport */}
+      {/* Main optical viewport (compact on mobile when clean/empty so prompt composer sits front-and-center) */}
       <div
-        className={`relative flex min-h-[38dvh] max-h-[54dvh] flex-1 items-center justify-center overflow-hidden p-3 sm:p-4 md:min-h-0 md:max-h-none ${
-          checker ? "bg-checker" : ""
-        }`}
+        className={`relative flex items-center justify-center overflow-hidden p-3 sm:p-4 md:min-h-0 md:max-h-none md:flex-1 ${
+          currentUrl || isRunning
+            ? "min-h-[38dvh] max-h-[54dvh] flex-1"
+            : "min-h-[150px] py-6 flex-1"
+        } ${checker ? "bg-checker" : ""}`}
         onMouseMove={(e) => {
           if (!wb.stage.zoom2x) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -309,7 +340,11 @@ export function HeroStage({
           <img
             src={resolveMediaUrl(currentUrl)}
             alt={activeRecord?.prompt || "Generated preview"}
-            className="max-h-full max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl transition-transform duration-150"
+            onClick={() => {
+              if (!wb.stage.zoom2x) onOpenLightbox();
+            }}
+            title="点击全屏放大检视细节"
+            className="max-h-full max-w-full cursor-zoom-in rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl transition-transform duration-150"
             style={
               wb.stage.zoom2x && loupePos
                 ? { transform: "scale(2)", transformOrigin: `${loupePos.x}% ${loupePos.y}%` }

@@ -35,6 +35,7 @@ import { api, resolveMediaUrl } from "../api/client";
 import type { GenerateRequestPayload, HealthResponse, HistoryRecord, ParsedPngInfo, StudioAssetRecord } from "../api/types";
 import { CanvasEditorModal } from "../components/CanvasEditorModal";
 import { HeroStage } from "../components/HeroStage";
+import { LightboxModal } from "../components/LightboxModal";
 import { LoraDrawerModal } from "../components/LoraDrawerModal";
 import { PngInfoModal } from "../components/PngInfoModal";
 import { RecipesModal } from "../components/RecipesModal";
@@ -89,6 +90,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [loraDrawerOpen, setLoraDrawerOpen] = useState(false);
   const [recipesOpen, setRecipesOpen] = useState(false);
   const [pngInfoOpen, setPngInfoOpen] = useState(false);
+  const [stageLightboxRecord, setStageLightboxRecord] = useState<HistoryRecord | null>(null);
   const [canvasEditorUrl, setCanvasEditorUrl] = useState<string | null>(null);
   const [canvasEditorOpen, setCanvasEditorOpen] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
@@ -156,6 +158,12 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     staleTime: 30_000,
   });
 
+  const { data: boardsData } = useQuery({
+    queryKey: ["boards"],
+    queryFn: () => api.listBoards(),
+    staleTime: 30_000,
+  });
+
   const studioAssets = assetsData?.items ?? [];
   const filteredMentions = useMemo(() => {
     const k = mentionQuery.trim().toLowerCase();
@@ -214,6 +222,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     [activePreset, wb.prompt, wb.loraPath, wb.loraScale, loras, wb.srScale, wb.srCreativity, wb.refImages.length]
   );
 
+  // Keep stage strictly clean on fresh visit; only show an image when explicitly generated, selected, or reused.
   const activeRecord = useMemo(() => {
     if (wb.stage.activeRecordId) {
       const found = recentHistory.find((r) => r.id === wb.stage.activeRecordId);
@@ -224,8 +233,52 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       const byFile = recentHistory.find((r) => r.files.includes(fname));
       if (byFile) return byFile;
     }
-    return recentHistory.find((r) => r.status === "done" && r.files.length > 0 && r.source !== "video" && r.source !== "tts") ?? null;
+    return null;
   }, [recentHistory, wb.stage.activeRecordId, wb.stage.activeImageUrl]);
+
+  const openStageLightbox = () => {
+    if (activeRecord) {
+      setStageLightboxRecord(activeRecord);
+      return;
+    }
+    if (wb.stage.activeImageUrl) {
+      const fname = wb.stage.activeImageUrl.replace(/^\/files\//, "");
+      setStageLightboxRecord({
+        id: wb.stage.activeRecordId ?? `stage-${fname}`,
+        source: "studio",
+        model: activePreset?.id ?? wb.model,
+        backend: "cluster",
+        prompt: wb.prompt || "工作台当前预览图",
+        negativePrompt: wb.negativePrompt || null,
+        width: outW,
+        height: outH,
+        steps: wb.steps ?? null,
+        batch: 1,
+        seed: wb.seed ? Number(wb.seed) : null,
+        loraPath: wb.loraPath ?? null,
+        loraScale: wb.loraPath ? wb.loraScale : null,
+        refCount: wb.refImages.length,
+        refFiles: [],
+        status: "done",
+        favorite: false,
+        parentId: wb.parentId,
+        boardIds: [],
+        workerId: null,
+        timings: null,
+        errorMessage: null,
+        files: [fname],
+        items: [
+          {
+            file: fname,
+            seed: wb.seed ? Number(wb.seed) : 0,
+            timings: { visionMs: 0, textEncoderMs: 0, transformerMs: 0, vaeEncoderMs: 0, vaeDecoderMs: 0, totalMs: 0 },
+          },
+        ],
+        createdAt: Date.now(),
+        finishedAt: Date.now(),
+      });
+    }
+  };
 
   const refTagFor = getRefTagSyntax(activePreset?.id ?? wb.model, activePreset?.family);
   const supportsNegative = activePreset?.capabilities.supportsNegativePrompt ?? false;
@@ -1313,6 +1366,16 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             setCanvasEditorOpen(true);
           }}
           onQuickSaveAsset={(url, hint) => void handleQuickSaveAsset(url, hint)}
+          onOpenLightbox={openStageLightbox}
+          onClearStage={() =>
+            wb.setStage({
+              activeRecordId: null,
+              activeImageUrl: null,
+              compareBeforeUrl: null,
+              compareMode: false,
+              zoom2x: false,
+            })
+          }
         />
 
         {/* Bottom Prompt Composer Dock */}
@@ -1936,6 +1999,62 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         sourceImageUrl={canvasEditorUrl}
         onExportAsRef={(url) => wb.addRefImage({ id: crypto.randomUUID(), url, name: "canvas-annotated.png" })}
         onExportAsControl={(url) => wb.patch({ controlImageUrl: url })}
+      />
+      <LightboxModal
+        record={stageLightboxRecord}
+        currentIndex={(() => {
+          if (!stageLightboxRecord) return undefined;
+          const doneList = recentImages.filter((r) => r.status === "done" && r.files.length > 0);
+          const idx = doneList.findIndex((x) => x.id === stageLightboxRecord.id);
+          return idx >= 0 ? idx + 1 : undefined;
+        })()}
+        totalCount={(() => {
+          const doneList = recentImages.filter((r) => r.status === "done" && r.files.length > 0);
+          return doneList.length > 0 ? doneList.length : undefined;
+        })()}
+        adjacentUrls={(() => {
+          const doneList = recentImages.filter((r) => r.status === "done" && r.files.length > 0);
+          if (!stageLightboxRecord || doneList.length < 2) return undefined;
+          const idx = doneList.findIndex((x) => x.id === stageLightboxRecord.id);
+          if (idx < 0) return undefined;
+          const prev = doneList[(idx - 1 + doneList.length) % doneList.length];
+          const next = doneList[(idx + 1) % doneList.length];
+          return [
+            prev?.files[0] ? `/files/${prev.files[0]}` : null,
+            next?.files[0] ? `/files/${next.files[0]}` : null,
+          ];
+        })()}
+        onClose={() => setStageLightboxRecord(null)}
+        onSelectRecord={(rec) => {
+          setStageLightboxRecord(rec);
+          if (rec.files[0]) {
+            wb.setStage({
+              activeRecordId: rec.id,
+              activeImageUrl: `/files/${rec.files[0]}`,
+              compareMode: false,
+            });
+          }
+        }}
+        onNavigate={(() => {
+          const doneList = recentImages.filter((r) => r.status === "done" && r.files.length > 0);
+          if (doneList.length <= 1) return undefined;
+          return (dir: -1 | 1) => {
+            if (!stageLightboxRecord) return;
+            const idx = doneList.findIndex((x) => x.id === stageLightboxRecord.id);
+            if (idx < 0) return;
+            const next = doneList[(idx + dir + doneList.length) % doneList.length];
+            setStageLightboxRecord(next);
+            if (next.files[0]) {
+              wb.setStage({
+                activeRecordId: next.id,
+                activeImageUrl: `/files/${next.files[0]}`,
+                compareMode: false,
+              });
+            }
+          };
+        })()}
+        boards={boardsData?.items ?? []}
+        upscaleAvailable={upscaleAvailable}
       />
     </div>
   );
