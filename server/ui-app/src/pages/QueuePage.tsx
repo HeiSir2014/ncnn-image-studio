@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
   Copy,
+  Download,
   Image as ImageIcon,
   Pause,
   PencilLine,
@@ -13,13 +15,16 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
-import type { HistoryRecord } from "../api/types";
+import type { HealthResponse, HistoryRecord } from "../api/types";
+import { LightboxModal } from "../components/LightboxModal";
+import { ModalDialog } from "../components/ModalDialog";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
-import { useQueueStore } from "../stores/queueStore";
+import { useQueueStore, type LocalQueueItem } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface QueuePageProps {
+  health?: HealthResponse;
   recentHistory: HistoryRecord[];
 }
 
@@ -33,11 +38,19 @@ const SOURCE_BADGES: Record<string, { label: string; cls: string }> = {
   tts: { label: "语音", cls: "bg-pink-500/15 text-pink-400" },
 };
 
-export function QueuePage({ recentHistory }: QueuePageProps) {
+export function QueuePage({ health, recentHistory }: QueuePageProps) {
   const queue = useQueueStore();
   const wb = useWorkbenchStore();
   const [livePreviewTick, setLivePreviewTick] = useState(0);
   const [statusFilter, setStatusFilter] = useState<"all" | "running" | "done" | "error">("all");
+  const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
+  const [mediaPreviewRecord, setMediaPreviewRecord] = useState<HistoryRecord | null>(null);
+
+  const { data: boardsData } = useQuery({
+    queryKey: ["boards"],
+    queryFn: () => api.listBoards(),
+    staleTime: 30_000,
+  });
 
   const hasRunning = Boolean(queue.runningId) || recentHistory.some((r) => r.status === "running");
 
@@ -47,9 +60,75 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
     return () => clearInterval(timer);
   }, [hasRunning]);
 
-  const filteredHistory = recentHistory
-    .filter((r) => (statusFilter === "all" ? true : r.status === statusFilter))
-    .slice(0, 60);
+  const filteredHistory = useMemo(
+    () =>
+      recentHistory
+        .filter((r) => (statusFilter === "all" ? true : r.status === statusFilter))
+        .slice(0, 60),
+    [recentHistory, statusFilter]
+  );
+
+  const previewableImages = useMemo(
+    () =>
+      filteredHistory.filter(
+        (r) => r.status === "done" && r.files.length > 0 && r.source !== "video" && r.source !== "tts"
+      ),
+    [filteredHistory]
+  );
+
+  const openLocalQueuePreview = (item: LocalQueueItem) => {
+    if (!item.outputUrls[0]) return;
+    const byId = item.serverJobId ? recentHistory.find((r) => r.id === item.serverJobId) : undefined;
+    const fname = item.outputUrls[0].slice(item.outputUrls[0].lastIndexOf("/") + 1);
+    const byFile = recentHistory.find((r) => r.files.includes(fname));
+    if (byId || byFile) {
+      setLightboxRecord(byId ?? byFile!);
+      return;
+    }
+    // Fallback ephemeral preview record before history SSE refreshes
+    const sizeMatch = item.payload.size?.match(/^(\d+)\s*x\s*(\d+)$/i);
+    setLightboxRecord({
+      id: item.serverJobId ?? item.id,
+      source: "studio",
+      model: item.payload.model,
+      backend: "cluster",
+      prompt: item.payload.prompt,
+      negativePrompt: item.payload.negative_prompt ?? null,
+      width: sizeMatch ? Number(sizeMatch[1]) : 1024,
+      height: sizeMatch ? Number(sizeMatch[2]) : 1024,
+      steps: item.payload.steps ?? null,
+      batch: item.payload.n ?? 1,
+      seed: item.payload.seed ?? null,
+      loraPath: item.payload.lora_path ?? null,
+      loraScale: item.payload.lora_scale ?? null,
+      refCount: item.payload.images?.length ?? 0,
+      refFiles: [],
+      status: "done",
+      favorite: false,
+      parentId: null,
+      boardIds: [],
+      workerId: null,
+      timings: null,
+      errorMessage: null,
+      files: item.outputUrls.map((u) => u.replace(/^\/files\//, "")),
+      items: item.outputUrls.map((u) => ({
+        file: u.replace(/^\/files\//, ""),
+        seed: item.payload.seed ?? 0,
+        timings: { visionMs: 0, textEncoderMs: 0, transformerMs: 0, vaeEncoderMs: 0, vaeDecoderMs: 0, totalMs: 0 },
+      })),
+      createdAt: item.createdAt,
+      finishedAt: item.finishedAt ?? item.createdAt,
+    });
+  };
+
+  const openClusterRecordPreview = (rec: HistoryRecord) => {
+    if (!rec.files[0]) return;
+    if (rec.source === "video" || rec.source === "tts") {
+      setMediaPreviewRecord(rec);
+    } else {
+      setLightboxRecord(rec);
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-5">
@@ -117,12 +196,7 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                   >
                     <button
                       type="button"
-                      onClick={() => {
-                        if (item.outputUrls[0]) {
-                          wb.setStage({ activeImageUrl: item.outputUrls[0], compareMode: false });
-                          wb.setRoute("workbench");
-                        }
-                      }}
+                      onClick={() => openLocalQueuePreview(item)}
                       className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
                     >
                       {previewUrl ? (
@@ -292,7 +366,7 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
           <div>
             <h2 className="text-base font-semibold text-[var(--ink-primary)]">集群任务实况流（含缩略图 · SSE 实时同步）</h2>
             <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-              鼠标悬停缩略图即刻放大预览原图，点击直接送回主舞台检视，支持实时取消与完整参数复用。
+              点击缩略图即刻在当前页弹出大图/视频/音频检视（悬停快速看原图），需要改图时再点「复用参数」返回工作台。
             </p>
           </div>
           <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
@@ -352,20 +426,7 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      if (firstFile && !isVideo && !isTts) {
-                        wb.setStage({
-                          activeRecordId: rec.id,
-                          activeImageUrl: `/files/${firstFile}`,
-                          compareMode: false,
-                        });
-                        wb.setRoute("workbench");
-                      } else if (isVideo) {
-                        wb.setRoute("video");
-                      } else if (isTts) {
-                        wb.setRoute("tts");
-                      }
-                    }}
+                    onClick={() => openClusterRecordPreview(rec)}
                     className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
                   >
                     {thumbUrl ? (
@@ -484,6 +545,86 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
           })}
         </div>
       </section>
+
+      {/* In-Place Lightbox Preview (stays right in Queue, never jumps away to Workbench) */}
+      <LightboxModal
+        record={lightboxRecord}
+        currentIndex={(() => {
+          if (!lightboxRecord) return undefined;
+          const idx = previewableImages.findIndex((x) => x.id === lightboxRecord.id);
+          return idx >= 0 ? idx + 1 : undefined;
+        })()}
+        totalCount={previewableImages.length > 0 ? previewableImages.length : undefined}
+        adjacentUrls={(() => {
+          if (!lightboxRecord || previewableImages.length < 2) return undefined;
+          const idx = previewableImages.findIndex((x) => x.id === lightboxRecord.id);
+          if (idx < 0) return undefined;
+          const prev = previewableImages[(idx - 1 + previewableImages.length) % previewableImages.length];
+          const next = previewableImages[(idx + 1) % previewableImages.length];
+          return [
+            prev?.files[0] ? `/files/${prev.files[0]}` : null,
+            next?.files[0] ? `/files/${next.files[0]}` : null,
+          ];
+        })()}
+        onClose={() => setLightboxRecord(null)}
+        onSelectRecord={(rec) => setLightboxRecord(rec)}
+        onNavigate={
+          previewableImages.length > 1
+            ? (dir) => {
+                if (!lightboxRecord) return;
+                const idx = previewableImages.findIndex((x) => x.id === lightboxRecord.id);
+                if (idx < 0) return;
+                const next = (idx + dir + previewableImages.length) % previewableImages.length;
+                setLightboxRecord(previewableImages[next]);
+              }
+            : undefined
+        }
+        boards={boardsData?.items ?? []}
+        upscaleAvailable={Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable)}
+      />
+
+      {/* In-Place Video / TTS Media Preview Modal for Queue */}
+      <ModalDialog
+        open={Boolean(mediaPreviewRecord)}
+        onClose={() => setMediaPreviewRecord(null)}
+        title={mediaPreviewRecord?.source === "video" ? "视频任务预览" : "语音任务预览"}
+        subtitle={mediaPreviewRecord ? `${mediaPreviewRecord.model}` : undefined}
+        widthClass="w-[min(94vw,760px)]"
+      >
+        {mediaPreviewRecord && mediaPreviewRecord.files[0] && (
+          <div className="space-y-3 p-4">
+            {mediaPreviewRecord.source === "video" ? (
+              <video
+                src={resolveMediaUrl(`/files/${mediaPreviewRecord.files[0]}`)}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[60dvh] w-full rounded-lg bg-black object-contain"
+              />
+            ) : (
+              <audio
+                src={resolveMediaUrl(`/files/${mediaPreviewRecord.files[0]}`)}
+                controls
+                autoPlay
+                className="w-full"
+              />
+            )}
+            <p className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--ink-primary)]">
+              {mediaPreviewRecord.prompt}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <a
+                href={resolveMediaUrl(`/files/${mediaPreviewRecord.files[0]}`)}
+                download
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                下载文件
+              </a>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 }

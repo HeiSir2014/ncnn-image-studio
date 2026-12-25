@@ -470,7 +470,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         if (f) void handleDropPngOnWorkbench(f);
       }}
     >
-      {/* LEFT PANE: Model & Pipeline Inspector (Slide-over Sheet < lg, Docked Sidebar >= lg) */}
+      {/* LEFT PANE: Model & Pipeline Inspector (Bottom Sheet < lg, Docked Sidebar >= lg) */}
       {mobileInspectorOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
@@ -481,25 +481,38 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         style={{ width: mobileInspectorOpen ? undefined : wb.leftPaneWidth }}
         className={`${
           mobileInspectorOpen
-            ? "fixed inset-y-0 left-0 z-50 flex w-[min(88dvw,360px)] shadow-2xl"
+            ? "mobile-bottom-sheet safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[86dvh] w-full rounded-t-2xl border-t border-[var(--border-strong)] shadow-2xl"
             : "hidden"
-        } h-full shrink-0 flex-col overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:shadow-none`}
+        } shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:h-full lg:max-h-none lg:rounded-none lg:border-r lg:border-t-0 lg:border-[var(--border-hairline)] lg:shadow-none`}
       >
-        {/* Mobile/Tablet Drawer Header */}
-        <div className="safe-top sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3 lg:hidden">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
-            <span className="text-sm font-semibold text-[var(--ink-primary)]">模型与参数设置</span>
+        {/* Mobile/Tablet Bottom Sheet Header with Thumb Handle */}
+        <div
+          className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 pb-3 pt-2 lg:hidden"
+          onTouchStart={(e) => {
+            (e.currentTarget as HTMLElement).dataset.dragY = String(e.touches[0]?.clientY ?? 0);
+          }}
+          onTouchEnd={(e) => {
+            const startY = Number((e.currentTarget as HTMLElement).dataset.dragY ?? 0);
+            const endY = e.changedTouches[0]?.clientY ?? startY;
+            if (endY - startY > 56) setMobileInspectorOpen(false);
+          }}
+        >
+          <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+              <span className="text-sm font-semibold text-[var(--ink-primary)]">模型与参数设置</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileInspectorOpen(false)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-semibold text-white"
+            >
+              完成
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileInspectorOpen(false)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-3 text-xs font-semibold text-[var(--accent)]"
-          >
-            完成
-          </button>
         </div>
-        <div className="space-y-4 p-3.5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5">
           {/* Quick Utility Row: Recipes + Playbooks + PNG Info */}
           <div className="grid grid-cols-3 gap-1.5">
             <button
@@ -1303,7 +1316,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         />
 
         {/* Bottom Prompt Composer Dock */}
-        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 sm:p-3.5">
+        <div className="relative shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 sm:p-3.5">
           {/* DeepSeek Word-Level Red/Green Diff Bar */}
           {wb.lastOptimizeDiff && (
             <div className="mb-2.5 space-y-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs">
@@ -1396,9 +1409,9 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
           )}
 
-          {/* Toolbar above Prompt Textarea */}
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+          {/* Toolbar above Prompt Textarea (Single clean horizontal strip on mobile, balanced split on desktop) */}
+          <div className="no-scrollbar mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-between sm:overflow-visible sm:pb-0">
+            <div className="flex shrink-0 items-center gap-1.5">
               {wb.refImages.map((slot, idx) => {
                 const tag = refTagFor(idx + 1);
                 return (
@@ -1406,129 +1419,64 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     key={slot.id}
                     type="button"
                     onClick={() => insertAtCursor(tag)}
-                    className="font-mono-num rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                    className="font-mono-num shrink-0 whitespace-nowrap rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
                   >
                     + {tag}
                   </button>
                 );
               })}
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMentionOpen((o) => !o)}
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                >
-                  <AtSign className="h-3 w-3" />
-                  @资产 ({studioAssets.length})
-                </button>
-                {mentionOpen && (
-                  <div className="absolute bottom-8 left-0 z-20 max-h-64 w-72 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-2xl">
-                    {filteredMentions.length === 0 ? (
-                      <div className="space-y-1.5 p-3 text-center text-xs text-[var(--ink-muted)]">
-                        <p>暂无匹配资产</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMentionOpen(false);
-                            wb.setRoute("assets");
-                          }}
-                          className="text-[var(--accent)] hover:underline"
-                        >
-                          前往资产库新建角色/场景卡 →
-                        </button>
-                      </div>
-                    ) : (
-                      filteredMentions.map((a) => (
-                        <button
-                          key={a.id}
-                          type="button"
-                          onClick={() => applyAssetMention(a)}
-                          className="flex w-full items-center gap-2 rounded-md p-1.5 text-left hover:bg-[var(--bg-hover)]"
-                        >
-                          <img
-                            src={resolveMediaUrl(a.imageUrl)}
-                            alt={a.name}
-                            className="h-8 w-8 shrink-0 rounded object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
-                              @{a.name}
-                            </div>
-                            <div className="truncate text-[10px] text-[var(--ink-muted)]">
-                              {a.promptSnippet || a.kind}
-                            </div>
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                aria-expanded={mentionOpen}
+                onClick={() => {
+                  setPromptHistoryOpen(false);
+                  setMentionOpen((o) => !o);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  mentionOpen
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                }`}
+              >
+                <AtSign className="h-3.5 w-3.5" />
+                <span>资产 ({studioAssets.length})</span>
+              </button>
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setPromptHistoryOpen((o) => !o)}
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                >
-                  <Clock className="h-3 w-3" />
-                  历史/收藏 ({wb.promptHistory.length})
-                </button>
-                {promptHistoryOpen && (
-                  <div className="absolute bottom-8 left-0 z-20 max-h-64 w-80 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-2xl">
-                    {wb.promptHistory.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-[var(--ink-muted)]">暂无历史提示词</p>
-                    ) : (
-                      wb.promptHistory.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-start gap-1.5 rounded px-2 py-1.5 hover:bg-[var(--bg-hover)]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => wb.togglePromptFavorite(item.id)}
-                            className={`mt-0.5 shrink-0 ${
-                              item.favorite ? "text-[var(--warn)]" : "text-[var(--ink-muted)]"
-                            }`}
-                            aria-label="收藏提示词"
-                          >
-                            <Star className={`h-3 w-3 ${item.favorite ? "fill-current" : ""}`} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              wb.patch({ prompt: item.text });
-                              setPromptHistoryOpen(false);
-                            }}
-                            className="line-clamp-2 flex-1 text-left text-xs text-[var(--ink-primary)]"
-                          >
-                            {item.text}
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                aria-expanded={promptHistoryOpen}
+                onClick={() => {
+                  setMentionOpen(false);
+                  setPromptHistoryOpen((o) => !o);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  promptHistoryOpen
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>历史/收藏 ({wb.promptHistory.length})</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <div className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--ink-muted)] sm:ml-auto">
               <label
-                className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 title="允许 DeepSeek 在遇到特定角色、地标或服饰时自动联网核实视觉细节"
               >
                 <input
                   type="checkbox"
                   checked={webSearch}
                   onChange={(e) => setWebSearch(e.target.checked)}
-                  className="h-3 w-3 accent-[var(--accent)]"
+                  className="h-3.5 w-3.5 accent-[var(--accent)]"
                 />
-                <Globe className="h-3 w-3 text-[var(--accent)]" />
+                <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
                 <span>联网常识</span>
               </label>
               <span
-                className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] ${
+                className={`font-mono-num shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] ${
                   promptMetrics.zone === "sweet"
                     ? "bg-[var(--ok-soft)] text-[var(--ok)]"
                     : promptMetrics.zone === "long"
@@ -1544,13 +1492,115 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   type="button"
                   onClick={() => wb.clearDraft()}
                   title="清空提示词、参考图与控图草稿"
-                  className="hover:text-[var(--ink-primary)]"
+                  className="shrink-0 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--danger)]/40 hover:text-[var(--danger)]"
                 >
                   清空草稿
                 </button>
               )}
             </div>
           </div>
+
+          {/* Full-width mobile-safe floating drawers for @资产 and 历史/收藏 (never clip off phone right edge) */}
+          {mentionOpen && (
+            <div className="absolute inset-x-2.5 bottom-full z-30 mb-1.5 max-h-64 overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-2xl sm:inset-x-auto sm:left-3.5 sm:w-80">
+              <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                <span>选择角色 / 场景资产</span>
+                <button
+                  type="button"
+                  onClick={() => setMentionOpen(false)}
+                  aria-label="关闭资产选择"
+                  className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {filteredMentions.length === 0 ? (
+                <div className="space-y-1.5 p-3 text-center text-xs text-[var(--ink-muted)]">
+                  <p>暂无匹配资产</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMentionOpen(false);
+                      wb.setRoute("assets");
+                    }}
+                    className="text-[var(--accent)] hover:underline"
+                  >
+                    前往资产库新建角色/场景卡 →
+                  </button>
+                </div>
+              ) : (
+                filteredMentions.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => applyAssetMention(a)}
+                    className="flex w-full items-center gap-2 rounded-lg p-1.5 text-left hover:bg-[var(--bg-hover)]"
+                  >
+                    <img
+                      src={resolveMediaUrl(a.imageUrl)}
+                      alt={a.name}
+                      className="h-9 w-9 shrink-0 rounded object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                        @{a.name}
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--ink-muted)]">
+                        {a.promptSnippet || a.kind}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {promptHistoryOpen && (
+            <div className="absolute inset-x-2.5 bottom-full z-30 mb-1.5 max-h-64 overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-2xl sm:inset-x-auto sm:left-3.5 sm:w-96">
+              <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                <span>历史提示词与收藏</span>
+                <button
+                  type="button"
+                  onClick={() => setPromptHistoryOpen(false)}
+                  aria-label="关闭历史记录"
+                  className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {wb.promptHistory.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[var(--ink-muted)]">暂无历史提示词</p>
+              ) : (
+                wb.promptHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-hover)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => wb.togglePromptFavorite(item.id)}
+                      className={`mt-0.5 shrink-0 ${
+                        item.favorite ? "text-[var(--warn)]" : "text-[var(--ink-muted)]"
+                      }`}
+                      aria-label="收藏提示词"
+                    >
+                      <Star className={`h-3.5 w-3.5 ${item.favorite ? "fill-current" : ""}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        wb.patch({ prompt: item.text });
+                        setPromptHistoryOpen(false);
+                      }}
+                      className="line-clamp-2 flex-1 text-left text-xs text-[var(--ink-primary)]"
+                    >
+                      {item.text}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
 
           {/* Prompt Style Quick Chips */}
           <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1630,7 +1680,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         />
       )}
 
-      {/* RIGHT PANE: Live Queue + Recent Filmstrip (Slide-over Drawer < xl, Collapsible Sidebar >= xl) */}
+      {/* RIGHT PANE: Live Queue + Recent Filmstrip (Bottom Sheet < xl, Collapsible Sidebar >= xl) */}
       {mobileFilmstripOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] xl:hidden"
@@ -1641,14 +1691,26 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         style={{ width: mobileFilmstripOpen ? undefined : wb.rightPaneWidth }}
         className={`${
           mobileFilmstripOpen
-            ? "fixed inset-y-0 right-0 z-50 flex w-[min(86dvw,340px)] shadow-2xl"
+            ? "mobile-bottom-sheet safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] w-full rounded-t-2xl border-t border-[var(--border-strong)] shadow-2xl"
             : wb.rightPaneCollapsed
               ? "hidden"
               : "hidden xl:flex"
-        } h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:static xl:z-auto xl:shadow-none`}
+        } shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] xl:static xl:z-auto xl:h-full xl:max-h-none xl:rounded-none xl:border-l xl:border-t-0 xl:border-[var(--border-hairline)] xl:shadow-none`}
       >
-        {/* Compact Queue Header */}
-        <div className="safe-top flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2.5">
+        {/* Compact Queue Header with Mobile Sheet Drag Handle */}
+        <div
+          className="shrink-0 border-b border-[var(--border-hairline)] px-3 pb-2.5 pt-2 xl:pt-2.5"
+          onTouchStart={(e) => {
+            (e.currentTarget as HTMLElement).dataset.dragY = String(e.touches[0]?.clientY ?? 0);
+          }}
+          onTouchEnd={(e) => {
+            const startY = Number((e.currentTarget as HTMLElement).dataset.dragY ?? 0);
+            const endY = e.changedTouches[0]?.clientY ?? startY;
+            if (endY - startY > 56) setMobileFilmstripOpen(false);
+          }}
+        >
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border-strong)] xl:hidden" />
+          <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-semibold text-[var(--ink-primary)]">队列与胶片条</span>
             {queue.items.filter((x) => x.status === "queued" || x.status === "running").length > 0 && (
@@ -1683,6 +1745,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             >
               <X className="h-4 w-4" />
             </button>
+          </div>
           </div>
         </div>
 

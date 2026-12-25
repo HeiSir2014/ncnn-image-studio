@@ -34,6 +34,7 @@ interface LightboxModalProps {
   record: HistoryRecord | null;
   currentIndex?: number;
   totalCount?: number;
+  adjacentUrls?: Array<string | null | undefined>;
   onClose: () => void;
   onSelectRecord: (rec: HistoryRecord) => void;
   onNavigate?: (dir: -1 | 1) => void;
@@ -54,6 +55,7 @@ export function LightboxModal({
   record,
   currentIndex,
   totalCount,
+  adjacentUrls,
   onClose,
   onSelectRecord,
   onNavigate,
@@ -77,11 +79,14 @@ export function LightboxModal({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
+  const [swipePhase, setSwipePhase] = useState<
+    "idle" | "dragging" | "snap-back" | "exiting-left" | "exiting-right" | "entering-from-right" | "entering-from-left"
+  >("idle");
   const [pinching, setPinching] = useState(false);
   const [backdrop, setBackdrop] = useState<BackdropTone>("dark");
   const [coverSaved, setCoverSaved] = useState(false);
 
-  // Multi-pointer refs for 2-finger pinch-to-zoom, 1-finger pan, swipe prev/next, and double-tap zoom
+  // Multi-pointer refs for 2-finger pinch-to-zoom, 1-finger pan, directional swipe prev/next, and double-tap zoom
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{
     dist: number;
@@ -95,12 +100,33 @@ export function LightboxModal({
   const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const hadPinchRef = useRef(false);
   const lastTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const pendingEnterRef = useRef<"entering-from-right" | "entering-from-left" | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
 
-  // Reset zoom/pan/swipe when switching record
   useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  // Preload adjacent prev/next full images so swipe transitions display instantaneously with zero flash
+  useEffect(() => {
+    if (!adjacentUrls || adjacentUrls.length === 0) return;
+    for (const url of adjacentUrls) {
+      if (!url) continue;
+      const img = new Image();
+      img.src = resolveMediaUrl(url);
+    }
+  }, [adjacentUrls]);
+
+  // Reset zoom/pan when switching record, and run smooth directional enter if arrived via swipe
+  useEffect(() => {
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    setSwipeX(0);
     setDragging(false);
     setPinching(false);
     pointersRef.current.clear();
@@ -111,6 +137,21 @@ export function LightboxModal({
     setCompareRefIdx(null);
     setShowRawRef(false);
     setCoverSaved(false);
+
+    const enterDir = pendingEnterRef.current;
+    pendingEnterRef.current = null;
+    if (enterDir) {
+      setSwipePhase(enterDir);
+      setSwipeX(enterDir === "entering-from-right" ? 42 : -42);
+      const raf = requestAnimationFrame(() => {
+        setSwipePhase("snap-back");
+        setSwipeX(0);
+      });
+      return () => cancelAnimationFrame(raf);
+    } else {
+      setSwipePhase("idle");
+      setSwipeX(0);
+    }
   }, [record?.id]);
 
   // Keyboard navigation & zoom inside Lightbox (ArrowLeft / ArrowRight / + / - / 0)
@@ -448,6 +489,7 @@ export function LightboxModal({
                   const dx = e.clientX - swipeStartRef.current.x;
                   const dy = e.clientY - swipeStartRef.current.y;
                   if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+                    setSwipePhase("dragging");
                     setSwipeX(dx);
                   }
                 }
@@ -486,8 +528,16 @@ export function LightboxModal({
                     Math.abs(dx) > Math.abs(dy) &&
                     (Math.abs(dx) > 54 || (Math.abs(dx) > 28 && dt < 240))
                   ) {
-                    setSwipeX(0);
-                    onNavigate(dx < 0 ? 1 : -1);
+                    const dir: -1 | 1 = dx < 0 ? 1 : -1;
+                    // Animate current photo OUT in the exact swipe direction (never snap back to center!)
+                    setSwipePhase(dir === 1 ? "exiting-left" : "exiting-right");
+                    setSwipeX(dir === 1 ? -320 : 320);
+                    pendingEnterRef.current = dir === 1 ? "entering-from-right" : "entering-from-left";
+                    if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+                    exitTimerRef.current = window.setTimeout(() => {
+                      exitTimerRef.current = null;
+                      onNavigate(dir);
+                    }, 110);
                     return;
                   }
                   // Touch double-tap zoom toggle (1x <-> 2x) at any zoom level
@@ -503,6 +553,7 @@ export function LightboxModal({
                     }
                   }
                 }
+                setSwipePhase("snap-back");
                 setSwipeX(0);
               }
             }}
@@ -515,6 +566,7 @@ export function LightboxModal({
               if (pointersRef.current.size === 0) {
                 swipeStartRef.current = null;
                 setDragging(false);
+                setSwipePhase("snap-back");
                 setSwipeX(0);
               }
             }}
@@ -554,11 +606,21 @@ export function LightboxModal({
               </div>
             ) : (
               <img
+                key={`${record.id}:${safeIdx}:${showRawRef ? "raw" : "out"}`}
                 src={resolveMediaUrl(stageUrl)}
                 alt={showRawRef ? "参考原图" : record.prompt}
                 draggable={false}
                 style={{
                   transform: `translate(${pan.x + swipeX}px, ${pan.y}px) scale(${zoom})`,
+                  opacity:
+                    swipePhase === "exiting-left" ||
+                    swipePhase === "exiting-right" ||
+                    swipePhase === "entering-from-right" ||
+                    swipePhase === "entering-from-left"
+                      ? 0
+                      : swipePhase === "dragging"
+                        ? Math.max(0.55, 1 - Math.abs(swipeX) / 480)
+                        : 1,
                   cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
                 }}
                 onDoubleClick={() => {
@@ -566,7 +628,15 @@ export function LightboxModal({
                   setPan({ x: 0, y: 0 });
                 }}
                 className={`max-h-[64dvh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl ${
-                  dragging || pinching || swipeX !== 0 ? "" : "transition-transform duration-150"
+                  dragging ||
+                  pinching ||
+                  swipePhase === "dragging" ||
+                  swipePhase === "entering-from-right" ||
+                  swipePhase === "entering-from-left"
+                    ? ""
+                    : swipePhase === "exiting-left" || swipePhase === "exiting-right"
+                      ? "transition-[transform,opacity] duration-110 ease-out"
+                      : "transition-[transform,opacity] duration-150 ease-out"
                 }`}
               />
             )}

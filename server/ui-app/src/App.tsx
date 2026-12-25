@@ -27,6 +27,7 @@ import {
 import { api, resolveMediaUrl, setUnauthorizedHandler } from "./api/client";
 import { AuthGate } from "./components/AuthGate";
 import { CommandPalette } from "./components/CommandPalette";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FloatingDirector } from "./components/FloatingDirector";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ToastViewport } from "./components/ToastViewport";
@@ -417,31 +418,33 @@ export function App() {
       </header>
 
       {/* Main Active Native Workspace */}
-      <Suspense
-        fallback={
-          <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-[var(--ink-muted)]">
-            加载工作区中…
-          </div>
-        }
-      >
-        {wb.route === "workbench" && (
-          <WorkbenchPage health={health} recentHistory={historyQuery.data?.items ?? []} />
-        )}
-        {wb.route === "gallery" && <GalleryPage health={health} />}
-        {wb.route === "assets" && <AssetsPage />}
-        {wb.route === "video" && (
-          <VideoPage health={health} recentHistory={historyQuery.data?.items ?? []} />
-        )}
-        {wb.route === "storyboard" && <StoryboardPage health={health} />}
-        {wb.route === "tts" && <TtsPage recentHistory={historyQuery.data?.items ?? []} />}
-        {wb.route === "cutout" && <CutoutPage health={health} />}
-        {wb.route === "matrix" && <MatrixPage health={health} />}
-        {wb.route === "queue" && <QueuePage recentHistory={historyQuery.data?.items ?? []} />}
-        {wb.route === "nodes" && <NodesPage />}
-        {wb.route === "settings" && <SettingsPage />}
-        {wb.route === "docs" && <DocsPage />}
-        {wb.route === "legacy-3dbox" && <Stage3DPage theme={resolved} />}
-      </Suspense>
+      <ErrorBoundary resetKey={wb.route} onBackHome={() => wb.setRoute("workbench")}>
+        <Suspense
+          fallback={
+            <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-[var(--ink-muted)]">
+              加载工作区中…
+            </div>
+          }
+        >
+          {wb.route === "workbench" && (
+            <WorkbenchPage health={health} recentHistory={historyQuery.data?.items ?? []} />
+          )}
+          {wb.route === "gallery" && <GalleryPage health={health} />}
+          {wb.route === "assets" && <AssetsPage />}
+          {wb.route === "video" && (
+            <VideoPage health={health} recentHistory={historyQuery.data?.items ?? []} />
+          )}
+          {wb.route === "storyboard" && <StoryboardPage health={health} />}
+          {wb.route === "tts" && <TtsPage recentHistory={historyQuery.data?.items ?? []} />}
+          {wb.route === "cutout" && <CutoutPage health={health} />}
+          {wb.route === "matrix" && <MatrixPage health={health} />}
+          {wb.route === "queue" && <QueuePage health={health} recentHistory={historyQuery.data?.items ?? []} />}
+          {wb.route === "nodes" && <NodesPage />}
+          {wb.route === "settings" && <SettingsPage />}
+          {wb.route === "docs" && <DocsPage />}
+          {wb.route === "legacy-3dbox" && <Stage3DPage theme={resolved} />}
+        </Suspense>
+      </ErrorBoundary>
 
       {/* Mobile & iPad Portrait Thumb-Reachable Bottom Tab Bar */}
       <nav

@@ -483,8 +483,43 @@ export const api = {
     return requestJson(`/api/dashboard${qs ? `?${qs}` : ""}`);
   },
 
-  getRecentLogs(limit = 120): Promise<Array<{ ts?: string; level?: string; scope?: string; msg?: string }>> {
-    return requestJson(`/api/logs/recent?limit=${limit}`);
+  getRecentLogs(
+    limit = 120,
+    level?: "debug" | "info" | "warn" | "error"
+  ): Promise<{
+    file?: string;
+    items: Array<{
+      ts?: string;
+      tsMs?: number;
+      level?: string;
+      source?: string;
+      tag?: string;
+      scope?: string;
+      msg?: string;
+    }>;
+  }> {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (level) qs.set("level", level);
+    return requestJson(`/api/logs/recent?${qs.toString()}`).then((raw) => {
+      if (Array.isArray(raw)) {
+        return { items: raw };
+      }
+      if (raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)) {
+        return raw as {
+          file?: string;
+          items: Array<{
+            ts?: string;
+            tsMs?: number;
+            level?: string;
+            source?: string;
+            tag?: string;
+            scope?: string;
+            msg?: string;
+          }>;
+        };
+      }
+      return { items: [] };
+    });
   },
 
   getSettings(): Promise<SettingsResponse> {

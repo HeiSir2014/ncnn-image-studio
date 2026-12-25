@@ -16,6 +16,7 @@ export function NodesPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"nodes" | "analytics" | "logs">("nodes");
   const [range, setRange] = useState<"7d" | "30d" | "90d" | "all">("30d");
+  const [logLevel, setLogLevel] = useState<"" | "info" | "warn" | "error">("");
   const [busyWorker, setBusyWorker] = useState<string | null>(null);
 
   const clusterQuery = useQuery({
@@ -31,8 +32,8 @@ export function NodesPage() {
   });
 
   const logsQuery = useQuery({
-    queryKey: ["logs-recent"],
-    queryFn: () => api.getRecentLogs(120),
+    queryKey: ["logs-recent", logLevel],
+    queryFn: () => api.getRecentLogs(200, logLevel || undefined),
     enabled: tab === "logs",
     refetchInterval: tab === "logs" ? 5_000 : false,
   });
@@ -365,14 +366,62 @@ export function NodesPage() {
         )}
 
         {tab === "logs" && (
-          <div className="mx-auto max-w-6xl rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3">
-            <div className="max-h-[72vh] space-y-1 overflow-auto font-mono-num text-[11px]">
-              {(logsQuery.data ?? []).length === 0 ? (
-                <p className="py-8 text-center text-[var(--ink-muted)]">暂无最近日志</p>
+          <div className="mx-auto max-w-6xl space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-[var(--ink-primary)]">实时系统日志</span>
+                {logsQuery.data?.file && (
+                  <span className="font-mono-num rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                    {logsQuery.data.file}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: "", label: "全部" },
+                    { id: "info", label: "INFO+" },
+                    { id: "warn", label: "WARN+" },
+                    { id: "error", label: "ERROR" },
+                  ] as const
+                ).map((lv) => (
+                  <button
+                    key={lv.id || "all"}
+                    type="button"
+                    onClick={() => setLogLevel(lv.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                      logLevel === lv.id
+                        ? "bg-[var(--accent)] text-white"
+                        : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+                    }`}
+                  >
+                    {lv.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => void logsQuery.refetch()}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                >
+                  <RefreshCw className={`h-3 w-3 ${logsQuery.isFetching ? "animate-spin" : ""}`} />
+                  刷新
+                </button>
+              </div>
+            </div>
+            {logsQuery.isError && (
+              <div className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                加载日志失败：{logsQuery.error instanceof Error ? logsQuery.error.message : String(logsQuery.error)}
+              </div>
+            )}
+            <div className="max-h-[70vh] space-y-1 overflow-auto font-mono-num text-[11px]">
+              {(logsQuery.data?.items ?? []).length === 0 ? (
+                <p className="py-8 text-center text-[var(--ink-muted)]">
+                  {logsQuery.isLoading ? "加载系统日志中…" : "暂无最近日志"}
+                </p>
               ) : (
-                (logsQuery.data ?? []).map((entry, idx) => (
+                (logsQuery.data?.items ?? []).map((entry, idx) => (
                   <div
-                    key={idx}
+                    key={`${entry.tsMs ?? idx}-${idx}`}
                     className="flex gap-2 border-b border-[var(--border-hairline)]/50 py-1 last:border-none"
                   >
                     <span className="shrink-0 text-[var(--ink-muted)]">{entry.ts?.slice(11, 19) ?? ""}</span>
@@ -387,7 +436,9 @@ export function NodesPage() {
                     >
                       {(entry.level ?? "info").toUpperCase()}
                     </span>
-                    <span className="shrink-0 text-[var(--ink-secondary)]">[{entry.scope ?? "app"}]</span>
+                    <span className="shrink-0 text-[var(--ink-secondary)]">
+                      [{entry.tag ?? entry.scope ?? entry.source ?? "app"}]
+                    </span>
                     <span className="break-all text-[var(--ink-primary)]">{entry.msg ?? JSON.stringify(entry)}</span>
                   </div>
                 ))

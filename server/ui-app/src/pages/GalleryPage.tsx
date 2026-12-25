@@ -579,6 +579,17 @@ export function GalleryPage({ health }: GalleryPageProps) {
           lightboxRecord ? Math.max(0, items.findIndex((x) => x.id === lightboxRecord.id)) + 1 : undefined
         }
         totalCount={items.length}
+        adjacentUrls={(() => {
+          if (!lightboxRecord || items.length < 2) return undefined;
+          const idx = items.findIndex((x) => x.id === lightboxRecord.id);
+          if (idx < 0) return undefined;
+          const prev = items[(idx - 1 + items.length) % items.length];
+          const next = items[(idx + 1) % items.length];
+          return [
+            prev?.files[0] ? `/files/${prev.files[0]}` : null,
+            next?.files[0] ? `/files/${next.files[0]}` : null,
+          ];
+        })()}
         onClose={() => setLightboxRecord(null)}
         onSelectRecord={(rec) => setLightboxRecord(rec)}
         onNavigate={(dir) => {

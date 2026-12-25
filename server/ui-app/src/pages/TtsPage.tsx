@@ -185,7 +185,7 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      {/* Left Voice Library Sidebar (Slide-over Sheet < lg, Docked Sidebar >= lg) */}
+      {/* Left Voice Library Sidebar (Bottom Sheet < lg, Docked Sidebar >= lg) */}
       {mobileVoicesOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
@@ -195,11 +195,23 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
       <aside
         className={`${
           mobileVoicesOpen
-            ? "fixed inset-y-0 left-0 z-50 flex w-[min(86dvw,320px)] shadow-2xl"
+            ? "mobile-bottom-sheet safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] w-full rounded-t-2xl border-t border-[var(--border-strong)] shadow-2xl"
             : "hidden"
-        } shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:w-76 lg:shadow-none`}
+        } shrink-0 flex-col overflow-hidden bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:w-76 lg:max-h-none lg:rounded-none lg:border-r lg:border-t-0 lg:border-[var(--border-hairline)] lg:shadow-none`}
       >
-        <div className="safe-top flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+        <div
+          className="shrink-0 border-b border-[var(--border-hairline)] px-4 pb-3 pt-2 lg:pt-3"
+          onTouchStart={(e) => {
+            (e.currentTarget as HTMLElement).dataset.dragY = String(e.touches[0]?.clientY ?? 0);
+          }}
+          onTouchEnd={(e) => {
+            const startY = Number((e.currentTarget as HTMLElement).dataset.dragY ?? 0);
+            const endY = e.changedTouches[0]?.clientY ?? startY;
+            if (endY - startY > 56) setMobileVoicesOpen(false);
+          }}
+        >
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border-strong)] lg:hidden" />
+          <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Mic className="h-4 w-4 text-[var(--accent)]" />
             <span className="text-xs font-semibold">音色与声纹库</span>
@@ -215,10 +227,11 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
             <button
               type="button"
               onClick={() => setMobileVoicesOpen(false)}
-              className="rounded-md border border-[var(--border-hairline)] px-2 py-1 text-xs text-[var(--ink-secondary)] lg:hidden"
+              className="rounded-lg bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-white lg:hidden"
             >
               完成
             </button>
+          </div>
           </div>
         </div>
 
