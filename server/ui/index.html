@@ -7387,7 +7387,7 @@
                   <tbody>
                     <tr><td><code>image_url</code> / <code>image</code></td><td>string / file (必填)</td><td>-</td><td>支持零重复上传服务端路径（<code>/files/&lt;name&gt;</code>、<code>/files/refs/&lt;name&gt;</code>）、Data URL、HTTP(S) URL 或 Multipart 文件上传</td></tr>
                     <tr><td><code>scale</code></td><td>integer</td><td><code>2</code></td><td><code>1</code>（原分辨率细节精修，去塑料感/提发丝与皮肤微纹理）、<code>2</code>（推荐 2× 高清放大）、<code>4</code>（4× 放大，仅建议小图 <code>≤ 512px</code> 使用）</td></tr>
-                    <tr><td><code>creativity</code></td><td>integer (0..8)</td><td><code>4</code></td><td>纹理重建强度：<code>0–2</code> 保守忠实（海报文字/Logo）、<code>3–4</code> 均衡人像与写实默认、<code>5–6</code> 强织物/发丝/自然纹理、<code>7–8</code> 极致重绘</td></tr>
+                    <tr><td><code>creativity</code></td><td>integer (0..8)</td><td><code>4</code></td><td>纹理重建强度（按题材选）：<code>0–1</code> 纯 2D 赛璐璐平涂与小号文字防加噪、<code>2</code> 实测黄金甜点（写实人像/汉服/电商 KV/3D/厚涂极清无换脸）、<code>3–4</code> 更丰富肤质/胶片颗粒默认档、<code>5–6</code> 强织物/自然纹理、<code>7–8</code> 重度糊图重绘</td></tr>
                     <tr><td><code>output_format</code></td><td>string</td><td><code>png</code></td><td>输出格式：<code>png</code>（默认无损） / <code>jpeg</code> / <code>webp</code></td></tr>
                     <tr><td><code>response_format</code></td><td>string</td><td><code>url</code></td><td><code>url</code>（返回 URL + <code>ref_file</code> + 耗时）、<code>b64_json</code>（附带 Base64）或 <code>binary</code>（直出图片二进制流）</td></tr>
                     <tr><td><code>parent_id</code></td><td>string (可选)</td><td>-</td><td>关联原历史作品 ID，自动继承提示词并在作品库关联原图，开箱即支持前后拉帘对比</td></tr>
@@ -7396,7 +7396,7 @@
                 </table>
                 <div class="doc-callout">
                   💡 <strong>Agent &amp; 创作者最佳实践</strong>：<br>
-                  ① <strong>两步零重复上传（推荐）</strong>：先正常抽卡生成 <code>~1MP</code> 图（如 <code>736×1280</code> / <code>896×1184</code>），挑中满意成图后直接用 <code>image_url: "/files/&lt;file&gt;"</code> 调用 <code>POST /v1/images/upscale</code>（<code>scale: 2, creativity: 4</code>），省时且自动留存原图供拉帘对比。<br>
+                  ① <strong>两步零重复上传（推荐）</strong>：先正常抽卡生成 <code>~1MP</code> 图（如 <code>736×1280</code> / <code>896×1184</code>），挑中满意成图后直接用 <code>image_url: "/files/&lt;file&gt;"</code> 调用 <code>POST /v1/images/upscale</code>（写实/电商/3D/厚涂推荐 <code>scale: 2, creativity: 2</code>，纯 2D 赛璐璐平涂或密集小字推荐 <code>creativity: 0~1</code>），省时且自动留存原图供拉帘对比。<br>
                   ② <strong>按输入尺寸选倍率</strong>：<code>≤ 512px</code> 小图用 <code>scale: 4</code>；标准 <code>1MP</code> 成图用 <code>scale: 2</code>（出 2K–4MP 极清图）；已是 <code>2MP / 2K</code>（如 <code>1152×1728</code>）的成图优先用 <code>scale: 1</code> 去磨皮提毛孔发丝质感，避免盲目 <code>×2</code> 产生 8–16MP 巨图拉长解码耗时。<br>
                   ③ <strong>保留焦外虚化 &amp; 零偏色</strong>：5 层小波色彩校正锁死原图影调，不会把浅景深背景拉硬，适合人像、古装剧照与商业产品图。
                 </div>
