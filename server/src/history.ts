@@ -43,6 +43,8 @@ export interface HistoryRecord {
   steps: number | null;
   seed: number | null;
   batch: number;
+  loraPath: string | null;
+  loraScale: number | null;
   refCount: number;
   refFiles: string[];
   favorite: boolean;
@@ -164,6 +166,12 @@ export class HistoryStore {
     if (!colNames.has("media_pruned")) {
       this.db.exec(`ALTER TABLE generations ADD COLUMN media_pruned INTEGER NOT NULL DEFAULT 0`);
     }
+    if (!colNames.has("lora_path")) {
+      this.db.exec(`ALTER TABLE generations ADD COLUMN lora_path TEXT`);
+    }
+    if (!colNames.has("lora_scale")) {
+      this.db.exec(`ALTER TABLE generations ADD COLUMN lora_scale REAL`);
+    }
     // Recover any stale running jobs left over from an unexpected process crash
     this.db
       .query(`UPDATE generations SET status = 'error', error_message = 'Interrupted by server restart', finished_at = ? WHERE status = 'running'`)
@@ -200,15 +208,21 @@ export class HistoryStore {
     steps?: number;
     seed?: number;
     batch: number;
+    loraPath?: string;
+    loraScale?: number;
     refCount: number;
     refFiles?: string[];
   }): string {
     const id = input.id?.trim() || crypto.randomUUID();
+    const storedLoraPath = input.loraPath ? path.basename(input.loraPath) : null;
+    const storedLoraScale = storedLoraPath && typeof input.loraScale === "number" && Number.isFinite(input.loraScale)
+      ? input.loraScale
+      : null;
     this.db
       .query(
         `INSERT OR REPLACE INTO generations
-         (id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, ref_count, ref_files_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
+         (id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, lora_path, lora_scale, ref_count, ref_files_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
       )
       .run(
         id,
@@ -223,6 +237,8 @@ export class HistoryStore {
         input.steps ?? null,
         input.seed ?? null,
         input.batch,
+        storedLoraPath,
+        storedLoraScale,
         input.refCount,
         JSON.stringify(input.refFiles ?? []),
         Date.now()
@@ -1351,6 +1367,8 @@ function mapRow(r: Record<string, unknown>): HistoryRecord {
     steps: r.steps !== null && r.steps !== undefined ? Number(r.steps) : null,
     seed: r.seed !== null && r.seed !== undefined ? Number(r.seed) : null,
     batch: Number(r.batch ?? 1),
+    loraPath: r.lora_path ? String(r.lora_path) : null,
+    loraScale: r.lora_scale !== null && r.lora_scale !== undefined ? Number(r.lora_scale) : null,
     refCount: Number(r.ref_count ?? 0),
     refFiles: JSON.parse(String(r.ref_files_json ?? "[]")),
     favorite: Boolean(r.favorite),

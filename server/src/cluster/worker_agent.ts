@@ -1214,6 +1214,8 @@ export class WorkerAgent {
         steps: job.steps,
         seed: job.seed,
         batch: job.batch,
+        loraPath: job.loraPath ? path.basename(job.loraPath) : undefined,
+        loraScale: job.loraPath ? (job.loraScale ?? preset.defaultLoraScale) : undefined,
         refCount: refs.length,
         refFiles,
       });

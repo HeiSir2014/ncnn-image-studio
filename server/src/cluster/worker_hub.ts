@@ -1145,7 +1145,7 @@ export class WorkerHub {
 
     const plans: PlanCandidate[] = [];
 
-    // 1. Evaluate full workers (e.g. 16GB+ dedicated full GPUs, or denoise+full fallback when no encoder is online)
+    // 1. Evaluate full workers (e.g. 16GB+ dedicated full GPUs, or dual-role encode+full / denoise+full fallbacks)
     for (const w of fullWorkers) {
       const hasSameLanEncoder =
         w.workerRoles.includes("denoise") &&
@@ -1156,6 +1156,18 @@ export class WorkerHub {
         // Dual-role denoise+full workers (e.g. 12GB GPUs) keep `full` strictly as a fallback
         // when no same-LAN encoder is online (offline or moved to another network) or when
         // the encoder stage fails; never run `full` while a same-LAN encoder is available.
+        continue;
+      }
+      const hasSameLanDenoiser =
+        w.workerRoles.includes("encode") &&
+        denoiseWorkers.some(
+          (d) => d.workerId !== w.workerId && Boolean(w.lanGroup) && d.lanGroup === w.lanGroup
+        );
+      if (hasSameLanDenoiser) {
+        // Symmetrical guard for dual-role encode+full workers (e.g. Apple Silicon unified-memory
+        // node paired with a discrete LAN GPU): stay dedicated to fast encoding while a same-LAN
+        // denoiser can handle the requested model + LoRA, and automatically fail over to `full`
+        // whenever that denoiser is offline, reconnecting, draining, or missing the model/LoRA.
         continue;
       }
       let eta = this.estimateWorkerEtaMs(w, modelId);
@@ -1231,13 +1243,30 @@ export class WorkerHub {
     return best;
   }
 
+  private canSessionExecutePreset(s: WorkerSession, presetId: string, activeSessions: WorkerSession[]): boolean {
+    if (s.workerRoles.includes("full")) return true;
+    if (!s.workerRoles.includes("denoise")) return false;
+    const family = this.getModelFamily(s, presetId);
+    if (family !== "qwen-image-2.1" && family !== "flux3") return false;
+    return activeSessions.some(
+      (e) =>
+        e.workerId !== s.workerId &&
+        e.workerRoles.includes("encode") &&
+        (e.presets.length === 0 || e.presets.some((p) => p.id.toLowerCase() === presetId.toLowerCase()))
+    );
+  }
+
   listPresets(fallback: EngineDescriptor[]): EngineDescriptor[] {
     const seen = new Map<string, EngineDescriptor>();
-    // Prefer presets from online, non-draining workers so unavailable exclusive models don't appear selectable
+    // Prefer presets from online, non-draining workers that can actually execute the model
+    // (exclude encode-only workers when no denoise/full partner is online for that preset).
     const activeSessions = [...this.sessions.values()].filter((s) => s.state === "online" && !s.draining);
     const sourceSessions = activeSessions.length > 0 ? activeSessions : [...this.sessions.values()];
     for (const s of sourceSessions) {
       for (const p of s.presets) {
+        if (activeSessions.length > 0 && !this.canSessionExecutePreset(s, p.id, activeSessions)) {
+          continue;
+        }
         if (!seen.has(p.id)) {
           seen.set(p.id, {
             id: p.id,
@@ -1339,10 +1368,11 @@ export class WorkerHub {
           .flatMap((w) => w.availableLoras || [])
       ),
     ];
+    const activeOnlineSessions = [...this.sessions.values()].filter((s) => s.state === "online" && !s.draining);
     const modelAvailability: Record<string, number> = {};
-    for (const s of this.sessions.values()) {
-      if (s.state !== "online" || s.draining) continue;
+    for (const s of activeOnlineSessions) {
       for (const p of s.presets) {
+        if (!this.canSessionExecutePreset(s, p.id, activeOnlineSessions)) continue;
         modelAvailability[p.id] = (modelAvailability[p.id] ?? 0) + 1;
       }
     }

@@ -27,6 +27,17 @@ interface MockSession {
   ewmaByModel: Map<string, number>;
   rttMs: number | null;
   controlnetAvailable: boolean;
+  cutoutAvailable: boolean;
+  upscaleAvailable: boolean;
+  ttsAvailable: boolean;
+  connectedAt: number;
+  lastSeenAt: number;
+  completedJobs: number;
+  failedJobs: number;
+  totalImages: number;
+  totalJobMs: number;
+  resumeCount: number;
+  outbox: Map<number, unknown>;
 }
 
 function makeSession(overrides: Partial<MockSession> & { workerId: string }): MockSession {
@@ -58,6 +69,17 @@ function makeSession(overrides: Partial<MockSession> & { workerId: string }): Mo
     ewmaByModel: new Map<string, number>(),
     rttMs: 20,
     controlnetAvailable: false,
+    cutoutAvailable: false,
+    upscaleAvailable: false,
+    ttsAvailable: false,
+    connectedAt: Date.now() - 10_000,
+    lastSeenAt: Date.now(),
+    completedJobs: 0,
+    failedJobs: 0,
+    totalImages: 0,
+    totalJobMs: 0,
+    resumeCount: 0,
+    outbox: new Map(),
     ...overrides,
   };
 }
@@ -172,5 +194,106 @@ describe("WorkerHub split scheduling for FLUX.3", () => {
 
     expect(plan).not.toBeNull();
     expect(plan?.mode).toBe("full");
+  });
+});
+
+describe("WorkerHub dual-role encode+full failover & LoRA routing", () => {
+  const loraOpts: GenerateOptions = {
+    prompt: "high fidelity portrait restoration",
+    width: 1248,
+    height: 1664,
+    steps: 8,
+    loraPath: "qwen-image-2.1-restore.safetensors",
+    loraScale: 0.8,
+  };
+
+  test("prefers split mac->YANTAO when both dual-role encode+full and denoise+full are online on same LAN with LoRA", () => {
+    const mac = makeSession({
+      workerId: "mac-mini-m4",
+      workerRoles: ["encode", "full"],
+      lanUrl: "http://127.0.0.1:18795",
+      ewmaJobMs: 180_000,
+      availableLoras: ["qwen-image-2.1-restore.safetensors"],
+    });
+    const gpu = makeSession({
+      workerId: "YANTAO",
+      workerRoles: ["denoise", "full"],
+      ewmaJobMs: 65_000,
+      availableLoras: ["qwen-image-2.1-restore.safetensors"],
+    });
+    const hub = createTestHub([mac, gpu]);
+    const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
+    const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
+
+    expect(plan).not.toBeNull();
+    expect(plan?.mode).toBe("split");
+    if (plan?.mode === "split") {
+      expect(plan.encoder.workerId).toBe("mac-mini-m4");
+      expect(plan.denoiser.workerId).toBe("YANTAO");
+    }
+  });
+
+  test("automatically fails over to full on encode+full worker when discrete GPU denoiser is reconnecting/offline", () => {
+    const mac = makeSession({
+      workerId: "mac-mini-m4",
+      workerRoles: ["encode", "full"],
+      lanUrl: "http://127.0.0.1:18795",
+      ewmaJobMs: 180_000,
+      availableLoras: ["qwen-image-2.1-restore.safetensors"],
+    });
+    const gpu = makeSession({
+      workerId: "YANTAO",
+      state: "reconnecting",
+      workerRoles: ["denoise", "full"],
+      availableLoras: ["qwen-image-2.1-restore.safetensors"],
+    });
+    const hub = createTestHub([mac, gpu]);
+    const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
+    const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
+
+    expect(plan).not.toBeNull();
+    expect(plan?.mode).toBe("full");
+    if (plan?.mode === "full") {
+      expect(plan.worker.workerId).toBe("mac-mini-m4");
+    }
+  });
+
+  test("routes to full on encode+full worker when denoiser lacks the requested LoRA", () => {
+    const mac = makeSession({
+      workerId: "mac-mini-m4",
+      workerRoles: ["encode", "full"],
+      lanUrl: "http://127.0.0.1:18795",
+      availableLoras: ["qwen-image-2.1-restore.safetensors"],
+    });
+    const gpu = makeSession({
+      workerId: "YANTAO",
+      workerRoles: ["denoise", "full"],
+      availableLoras: [],
+    });
+    const hub = createTestHub([mac, gpu]);
+    const key = hub.computeConditionKey("qwen-image-2.1-turbo", loraOpts);
+    const plan = hub.selectExecutionPlan("qwen-image-2.1-turbo", loraOpts, key);
+
+    expect(plan).not.toBeNull();
+    expect(plan?.mode).toBe("full");
+    if (plan?.mode === "full") {
+      expect(plan.worker.workerId).toBe("mac-mini-m4");
+    }
+  });
+
+  test("does not report phantom model availability for encode-only worker when no denoiser is online", () => {
+    const hub = new WorkerHub({});
+    const internals = hub as unknown as HubInternals;
+    internals.sessions.set(
+      "mac-mini-m4",
+      makeSession({
+        workerId: "mac-mini-m4",
+        workerRoles: ["encode"],
+        availableLoras: ["qwen-image-2.1-restore.safetensors"],
+      })
+    );
+    const status = hub.getClusterStatus();
+    expect(status.modelAvailability["qwen-image-2.1-turbo"] ?? 0).toBe(0);
+    expect(status.availableLoras).toEqual([]);
   });
 });

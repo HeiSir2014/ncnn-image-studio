@@ -8573,30 +8573,38 @@
           }
         }
         if (Array.isArray(d.loras)) {
-          state.loras = d.loras;
-          state.lorasById = {};
-          for (const item of d.loras) state.lorasById[item.id] = item;
-          const loraSig = d.loras.map((l) => `${l.id}:${l.recommended_scale}`).join("|");
-          if (loraSig !== lastLoraSig) {
-            lastLoraSig = loraSig;
-            const lsel = $("lora-select");
-            if (lsel) {
-              const prevLora = lsel.value;
-              lsel.innerHTML =
-                '<option value="">关闭（原生权重）</option>' +
-                d.loras
-                  .map((l) => `<option value="${esc(l.id)}">${esc(l.label)} (推荐 ${esc(String(l.recommended_scale))})</option>`)
-                  .join("");
-              if (state.pendingDraftLora && state.lorasById[state.pendingDraftLora]) {
-                lsel.value = state.pendingDraftLora;
-                state.pendingDraftLora = null;
-              } else if (prevLora && state.lorasById[prevLora]) {
-                lsel.value = prevLora;
+          const isReconnecting = d.role === "gateway" && (d.cluster?.reconnectingWorkers ?? 0) > 0;
+          // Avoid wiping the user's selected LoRA during a transient worker reconnect flicker
+          if (d.loras.length === 0 && isReconnecting && state.loras.length > 0) {
+            renderLoraControls();
+          } else {
+            state.loras = d.loras;
+            state.lorasById = {};
+            for (const item of d.loras) state.lorasById[item.id] = item;
+            const loraSig = d.loras.map((l) => `${l.id}:${l.recommended_scale}`).join("|");
+            if (loraSig !== lastLoraSig) {
+              lastLoraSig = loraSig;
+              const lsel = $("lora-select");
+              if (lsel) {
+                const prevLora = lsel.value;
+                lsel.innerHTML =
+                  '<option value="">关闭（原生权重）</option>' +
+                  d.loras
+                    .map((l) => `<option value="${esc(l.id)}">${esc(l.label)} (推荐 ${esc(String(l.recommended_scale))})</option>`)
+                    .join("");
+                if (state.pendingDraftLora && state.lorasById[state.pendingDraftLora]) {
+                  lsel.value = state.pendingDraftLora;
+                  state.pendingDraftLora = null;
+                } else if (prevLora && state.lorasById[prevLora]) {
+                  lsel.value = prevLora;
+                } else if (prevLora && d.loras.length === 0) {
+                  state.pendingDraftLora = prevLora;
+                }
               }
+              renderLoraDocsTable();
             }
-            renderLoraDocsTable();
+            renderLoraControls();
           }
-          renderLoraControls();
         }
         $("mobile-status-dot").className = $("status-dot").className;
         $("mobile-status-text").textContent = $("status-text").textContent;
@@ -9147,6 +9155,13 @@
               ? (Number(item.width) > 0 ? `音频 ${(Number(item.width) / 1000).toFixed(1)}s` : "声纹/音频")
               : `${Number(item.width)}×${Number(item.height)}${isVsr2x ? " (VSR 2x)" : ""}`;
             const modelText = item.model || "-";
+            const loraLabel = item.loraPath
+              ? (state.lorasById[item.loraPath]?.label || item.loraPath.replace(/\.safetensors$/i, "")) +
+                (item.loraScale != null ? ` ×${Number(item.loraScale).toFixed(2)}` : "")
+              : "";
+            const loraPillHtml = loraLabel
+              ? `<span class="task-model-pill" title="风格 LoRA: ${esc(item.loraPath)}">🎨 ${esc(loraLabel)}</span>`
+              : "";
             row.innerHTML = `
               ${thumbHtml}
               <div class="task-info">
@@ -9155,6 +9170,7 @@
                   <span class="pill ${esc(item.status === "queued" ? "running" : item.status)}">${esc(statusText)}</span>
                   <span class="task-type-pill ${esc(taskType.cls)}">${esc(taskType.label)}</span>
                   <span class="task-model-pill" title="使用模型: ${esc(modelText)}">🤖 ${esc(modelText)}</span>
+                  ${loraPillHtml}
                   <span class="node-pill" title="执行节点">🖥️ ${esc(nodeName)}</span>
                   <span>来源: ${esc(item.source)}</span>
                   <span>${esc(dimLabel)}</span>
@@ -9696,8 +9712,13 @@
       const seedVal = meta.seed != null ? String(meta.seed) : "随机";
       const totalStr = t?.totalMs ? fmtSec(t.totalMs) : "";
       const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || meta?.backend || ""));
+      const viewerLoraLabel = item.loraPath
+        ? (state.lorasById[item.loraPath]?.label || item.loraPath.replace(/\.safetensors$/i, "")) +
+          (item.loraScale != null ? ` (${Number(item.loraScale).toFixed(2)})` : "")
+        : "";
       $("viewer-kv").innerHTML = [
         `<span class="viewer-meta-chip">模型 <strong>${esc(item.model)}</strong></span>`,
+        viewerLoraLabel ? `<span class="viewer-meta-chip">LoRA <strong>${esc(viewerLoraLabel)}</strong></span>` : "",
         `<span class="viewer-meta-chip">尺寸 <strong>${Number(item.width)}×${Number(item.height)}</strong></span>`,
         isVsr2x ? `<span class="viewer-meta-chip">超分 <strong>RelayVSR 2x</strong></span>` : "",
         `<span class="viewer-meta-chip copyable" data-copy-seed="${esc(seedVal)}" title="点击复制 Seed">Seed <strong>${esc(seedVal)}</strong></span>`,
@@ -10391,6 +10412,18 @@
           sel.value = it.model;
           sel.dispatchEvent(new Event("change"));
         }
+        const lsel = $("lora-select");
+        if (lsel) {
+          if (it.loraPath && [...lsel.options].some((o) => o.value === it.loraPath)) {
+            lsel.value = it.loraPath;
+            const sc = it.loraScale ?? state.lorasById[it.loraPath]?.recommended_scale ?? 0.9;
+            if ($("lora-scale-input")) $("lora-scale-input").value = Number(sc).toFixed(2);
+            if ($("lora-scale-val")) $("lora-scale-val").textContent = Number(sc).toFixed(2);
+          } else if (!it.loraPath) {
+            lsel.value = "";
+          }
+          renderLoraControls();
+        }
         setImageSizeSpec(`${it.width}x${it.height}`);
 
         const refFiles = Array.isArray(it.refFiles) ? it.refFiles.slice(0, 10) : [];
@@ -10621,6 +10654,8 @@
           refCount: files.length,
           controlFile: null,
           controlScale: "0.85",
+          loraPath: it.loraPath || undefined,
+          loraScale: it.loraPath ? (it.loraScale ?? state.lorasById[it.loraPath]?.recommended_scale ?? 0.9) : undefined,
           partialFiles: [],
           stageText: state.pendingGenerations.length === 0 ? "正在推理生成中..." : "已加入队列等待执行...",
           createdAt: now,

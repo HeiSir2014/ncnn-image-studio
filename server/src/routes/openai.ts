@@ -737,6 +737,8 @@ export async function handleOpenAIGenerations(
       steps,
       seed: resolvedSeed,
       batch: n,
+      loraPath: loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined,
+      loraScale: loraPath && !isInternalLora(path.basename(loraPath)) ? loraScale : undefined,
       refCount: refBuffers.length,
       refFiles,
     });
@@ -1117,6 +1119,8 @@ export async function handleOpenAIEdits(
       steps,
       seed: resolvedEditSeed,
       batch: n,
+      loraPath: loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined,
+      loraScale: loraPath && !isInternalLora(path.basename(loraPath)) ? loraScale : undefined,
       refCount: refBuffers.length,
       refFiles,
     });
