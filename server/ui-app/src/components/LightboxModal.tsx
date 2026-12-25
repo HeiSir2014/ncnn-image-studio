@@ -1,19 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Columns2,
   Copy,
   Download,
   FolderPlus,
   GitBranch,
   Heart,
+  Image as ImageIcon,
   ImagePlus,
   RotateCcw,
   Sparkles,
   Trash2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
-import { api } from "../api/client";
+import { api, resolveMediaUrl } from "../api/client";
 import type { BoardRecord, HistoryRecord } from "../api/types";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 import { ModalDialog } from "./ModalDialog";
@@ -22,14 +27,25 @@ interface LightboxModalProps {
   record: HistoryRecord | null;
   onClose: () => void;
   onSelectRecord: (rec: HistoryRecord) => void;
+  onNavigate?: (dir: -1 | 1) => void;
   boards: BoardRecord[];
   upscaleAvailable: boolean;
 }
+
+type BackdropTone = "dark" | "gray" | "light" | "checker";
+
+const BACKDROP_STYLES: Record<BackdropTone, string> = {
+  dark: "bg-[#07090e]",
+  gray: "bg-[#7f838a]",
+  light: "bg-[#f3f4f6]",
+  checker: "bg-checker",
+};
 
 export function LightboxModal({
   record,
   onClose,
   onSelectRecord,
+  onNavigate,
   boards,
   upscaleAvailable,
 }: LightboxModalProps) {
@@ -41,6 +57,40 @@ export function LightboxModal({
   const [splitPct, setSplitPct] = useState(50);
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [activeFileIdx, setActiveFileIdx] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [dragOrigin, setDragOrigin] = useState({ x: 0, y: 0 });
+  const [backdrop, setBackdrop] = useState<BackdropTone>("dark");
+  const [coverSaved, setCoverSaved] = useState(false);
+
+  // Reset zoom/pan when switching record
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setActiveFileIdx(0);
+    setSrResultUrl(null);
+    setCoverSaved(false);
+  }, [record?.id]);
+
+  // Keyboard left/right navigation inside Lightbox
+  useEffect(() => {
+    if (!record || !onNavigate) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        onNavigate(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        onNavigate(1);
+      } else if (e.key === "0") {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [record, onNavigate]);
 
   const { data: lineage } = useQuery({
     queryKey: ["lineage", record?.id],
@@ -135,26 +185,124 @@ export function LightboxModal({
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px]">
-        {/* Left: Optical Stage with zero-jump in-place SR split curtain */}
-        <div className="flex flex-col bg-[var(--bg-stage)]">
-          <div className="relative flex min-h-[420px] flex-1 items-center justify-center p-4">
+        {/* Left: Optical Stage with wheel zoom, drag pan, backdrop tones & zero-jump in-place SR */}
+        <div className={`flex flex-col ${BACKDROP_STYLES[backdrop]}`}>
+          {/* Optical Controls Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur">
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: "dark", label: "深黑" },
+                  { id: "gray", label: "18%灰" },
+                  { id: "light", label: "纯白" },
+                  { id: "checker", label: "棋盘" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setBackdrop(t.id)}
+                  className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                    backdrop === t.id
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                aria-label="缩小"
+                className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="font-mono-num rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                aria-label="放大"
+                className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              {onNavigate && (
+                <>
+                  <div className="mx-1 h-3.5 w-px bg-[var(--border-hairline)]" />
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(-1)}
+                    aria-label="上一张"
+                    className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(1)}
+                    aria-label="下一张"
+                    className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div
+            className="relative flex min-h-[420px] flex-1 items-center justify-center overflow-hidden p-4"
+            onWheel={(e) => {
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.2 : -0.2;
+              setZoom((z) => {
+                const next = Math.max(0.5, Math.min(4, Number((z + delta).toFixed(2))));
+                if (next <= 1) setPan({ x: 0, y: 0 });
+                return next;
+              });
+            }}
+            onPointerDown={(e) => {
+              if (zoom <= 1 || srResultUrl) return;
+              setDragging(true);
+              setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+            }}
+            onPointerMove={(e) => {
+              if (!dragging) return;
+              setPan({ x: e.clientX - dragOrigin.x, y: e.clientY - dragOrigin.y });
+            }}
+            onPointerUp={() => setDragging(false)}
+            onPointerLeave={() => setDragging(false)}
+          >
             {srResultUrl && baseUrl ? (
               <div className="relative inline-block max-h-[64vh] overflow-hidden rounded-lg select-none shadow-2xl">
-                <img src={srResultUrl} alt="Upscaled" className="block max-h-[62vh] max-w-full object-contain" />
+                <img src={resolveMediaUrl(srResultUrl)} alt="Upscaled" className="block max-h-[62vh] max-w-full object-contain" />
                 <div
                   className="pointer-events-none absolute inset-0 overflow-hidden"
                   style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
                 >
-                  <img src={baseUrl} alt="Original" className="block h-full w-full object-contain" />
+                  <img src={resolveMediaUrl(baseUrl)} alt="Original" className="block h-full w-full object-contain" />
                 </div>
                 <div
                   className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow"
                   style={{ left: `${splitPct}%` }}
                 />
-                <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-white">
+                <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[11px] text-white">
                   原图
                 </span>
-                <span className="pointer-events-none absolute right-2 top-2 rounded bg-[var(--accent)] px-2 py-0.5 text-[10px] text-white">
+                <span className="pointer-events-none absolute right-2 top-2 rounded bg-[var(--accent)] px-2 py-0.5 text-[11px] text-white">
                   超分结果
                 </span>
                 <input
@@ -169,9 +317,18 @@ export function LightboxModal({
               </div>
             ) : (
               <img
-                src={baseUrl}
+                src={resolveMediaUrl(baseUrl)}
                 alt={record.prompt}
-                className="max-h-[64vh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl"
+                draggable={false}
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
+                }}
+                onDoubleClick={() => {
+                  setZoom((z) => (z > 1 ? 1 : 2));
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="max-h-[64vh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl transition-transform duration-100"
               />
             )}
 
@@ -378,6 +535,25 @@ export function LightboxModal({
 
           {/* Bottom Actions */}
           <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+            {record.loraPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  void api
+                    .saveLoraOverride({ loraId: record.loraPath!, coverUrl: activeUrl })
+                    .then(() => {
+                      setCoverSaved(true);
+                      void qc.invalidateQueries({ queryKey: ["lora-overrides"] });
+                    });
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                {coverSaved
+                  ? `已设为 ${record.loraPath.replace(/\.safetensors$/i, "")} 样张封面`
+                  : `设为 ${record.loraPath.replace(/\.safetensors$/i, "")} LoRA 样张封面`}
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"

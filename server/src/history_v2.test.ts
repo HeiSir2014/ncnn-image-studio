@@ -162,6 +162,7 @@ describe("HistoryStore v2 (Recipes, Boards, Lineage)", () => {
 
     const proj = store.saveProject({
       name: "江南烟雨 60s 短剧",
+      series: "江南古风第一季",
       aspectRatio: "16:9",
       shots: [
         {
@@ -177,9 +178,38 @@ describe("HistoryStore v2 (Recipes, Boards, Lineage)", () => {
       ],
     });
     expect(proj.shots.length).toBe(1);
+    expect(proj.series).toBe("江南古风第一季");
     expect(store.listProjects()[0].id).toBe(proj.id);
 
     expect(store.deleteStudioAsset(sceneAsset.id)).toBe(true);
     expect(store.deleteProject(proj.id)).toBe(true);
+  });
+
+  test("persists and merges LoRA user overrides (cover, scale, notes, trigger words)", () => {
+    const store = createTestStore();
+    const saved = store.saveLoraOverride({
+      loraId: "lenovo.safetensors",
+      coverUrl: "/files/sample-lenovo.png",
+      customScale: 0.85,
+      notes: "人像清透质感首选",
+      triggerWords: ["photorealistic", "natural skin"],
+    });
+    expect(saved.loraId).toBe("lenovo.safetensors");
+    expect(saved.coverUrl).toBe("/files/sample-lenovo.png");
+    expect(saved.customScale).toBe(0.85);
+    expect(saved.triggerWords).toEqual(["photorealistic", "natural skin"]);
+
+    // Partial update should preserve coverUrl and triggerWords
+    const updated = store.saveLoraOverride({
+      loraId: "lenovo.safetensors",
+      notes: "人像清透质感首选（已实测）",
+    });
+    expect(updated.coverUrl).toBe("/files/sample-lenovo.png");
+    expect(updated.notes).toBe("人像清透质感首选（已实测）");
+    expect(updated.triggerWords).toEqual(["photorealistic", "natural skin"]);
+
+    const listed = store.listLoraOverrides();
+    expect(listed.length).toBe(1);
+    expect(listed[0].loraId).toBe("lenovo.safetensors");
   });
 });

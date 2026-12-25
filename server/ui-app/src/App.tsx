@@ -24,7 +24,7 @@ import {
 import { api, resolveMediaUrl, setUnauthorizedHandler } from "./api/client";
 import { AuthGate } from "./components/AuthGate";
 import { CommandPalette } from "./components/CommandPalette";
-import { LegacyBridgeView } from "./components/LegacyBridgeView";
+import { FloatingDirector } from "./components/FloatingDirector";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { useColorScheme } from "./lib/theme";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
@@ -37,6 +37,7 @@ const MatrixPage = lazy(() => import("./pages/MatrixPage").then((m) => ({ defaul
 const NodesPage = lazy(() => import("./pages/NodesPage").then((m) => ({ default: m.NodesPage })));
 const QueuePage = lazy(() => import("./pages/QueuePage").then((m) => ({ default: m.QueuePage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const Stage3DPage = lazy(() => import("./pages/Stage3DPage").then((m) => ({ default: m.Stage3DPage })));
 const StoryboardPage = lazy(() => import("./pages/StoryboardPage").then((m) => ({ default: m.StoryboardPage })));
 const TtsPage = lazy(() => import("./pages/TtsPage").then((m) => ({ default: m.TtsPage })));
 const VideoPage = lazy(() => import("./pages/VideoPage").then((m) => ({ default: m.VideoPage })));
@@ -176,16 +177,16 @@ export function App() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Precision Darkroom Top Navigation Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4">
         {/* Brand + Workspace Tabs */}
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
           <button
             type="button"
             onClick={() => wb.setRoute("workbench")}
-            className="flex shrink-0 items-center gap-2 rounded-md py-1 pr-1 text-left hover:opacity-90"
+            className="flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left hover:opacity-90"
           >
-            <img src="/assets/logo.png" alt="NCNN Studio" className="h-6 w-6 rounded object-contain" />
-            <span className="hidden text-xs font-semibold tracking-tight text-[var(--ink-primary)] sm:inline">
+            <img src="/assets/logo.png" alt="NCNN Studio" className="h-7 w-7 rounded-lg object-contain" />
+            <span className="hidden text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:inline">
               NCNN Studio
             </span>
           </button>
@@ -198,7 +199,7 @@ export function App() {
                   key={item.id}
                   type="button"
                   onClick={() => wb.setRoute(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                     active
                       ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                       : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -207,7 +208,7 @@ export function App() {
                   {item.icon}
                   <span>{item.label}</span>
                   {item.badge ? (
-                    <span className="font-mono-num rounded-full bg-[var(--accent)] px-1.5 text-[10px] font-semibold text-white">
+                    <span className="font-mono-num rounded-full bg-[var(--accent)] px-1.5 text-[11px] font-semibold text-white">
                       {item.badge}
                     </span>
                   ) : null}
@@ -220,7 +221,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setMoreOpen((o) => !o)}
-                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:px-2.5 ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                   activeMoreItem
                     ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                     : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -360,11 +361,10 @@ export function App() {
         {wb.route === "nodes" && <NodesPage />}
         {wb.route === "settings" && <SettingsPage />}
         {wb.route === "docs" && <DocsPage />}
-        {wb.route === "legacy-3dbox" && (
-          <LegacyBridgeView path="/3dbox" title="3D 白模导演舞台 (Three.js WebGL)" theme={resolved} />
-        )}
+        {wb.route === "legacy-3dbox" && <Stage3DPage theme={resolved} />}
       </Suspense>
 
+      <FloatingDirector health={health} />
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} health={health} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>

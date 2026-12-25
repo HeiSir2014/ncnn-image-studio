@@ -294,6 +294,7 @@ export interface StoryboardShot {
 export interface ProjectRecord {
   id: string;
   name: string;
+  series: string;
   description: string;
   aspectRatio: string;
   defaultModel: string;
@@ -421,6 +422,15 @@ export interface DashboardResponse {
     images: number;
     avgInferMs: number;
   }>;
+}
+
+export interface LoraOverrideRecord {
+  loraId: string;
+  coverUrl: string | null;
+  customScale: number | null;
+  notes: string;
+  triggerWords: string[];
+  updatedAt: number;
 }
 
 export interface SettingsResponse {

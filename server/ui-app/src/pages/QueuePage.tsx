@@ -1,15 +1,18 @@
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Copy,
+  Image as ImageIcon,
   Pause,
   PencilLine,
   Play,
   RotateCcw,
+  Sparkles,
   Square,
   Trash2,
 } from "lucide-react";
-import { api } from "../api/client";
+import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
 import { useQueueStore } from "../stores/queueStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
@@ -18,44 +21,68 @@ interface QueuePageProps {
   recentHistory: HistoryRecord[];
 }
 
+const SOURCE_BADGES: Record<string, { label: string; cls: string }> = {
+  studio: { label: "生图", cls: "bg-[var(--accent-soft)] text-[var(--accent)]" },
+  openai_gen: { label: "API 生图", cls: "bg-[var(--accent-soft)] text-[var(--accent)]" },
+  openai_edit: { label: "编辑", cls: "bg-violet-500/15 text-violet-400" },
+  upscale: { label: "超分 SR", cls: "bg-[var(--ok-soft)] text-[var(--ok)]" },
+  cutout: { label: "抠图", cls: "bg-teal-500/15 text-teal-400" },
+  video: { label: "视频", cls: "bg-amber-500/15 text-amber-400" },
+  tts: { label: "语音", cls: "bg-pink-500/15 text-pink-400" },
+};
+
 export function QueuePage({ recentHistory }: QueuePageProps) {
   const queue = useQueueStore();
   const wb = useWorkbenchStore();
+  const [livePreviewTick, setLivePreviewTick] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<"all" | "running" | "done" | "error">("all");
+
+  const hasRunning = Boolean(queue.runningId) || recentHistory.some((r) => r.status === "running");
+
+  useEffect(() => {
+    if (!hasRunning) return;
+    const timer = setInterval(() => setLivePreviewTick((t) => t + 1), 1200);
+    return () => clearInterval(timer);
+  }, [hasRunning]);
+
+  const filteredHistory = recentHistory
+    .filter((r) => (statusFilter === "all" ? true : r.status === statusFilter))
+    .slice(0, 60);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      {/* Local Persistent Queue */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+      {/* Local Persistent Queue with Visual Thumbnails */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-sm font-semibold text-[var(--ink-primary)]">本地可控生成队列</h1>
-            <p className="text-xs text-[var(--ink-secondary)]">
-              支持暂停/恢复、上下调序、复制重跑与保留完整 LoRA / 超分参数重试。
+            <h1 className="text-base font-semibold text-[var(--ink-primary)]">本地可控生成队列</h1>
+            <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+              实时展示去噪预览图与成品缩略图，支持暂停/恢复、上下调序、载回修改与保留 LoRA/超分参数重试。
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => queue.togglePause()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
-              {queue.paused ? <Play className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Pause className="h-3.5 w-3.5" />}
+              {queue.paused ? <Play className="h-4 w-4 text-[var(--ok)]" /> : <Pause className="h-4 w-4" />}
               {queue.paused ? "恢复队列" : "暂停队列"}
             </button>
             {queue.runningId && (
               <button
                 type="button"
                 onClick={() => void queue.cancelRunning()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--danger)] px-3 py-1.5 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--danger)] px-3.5 py-2 text-xs font-semibold text-white"
               >
-                <Square className="h-3 w-3 fill-current" />
+                <Square className="h-3.5 w-3.5 fill-current" />
                 中止当前
               </button>
             )}
             <button
               type="button"
               onClick={() => queue.clearCompleted()}
-              className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1.5 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              className="rounded-lg border border-[var(--border-hairline)] px-3 py-2 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               清理已完成
             </button>
@@ -63,163 +90,304 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
         </div>
 
         {queue.items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[var(--border-strong)] py-8 text-center text-xs text-[var(--ink-muted)]">
-            本地队列为空。在工作台提交生成任务时会自动进入此队列并持久化保存。
+          <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/50 py-10 text-center text-sm text-[var(--ink-muted)]">
+            本地队列为空。在工作台提交生图或批量任务后，将在此实时显示进度与预览图。
           </div>
         ) : (
-          <div className="space-y-2">
-            {queue.items.map((item, idx) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                        item.status === "running"
-                          ? "bg-[var(--accent)] text-white"
-                          : item.status === "done"
-                            ? "bg-[var(--ok-soft)] text-[var(--ok)]"
-                            : item.status === "error"
-                              ? "bg-[var(--danger-soft)] text-[var(--danger)]"
-                              : "bg-[var(--bg-panel)] text-[var(--ink-secondary)]"
-                      }`}
-                    >
-                      {item.status}
-                    </span>
-                    <span className="font-mono-num text-[11px] font-medium text-[var(--ink-primary)]">
-                      {item.payload.model}
-                    </span>
-                    {item.payload.lora_path && (
-                      <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
-                        {item.payload.lora_path} ({item.payload.lora_scale ?? 0.85})
-                      </span>
-                    )}
-                    {item.payload.sr_scale ? (
-                      <span className="font-mono-num rounded bg-[var(--ok-soft)] px-1.5 py-0.5 text-[10px] text-[var(--ok)]">
-                        KSR ×{item.payload.sr_scale}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="line-clamp-1 text-xs text-[var(--ink-primary)]">{item.payload.prompt}</p>
-                  {(item.progressText || item.errorMessage) && (
-                    <p
-                      className={`text-[11px] ${
-                        item.errorMessage ? "text-[var(--danger)]" : "text-[var(--ink-muted)]"
-                      }`}
-                    >
-                      {item.errorMessage || item.progressText}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {item.status === "queued" && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => queue.moveItem(item.id, -1)}
-                        aria-label="上移"
-                        className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === queue.items.length - 1}
-                        onClick={() => queue.moveItem(item.id, 1)}
-                        aria-label="下移"
-                        className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                    </>
-                  )}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {queue.items.map((item, idx) => {
+              const previewUrl =
+                item.outputUrls[0] ||
+                (item.status === "running"
+                  ? `/api/live-preview?t=${livePreviewTick}`
+                  : item.payload.images?.[0] || null);
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--border-strong)]"
+                >
+                  {/* Visual Preview Thumbnail */}
                   <button
                     type="button"
                     onClick={() => {
-                      const p = item.payload;
-                      const sizeMatch = p.size?.match(/^(\d+)\s*x\s*(\d+)$/i);
-                      wb.patch({
-                        model: p.model,
-                        prompt: p.prompt,
-                        negativePrompt: p.negative_prompt ?? "",
-                        useCustomSize: Boolean(sizeMatch),
-                        customWidth: sizeMatch ? Number(sizeMatch[1]) : wb.customWidth,
-                        customHeight: sizeMatch ? Number(sizeMatch[2]) : wb.customHeight,
-                        aspectRatio: p.aspect_ratio ?? wb.aspectRatio,
-                        resolution: (p.resolution as "512" | "1K" | "2K") ?? wb.resolution,
-                        seed: p.seed ? String(p.seed) : "",
-                        loraPath: p.lora_path ?? null,
-                        loraScale: p.lora_scale ?? 0.85,
-                        srScale: (p.sr_scale ?? 0) as 0 | 1 | 2 | 4,
-                        srCreativity: p.sr_creativity ?? 4,
-                      });
-                      wb.setRoute("workbench");
+                      if (item.outputUrls[0]) {
+                        wb.setStage({ activeImageUrl: item.outputUrls[0], compareMode: false });
+                        wb.setRoute("workbench");
+                      }
                     }}
-                    title="载回工作台修改参数"
-                    className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+                    className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
                   >
-                    <PencilLine className="h-3.5 w-3.5" />
+                    {previewUrl ? (
+                      <img
+                        src={resolveMediaUrl(previewUrl)}
+                        alt={item.label}
+                        className="h-full w-full object-cover"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
+                        <ImageIcon className="h-6 w-6 opacity-40" />
+                      </div>
+                    )}
+                    {item.status === "running" && (
+                      <span className="absolute inset-x-0 bottom-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
+                        实时推理
+                      </span>
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => queue.duplicateItem(item.id)}
-                    title="复制并重新排队"
-                    className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-                  {(item.status === "error" || item.status === "cancelled" || item.status === "done") && (
-                    <button
-                      type="button"
-                      onClick={() => queue.retryItem(item.id)}
-                      title="原参数重试"
-                      className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:text-[var(--accent)]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  {item.status !== "running" && (
-                    <button
-                      type="button"
-                      onClick={() => queue.removeItem(item.id)}
-                      title="删除条目"
-                      className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-muted)] hover:text-[var(--danger)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          item.status === "running"
+                            ? "bg-[var(--accent)] text-white"
+                            : item.status === "done"
+                              ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                              : item.status === "error"
+                                ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                                : "bg-[var(--bg-panel)] text-[var(--ink-secondary)]"
+                        }`}
+                      >
+                        {item.status === "running"
+                          ? "运行中"
+                          : item.status === "queued"
+                            ? "排队中"
+                            : item.status === "done"
+                              ? "已完成"
+                              : item.status === "cancelled"
+                                ? "已取消"
+                                : "失败"}
+                      </span>
+                      <span className="font-mono-num text-xs font-medium text-[var(--ink-primary)]">
+                        {item.payload.model}
+                      </span>
+                      {item.payload.lora_path && (
+                        <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
+                          {item.payload.lora_path.replace(/\.safetensors$/i, "")} · {item.payload.lora_scale ?? 0.85}
+                        </span>
+                      )}
+                      {item.payload.sr_scale ? (
+                        <span className="font-mono-num rounded bg-[var(--ok-soft)] px-1.5 py-0.5 text-[11px] text-[var(--ok)]">
+                          KSR ×{item.payload.sr_scale}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="line-clamp-2 text-xs leading-snug text-[var(--ink-primary)]">
+                      {item.payload.prompt}
+                    </p>
+                    {(item.progressText || item.errorMessage) && (
+                      <p
+                        className={`text-xs ${
+                          item.errorMessage ? "text-[var(--danger)]" : "text-[var(--ink-secondary)]"
+                        }`}
+                      >
+                        {item.errorMessage || item.progressText}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <div className="flex items-center gap-1">
+                      {item.status === "queued" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => queue.moveItem(item.id, -1)}
+                            aria-label="上移"
+                            className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === queue.items.length - 1}
+                            onClick={() => queue.moveItem(item.id, 1)}
+                            aria-label="下移"
+                            className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = item.payload;
+                          const sizeMatch = p.size?.match(/^(\d+)\s*x\s*(\d+)$/i);
+                          wb.patch({
+                            model: p.model,
+                            prompt: p.prompt,
+                            negativePrompt: p.negative_prompt ?? "",
+                            useCustomSize: Boolean(sizeMatch),
+                            customWidth: sizeMatch ? Number(sizeMatch[1]) : wb.customWidth,
+                            customHeight: sizeMatch ? Number(sizeMatch[2]) : wb.customHeight,
+                            aspectRatio: p.aspect_ratio ?? wb.aspectRatio,
+                            resolution: (p.resolution as "512" | "1K" | "2K") ?? wb.resolution,
+                            seed: p.seed ? String(p.seed) : "",
+                            loraPath: p.lora_path ?? null,
+                            loraScale: p.lora_scale ?? 0.85,
+                            srScale: (p.sr_scale ?? 0) as 0 | 1 | 2 | 4,
+                            srCreativity: p.sr_creativity ?? 4,
+                          });
+                          wb.setRoute("workbench");
+                        }}
+                        title="载回工作台修改参数"
+                        className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+                      >
+                        <PencilLine className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => queue.duplicateItem(item.id)}
+                        title="复制并重新排队"
+                        className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      {(item.status === "error" || item.status === "cancelled" || item.status === "done") && (
+                        <button
+                          type="button"
+                          onClick={() => queue.retryItem(item.id)}
+                          title="原参数重试"
+                          className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {item.status !== "running" && (
+                        <button
+                          type="button"
+                          onClick={() => queue.removeItem(item.id)}
+                          title="删除条目"
+                          className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Server Cluster Recent Tasks Ledger */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4">
-        <h2 className="mb-3 text-sm font-semibold text-[var(--ink-primary)]">集群任务实况流水（SSE 实时同步）</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border-hairline)] text-[11px] text-[var(--ink-secondary)]">
-                <th className="py-2 pr-3 font-medium">状态</th>
-                <th className="py-2 pr-3 font-medium">模型 / LoRA</th>
-                <th className="py-2 pr-3 font-medium">提示词</th>
-                <th className="py-2 pr-3 font-medium">节点</th>
-                <th className="py-2 pr-3 font-medium">耗时</th>
-                <th className="py-2 text-right font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentHistory.slice(0, 40).map((rec) => (
-                <tr key={rec.id} className="border-b border-[var(--border-hairline)] last:border-none">
-                  <td className="py-2 pr-3">
+      {/* Server Cluster Visual Task Feed (with Thumbnails & Live Preview!) */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--ink-primary)]">集群任务实况流（含缩略图 · SSE 实时同步）</h2>
+            <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+              点击任意缩略图直接送回主舞台检视，支持实时取消与完整参数复用。
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            {(
+              [
+                { id: "all", label: "全部" },
+                { id: "running", label: "运行中" },
+                { id: "done", label: "已完成" },
+                { id: "error", label: "失败" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${
+                  statusFilter === f.id ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          {filteredHistory.map((rec) => {
+            const firstFile = rec.files[0];
+            const isVideo = rec.source === "video";
+            const isTts = rec.source === "tts";
+            const thumbUrl =
+              firstFile && !isTts
+                ? isVideo
+                  ? `/files/thumb/${firstFile}.jpg`
+                  : `/files/${firstFile}`
+                : rec.status === "running"
+                  ? `/api/live-preview?t=${livePreviewTick}`
+                  : rec.refFiles[0]
+                    ? `/files/refs/${rec.refFiles[0]}`
+                    : null;
+            const badge = SOURCE_BADGES[rec.source] ?? {
+              label: rec.source,
+              cls: "bg-[var(--bg-panel)] text-[var(--ink-secondary)]",
+            };
+
+            return (
+              <div
+                key={rec.id}
+                className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-all hover:border-[var(--border-strong)]"
+              >
+                {/* Visual Preview Thumbnail */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (firstFile && !isVideo && !isTts) {
+                      wb.setStage({
+                        activeRecordId: rec.id,
+                        activeImageUrl: `/files/${firstFile}`,
+                        compareMode: false,
+                      });
+                      wb.setRoute("workbench");
+                    } else if (isVideo) {
+                      wb.setRoute("video");
+                    } else if (isTts) {
+                      wb.setRoute("tts");
+                    }
+                  }}
+                  className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                >
+                  {thumbUrl ? (
+                    <img
+                      src={resolveMediaUrl(thumbUrl)}
+                      alt={rec.prompt}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
+                      <Sparkles className="h-6 w-6 opacity-40" />
+                    </div>
+                  )}
+                  {rec.files.length > 1 && (
+                    <span className="font-mono-num absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {rec.files.length}P
+                    </span>
+                  )}
+                  {rec.status === "running" && (
+                    <span className="absolute inset-x-0 top-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
+                      生成中…
+                    </span>
+                  )}
+                </button>
+
+                {/* Metadata & Prompt */}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                      {badge.label}
+                    </span>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
                         rec.status === "done"
                           ? "bg-[var(--ok-soft)] text-[var(--ok)]"
                           : rec.status === "running"
@@ -227,36 +395,43 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                             : "bg-[var(--danger-soft)] text-[var(--danger)]"
                       }`}
                     >
-                      {rec.status}
+                      {rec.status === "done" ? "完成" : rec.status === "running" ? "推理中" : "失败"}
                     </span>
-                  </td>
-                  <td className="py-2 pr-3 font-mono-num text-[11px]">
-                    <div>{rec.model}</div>
+                    <span className="font-mono-num truncate text-xs font-medium text-[var(--ink-primary)]">
+                      {rec.model}
+                    </span>
                     {rec.loraPath && (
-                      <div className="text-[10px] text-[var(--accent)]">
-                        {rec.loraPath.replace(/\.safetensors$/i, "")} ({rec.loraScale ?? "-"})
-                      </div>
+                      <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
+                        {rec.loraPath.replace(/\.safetensors$/i, "")} · {rec.loraScale ?? "-"}
+                      </span>
                     )}
-                  </td>
-                  <td className="max-w-md py-2 pr-3">
-                    <p className="line-clamp-1 text-[var(--ink-primary)]">{rec.prompt}</p>
-                    {rec.errorMessage && (
-                      <p className="line-clamp-1 text-[10px] text-[var(--danger)]">{rec.errorMessage}</p>
-                    )}
-                  </td>
-                  <td className="py-2 pr-3 font-mono-num text-[11px] text-[var(--ink-secondary)]">
-                    {rec.workerId || rec.backend}
-                  </td>
-                  <td className="py-2 pr-3 font-mono-num text-[11px] text-[var(--ink-secondary)]">
-                    {rec.timings?.totalMs ? `${(rec.timings.totalMs / 1000).toFixed(1)}s` : "-"}
-                  </td>
-                  <td className="py-2 text-right">
-                    <div className="inline-flex items-center gap-1.5">
+                  </div>
+
+                  <p className="line-clamp-2 text-xs leading-snug text-[var(--ink-primary)]">{rec.prompt}</p>
+                  {rec.errorMessage && (
+                    <p className="line-clamp-1 text-xs text-[var(--danger)]">{rec.errorMessage}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-2.5 font-mono-num text-[11px] text-[var(--ink-muted)]">
+                      {rec.width > 0 && (
+                        <span>
+                          {rec.width}×{rec.height}
+                        </span>
+                      )}
+                      <span>{rec.workerId || rec.backend}</span>
+                      {rec.timings?.totalMs ? (
+                        <span className="text-[var(--ok)]">{(rec.timings.totalMs / 1000).toFixed(1)}s</span>
+                      ) : null}
+                      <span>{new Date(rec.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
                       {rec.status === "running" && (
                         <button
                           type="button"
                           onClick={() => void api.cancelJob(rec.id)}
-                          className="rounded border border-[var(--danger)]/40 px-2 py-0.5 text-[11px] text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                          className="rounded-md border border-[var(--danger)]/40 px-2.5 py-1 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                         >
                           取消
                         </button>
@@ -264,16 +439,16 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                       <button
                         type="button"
                         onClick={() => wb.applyHistoryRecord(rec)}
-                        className="rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                       >
-                        复用
+                        复用参数
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

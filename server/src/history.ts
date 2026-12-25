@@ -87,9 +87,19 @@ export interface StoryboardShot {
   status: "draft" | "keyframe" | "rendered";
 }
 
+export interface LoraOverrideRecord {
+  loraId: string;
+  coverUrl: string | null;
+  customScale: number | null;
+  notes: string;
+  triggerWords: string[];
+  updatedAt: number;
+}
+
 export interface ProjectRecord {
   id: string;
   name: string;
+  series: string;
   description: string;
   aspectRatio: string;
   defaultModel: string;
@@ -274,6 +284,7 @@ export class HistoryStore {
       CREATE TABLE IF NOT EXISTS studio_projects (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        series TEXT NOT NULL DEFAULT '',
         description TEXT NOT NULL DEFAULT '',
         aspect_ratio TEXT NOT NULL DEFAULT '16:9',
         default_model TEXT NOT NULL DEFAULT 'qwen-image-2.1-turbo',
@@ -282,6 +293,14 @@ export class HistoryStore {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_studio_projects_updated ON studio_projects(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS lora_overrides (
+        lora_id TEXT PRIMARY KEY,
+        cover_url TEXT,
+        custom_scale REAL,
+        notes TEXT NOT NULL DEFAULT '',
+        trigger_words_json TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+      );
     `);
     // Safe migration for existing SQLite databases
     const cols = this.db.query(`PRAGMA table_info(generations)`).all() as Array<{ name: string }>;
@@ -309,6 +328,11 @@ export class HistoryStore {
     }
     if (!colNames.has("parent_id")) {
       this.db.exec(`ALTER TABLE generations ADD COLUMN parent_id TEXT`);
+    }
+    const projCols = this.db.query(`PRAGMA table_info(studio_projects)`).all() as Array<{ name: string }>;
+    const projColNames = new Set(projCols.map((c) => c.name));
+    if (!projColNames.has("series")) {
+      this.db.exec(`ALTER TABLE studio_projects ADD COLUMN series TEXT NOT NULL DEFAULT ''`);
     }
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_generations_parent ON generations(parent_id)`);
     // Recover any stale running jobs left over from an unexpected process crash
@@ -1093,6 +1117,7 @@ export class HistoryStore {
   saveProject(input: {
     id?: string;
     name: string;
+    series?: string;
     description?: string;
     aspectRatio?: string;
     defaultModel?: string;
@@ -1101,20 +1126,25 @@ export class HistoryStore {
     const now = Date.now();
     const id = input.id?.trim() || crypto.randomUUID();
     const existing = this.db
-      .query(`SELECT created_at FROM studio_projects WHERE id = ?`)
-      .get(id) as { created_at?: number } | null;
+      .query(`SELECT created_at, series FROM studio_projects WHERE id = ?`)
+      .get(id) as { created_at?: number; series?: string } | null;
     const name = input.name.trim().slice(0, 80);
     if (!name) throw new Error("Project name is required");
+    const series =
+      input.series !== undefined
+        ? input.series.trim().slice(0, 60)
+        : String(existing?.series ?? "");
     const shots = Array.isArray(input.shots) ? input.shots.slice(0, 60) : [];
     this.db
       .query(
         `INSERT OR REPLACE INTO studio_projects
-         (id, name, description, aspect_ratio, default_model, shots_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, name, series, description, aspect_ratio, default_model, shots_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         name,
+        series,
         (input.description ?? "").trim().slice(0, 400),
         (input.aspectRatio ?? "16:9").trim() || "16:9",
         (input.defaultModel ?? "qwen-image-2.1-turbo").trim() || "qwen-image-2.1-turbo",
@@ -1129,6 +1159,57 @@ export class HistoryStore {
   deleteProject(id: string): boolean {
     const res = this.db.query(`DELETE FROM studio_projects WHERE id = ?`).run(id);
     return res.changes > 0;
+  }
+
+  listLoraOverrides(): LoraOverrideRecord[] {
+    const rows = this.db.query(`SELECT * FROM lora_overrides ORDER BY updated_at DESC`).all() as Record<string, unknown>[];
+    return rows.map((r) => {
+      let tw: string[] = [];
+      try {
+        const parsed = JSON.parse(String(r.trigger_words_json ?? "[]"));
+        if (Array.isArray(parsed)) tw = parsed.map(String);
+      } catch {
+        // ignore malformed json
+      }
+      return {
+        loraId: String(r.lora_id),
+        coverUrl: r.cover_url ? String(r.cover_url) : null,
+        customScale: r.custom_scale !== null && r.custom_scale !== undefined ? Number(r.custom_scale) : null,
+        notes: String(r.notes ?? ""),
+        triggerWords: tw,
+        updatedAt: Number(r.updated_at),
+      };
+    });
+  }
+
+  saveLoraOverride(input: {
+    loraId: string;
+    coverUrl?: string | null;
+    customScale?: number | null;
+    notes?: string;
+    triggerWords?: string[];
+  }): LoraOverrideRecord {
+    const loraId = path.basename(input.loraId.trim());
+    if (!loraId) throw new Error("loraId is required");
+    const existing = this.listLoraOverrides().find((x) => x.loraId === loraId);
+    const now = Date.now();
+    const coverUrl = input.coverUrl !== undefined ? (input.coverUrl?.trim() || null) : (existing?.coverUrl ?? null);
+    const customScale =
+      input.customScale !== undefined
+        ? (typeof input.customScale === "number" && Number.isFinite(input.customScale) ? input.customScale : null)
+        : (existing?.customScale ?? null);
+    const notes = input.notes !== undefined ? input.notes.trim().slice(0, 400) : (existing?.notes ?? "");
+    const triggerWords =
+      input.triggerWords !== undefined
+        ? input.triggerWords.map((s) => s.trim()).filter(Boolean).slice(0, 12)
+        : (existing?.triggerWords ?? []);
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO lora_overrides (lora_id, cover_url, custom_scale, notes, trigger_words_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(loraId, coverUrl, customScale, notes, JSON.stringify(triggerWords), now);
+    return { loraId, coverUrl, customScale, notes, triggerWords, updatedAt: now };
   }
 
   recordOptimizerUsage(entry: {
@@ -1894,6 +1975,7 @@ function mapProjectRow(r: Record<string, unknown>): ProjectRecord {
   return {
     id: String(r.id),
     name: String(r.name),
+    series: String(r.series ?? ""),
     description: String(r.description ?? ""),
     aspectRatio: String(r.aspect_ratio ?? "16:9"),
     defaultModel: String(r.default_model ?? "qwen-image-2.1-turbo"),

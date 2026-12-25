@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Columns2, LayoutGrid } from "lucide-react";
+import { Columns2, LayoutGrid, ZoomIn } from "lucide-react";
+import { resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
 import { ModalDialog } from "./ModalDialog";
 
@@ -10,9 +11,19 @@ interface CompareDiffModalProps {
   right: HistoryRecord | null;
 }
 
+const BACKDROPS = {
+  dark: { label: "深黑", cls: "bg-[#07090e]" },
+  gray: { label: "18%灰", cls: "bg-[#7f838a]" },
+  light: { label: "纯白", cls: "bg-[#f3f4f6]" },
+  checker: { label: "棋盘", cls: "bg-checker" },
+} as const;
+
 export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModalProps) {
   const [mode, setMode] = useState<"side" | "curtain">("side");
   const [splitPct, setSplitPct] = useState(50);
+  const [syncZoom2x, setSyncZoom2x] = useState(false);
+  const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null);
+  const [backdrop, setBackdrop] = useState<keyof typeof BACKDROPS>("dark");
 
   if (!left || !right) return null;
 
@@ -46,27 +57,55 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
       subtitle="高亮显示不同参数，支持并排浏览与卷帘像素级对齐检视"
       widthClass="w-[min(95vw,1160px)]"
       headerExtra={
-        <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+            {(Object.keys(BACKDROPS) as Array<keyof typeof BACKDROPS>).map((bk) => (
+              <button
+                key={bk}
+                type="button"
+                onClick={() => setBackdrop(bk)}
+                className={`rounded px-2 py-1 text-[11px] font-medium ${
+                  backdrop === bk ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+                }`}
+              >
+                {BACKDROPS[bk].label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            onClick={() => setMode("side")}
-            className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
-              mode === "side" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+            onClick={() => setSyncZoom2x((z) => !z)}
+            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+              syncZoom2x
+                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
             }`}
           >
-            <LayoutGrid className="h-3 w-3" />
-            并排对比
+            <ZoomIn className="h-3.5 w-3.5" />
+            同步 2× 放大镜
           </button>
-          <button
-            type="button"
-            onClick={() => setMode("curtain")}
-            className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
-              mode === "curtain" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
-            }`}
-          >
-            <Columns2 className="h-3 w-3" />
-            卷帘对比
-          </button>
+          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode("side")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                mode === "side" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+              }`}
+            >
+              <LayoutGrid className="h-3 w-3" />
+              并排对比
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("curtain")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                mode === "curtain" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+              }`}
+            >
+              <Columns2 className="h-3 w-3" />
+              卷帘对比
+            </button>
+          </div>
         </div>
       }
     >
@@ -79,7 +118,7 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
             ].map((side) => (
               <div
                 key={side.tag}
-                className="overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                className={`overflow-hidden rounded-lg border border-[var(--border-hairline)] ${BACKDROPS[backdrop].cls}`}
               >
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs">
                   <span className="font-semibold text-[var(--accent)]">图 {side.tag}</span>
@@ -87,23 +126,43 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
                     {side.rec.model} · {side.rec.width}×{side.rec.height}
                   </span>
                 </div>
-                <div className="flex h-[46vh] items-center justify-center p-2">
+                <div
+                  className="flex h-[46vh] items-center justify-center overflow-hidden p-2"
+                  onMouseMove={(e) => {
+                    if (!syncZoom2x) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setLoupe({
+                      x: ((e.clientX - rect.left) / rect.width) * 100,
+                      y: ((e.clientY - rect.top) / rect.height) * 100,
+                    });
+                  }}
+                  onMouseLeave={() => setLoupe(null)}
+                >
                   {side.url && (
-                    <img src={side.url} alt={`Compare ${side.tag}`} className="max-h-full max-w-full object-contain" />
+                    <img
+                      src={resolveMediaUrl(side.url)}
+                      alt={`Compare ${side.tag}`}
+                      style={
+                        syncZoom2x && loupe
+                          ? { transform: "scale(2.2)", transformOrigin: `${loupe.x}% ${loupe.y}%` }
+                          : undefined
+                      }
+                      className="max-h-full max-w-full object-contain transition-transform duration-75"
+                    />
                   )}
                 </div>
               </div>
             ))}
           </div>
         ) : (
-          <div className="flex justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)] p-3">
+          <div className={`flex justify-center rounded-lg border border-[var(--border-hairline)] p-3 ${BACKDROPS[backdrop].cls}`}>
             <div className="relative inline-block max-h-[54vh] overflow-hidden rounded-md select-none">
-              <img src={rightUrl} alt="Compare B" className="block max-h-[52vh] max-w-full object-contain" />
+              <img src={resolveMediaUrl(rightUrl)} alt="Compare B" className="block max-h-[52vh] max-w-full object-contain" />
               <div
                 className="pointer-events-none absolute inset-0 overflow-hidden"
                 style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
               >
-                <img src={leftUrl} alt="Compare A" className="block h-full w-full object-contain" />
+                <img src={resolveMediaUrl(leftUrl)} alt="Compare A" className="block h-full w-full object-contain" />
               </div>
               <div
                 className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.9)]"

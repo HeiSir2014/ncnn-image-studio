@@ -44,30 +44,36 @@ export function HeroStage({
   const [checker, setChecker] = useState(false);
   const [loupePos, setLoupePos] = useState<{ x: number; y: number } | null>(null);
   const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [exposureFrames, setExposureFrames] = useState<string[]>([]);
+  const [selectedExposureIdx, setSelectedExposureIdx] = useState<number | null>(null);
   const [postOpStatus, setPostOpStatus] = useState<string | null>(null);
   const [postOpError, setPostOpError] = useState<string | null>(null);
   const [srCreativity, setSrCreativity] = useState<number>(4);
 
   const isRunning = Boolean(queue.runningId);
 
-  // Poll /api/live-preview at 650ms only while a job is actively running
+  // Poll /api/live-preview at 650ms while a job runs & capture Exposure Sheet step filmstrip
   useEffect(() => {
     if (!isRunning) {
       setLivePreviewUrl(null);
       return;
     }
+    setExposureFrames([]);
+    setSelectedExposureIdx(null);
     let alive = true;
+    let lastSize = -1;
     const poll = async () => {
       try {
         const res = await fetch(resolveMediaUrl(`/api/live-preview?t=${Date.now()}`), { credentials: "include" });
         if (!alive) return;
         if (res.status === 200) {
           const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          setLivePreviewUrl((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            return url;
-          });
+          if (blob.size !== lastSize && blob.size > 0) {
+            lastSize = blob.size;
+            const url = URL.createObjectURL(blob);
+            setLivePreviewUrl(url);
+            setExposureFrames((prev) => [...prev.slice(-11), url]);
+          }
         }
       } catch {
         // transient preview poll failure is harmless
@@ -354,6 +360,37 @@ export function HeroStage({
           </div>
         )}
       </div>
+
+      {/* Live Denoising Exposure Sheet (forge-neo-remi pattern) */}
+      {exposureFrames.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border-hairline)] bg-[var(--bg-panel)]/95 px-3 py-2">
+          <span className="font-mono-num shrink-0 text-[11px] font-medium text-[var(--ink-secondary)]">
+            去噪曝光表 ({exposureFrames.length} 步)
+          </span>
+          <div className="flex items-center gap-1.5">
+            {exposureFrames.map((frameUrl, idx) => (
+              <button
+                key={`${frameUrl}-${idx}`}
+                type="button"
+                onClick={() => {
+                  setSelectedExposureIdx(idx);
+                  wb.setStage({ activeImageUrl: frameUrl, compareMode: false });
+                }}
+                className={`relative h-11 w-11 shrink-0 overflow-hidden rounded border transition-all ${
+                  selectedExposureIdx === idx
+                    ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
+                    : "border-[var(--border-hairline)] opacity-80 hover:opacity-100"
+                }`}
+              >
+                <img src={frameUrl} alt={`Step ${idx + 1}`} className="h-full w-full object-cover" />
+                <span className="font-mono-num absolute bottom-0 right-0 bg-black/75 px-1 text-[9px] text-white">
+                  S{idx + 1}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Multi-image Batch Switcher Strip when active record has n > 1 outputs */}
       {activeRecord && activeRecord.files.length > 1 && (

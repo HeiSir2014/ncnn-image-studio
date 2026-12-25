@@ -1,15 +1,22 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowDown,
   ArrowRight,
   ArrowUp,
   CheckCircle2,
   Clapperboard,
   Film,
+  FolderKanban,
+  GitBranch,
+  LayoutGrid,
   Mic,
+  Pause,
   Play,
   Plus,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Trash2,
   Wand2,
@@ -17,6 +24,10 @@ import {
 import { api, resolveMediaUrl } from "../api/client";
 import type { HealthResponse, ProjectRecord, StoryboardShot } from "../api/types";
 import { useWorkbenchStore } from "../stores/workbenchStore";
+
+const StoryboardNodeCanvas = lazy(() =>
+  import("../components/StoryboardNodeCanvas").then((m) => ({ default: m.StoryboardNodeCanvas }))
+);
 
 interface StoryboardPageProps {
   health?: HealthResponse;
@@ -90,12 +101,18 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
 
-  const [tab, setTab] = useState<"board" | "pipelines">("board");
+  const [tab, setTab] = useState<"board" | "nodes" | "backlot" | "pipelines">("board");
   const [activeProjectId, setActiveProjectId] = useState<string>("");
+  const [seriesFilter, setSeriesFilter] = useState<string>("all");
   const [newProjName, setNewProjName] = useState("");
+  const [newProjSeries, setNewProjSeries] = useState("");
   const [shotBusyId, setShotBusyId] = useState<string | null>(null);
   const [finalCutUrl, setFinalCutUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Backlot Production Replay state
+  const [replayIdx, setReplayIdx] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
 
   // OpenMontage Guided Pipeline state
   const [selectedTpl, setSelectedTpl] = useState<DirectorPipelineTemplate>(DIRECTOR_TEMPLATES[0]);
@@ -131,11 +148,49 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   });
 
   const projects = projectsQuery.data?.items ?? [];
+  const uniqueSeries = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of projects) {
+      if (p.series?.trim()) set.add(p.series.trim());
+    }
+    return [...set];
+  }, [projects]);
+
+  const filteredProjects = useMemo(() => {
+    if (seriesFilter === "all") return projects;
+    return projects.filter((p) => (p.series || "").trim() === seriesFilter);
+  }, [projects, seriesFilter]);
+
   const activeProject = useMemo(
-    () => projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null,
-    [projects, activeProjectId]
+    () =>
+      filteredProjects.find((p) => p.id === activeProjectId) ??
+      projects.find((p) => p.id === activeProjectId) ??
+      filteredProjects[0] ??
+      projects[0] ??
+      null,
+    [filteredProjects, projects, activeProjectId]
   );
   const assets = assetsQuery.data?.items ?? [];
+
+  // Auto-advance Production Replay timer in Backlot view
+  useEffect(() => {
+    if (!replayPlaying || tab !== "backlot" || !activeProject || activeProject.shots.length === 0) {
+      return;
+    }
+    const current = activeProject.shots[replayIdx % activeProject.shots.length];
+    const ms = Math.max(2000, Math.round((current?.durationSec || 3.5) * 1000));
+    const timer = window.setTimeout(() => {
+      setReplayIdx((i) => {
+        const next = i + 1;
+        if (next >= activeProject.shots.length) {
+          setReplayPlaying(false);
+          return 0;
+        }
+        return next;
+      });
+    }, ms);
+    return () => window.clearTimeout(timer);
+  }, [replayPlaying, replayIdx, tab, activeProject]);
 
   const updateProjectShots = (nextShots: StoryboardShot[]) => {
     if (!activeProject) return;
@@ -324,33 +379,55 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Header Tabs: Project Storyboard vs OpenMontage Guided Pipelines */}
+      {/* Header Tabs: Dual-View Storyboard (Cards / Node Flow / Backlot / Guided Pipelines) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Clapperboard className="h-4 w-4 text-[var(--accent)]" />
-          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+          <div className="inline-flex flex-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setTab("board")}
-              className={`rounded-md px-3 py-1 font-medium transition-colors ${
-                tab === "board" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                tab === "board" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
-              项目分镜板（Toonflow）
+              <LayoutGrid className="h-3.5 w-3.5" />
+              卡片分镜
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("nodes")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                tab === "nodes" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              节点画布 (Flow)
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("backlot")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                tab === "backlot" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              活分镜看板 (Backlot)
             </button>
             <button
               type="button"
               onClick={() => setTab("pipelines")}
-              className={`rounded-md px-3 py-1 font-medium transition-colors ${
-                tab === "pipelines" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                tab === "pipelines" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
-              导演引导流水线（OpenMontage）
+              <Wand2 className="h-3.5 w-3.5" />
+              导演引导流水线
             </button>
           </div>
         </div>
 
-        {tab === "board" && activeProject && (
+        {tab !== "pipelines" && activeProject && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -363,7 +440,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
             <button
               type="button"
               onClick={() => void concatAllShots()}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+              className="btn-primary-glow inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold text-white"
             >
               <Film className="h-3.5 w-3.5" />
               全片无损拼接
@@ -378,23 +455,59 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
         </div>
       )}
 
-      {tab === "board" ? (
+      {tab !== "pipelines" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* Project Tabs Strip */}
+          {/* Series Filter + Project Tabs Strip */}
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/70 px-4 py-2">
-            {projects.map((p) => (
+            {uniqueSeries.length > 0 && (
+              <div className="mr-1 flex items-center gap-1 border-r border-[var(--border-hairline)] pr-2.5">
+                <FolderKanban className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                <button
+                  type="button"
+                  onClick={() => setSeriesFilter("all")}
+                  className={`rounded-md px-2 py-0.5 text-xs ${
+                    seriesFilter === "all"
+                      ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  全部剧集
+                </button>
+                {uniqueSeries.map((ser) => (
+                  <button
+                    key={ser}
+                    type="button"
+                    onClick={() => setSeriesFilter(ser)}
+                    className={`rounded-md px-2 py-0.5 text-xs ${
+                      seriesFilter === ser
+                        ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {ser}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {filteredProjects.map((p) => (
               <div key={p.id} className="group inline-flex items-center">
                 <button
                   type="button"
-                  onClick={() => setActiveProjectId(p.id)}
+                  onClick={() => {
+                    setActiveProjectId(p.id);
+                    setReplayIdx(0);
+                    setReplayPlaying(false);
+                  }}
                   className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                     activeProject?.id === p.id
                       ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                       : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
+                  {p.series ? <span className="mr-1 opacity-70">[{p.series}]</span> : null}
                   {p.name}
-                  <span className="font-mono-num ml-1.5 text-[10px] opacity-70">{p.shots.length} 镜</span>
+                  <span className="font-mono-num ml-1.5 text-[11px] opacity-70">{p.shots.length} 镜</span>
                 </button>
                 <button
                   type="button"
@@ -415,6 +528,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                 if (!newProjName.trim()) return;
                 saveProjMut.mutate({
                   name: newProjName.trim(),
+                  series: newProjSeries.trim(),
                   aspectRatio: "16:9",
                   defaultModel: "qwen-image-2.1-turbo",
                   shots: [
@@ -429,14 +543,22 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                   ],
                 });
                 setNewProjName("");
+                setNewProjSeries("");
               }}
-              className="inline-flex items-center gap-1"
+              className="inline-flex flex-wrap items-center gap-1"
             >
+              <input
+                type="text"
+                value={newProjSeries}
+                onChange={(e) => setNewProjSeries(e.target.value)}
+                placeholder="剧集/系列 (选填)"
+                className="w-28 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
+              />
               <input
                 type="text"
                 value={newProjName}
                 onChange={(e) => setNewProjName(e.target.value)}
-                placeholder="新项目名…"
+                placeholder="新分集项目名…"
                 className="w-36 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
               />
               <button
@@ -448,8 +570,360 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
             </form>
           </div>
 
-          {/* Storyboard Shot Cards Stream */}
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          {tab === "nodes" ? (
+            !activeProject ? (
+              <div className="flex flex-1 items-center justify-center p-8 text-xs text-[var(--ink-muted)]">
+                请先在上方创建或选择一个分镜项目，再进入无限节点画布视图。
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1">
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center text-xs text-[var(--ink-muted)]">
+                      正在加载节点画布引擎…
+                    </div>
+                  }
+                >
+                  <StoryboardNodeCanvas
+                    project={activeProject}
+                    assets={assets}
+                    shotBusyId={shotBusyId}
+                    videoAvailable={Boolean(health?.videoAvailable)}
+                    onAddShot={addBlankShot}
+                    onRenderKeyframe={(shot) => void renderShotKeyframe(shot)}
+                    onRenderVideo={(shot) => void renderShotVideo(shot)}
+                    onRenderAudio={(shot) => void renderShotAudio(shot)}
+                    onEditKeyframe={(shot) => {
+                      if (shot.firstFrameUrl) {
+                        wb.sendToEdit(shot.firstFrameUrl, undefined, shot.prompt);
+                      }
+                    }}
+                  />
+                </Suspense>
+              </div>
+            )
+          ) : tab === "backlot" ? (
+            !activeProject ? (
+              <div className="flex flex-1 items-center justify-center p-8 text-xs text-[var(--ink-muted)]">
+                请先在上方创建或选择一个分镜项目，以查看 Backlot 活分镜看板与生产回放。
+              </div>
+            ) : (
+              (() => {
+                const shots = activeProject.shots;
+                const totalShots = shots.length;
+                const keyframeDone = shots.filter((s) => Boolean(s.firstFrameUrl)).length;
+                const videoDone = shots.filter((s) => Boolean(s.videoUrl)).length;
+                const audioDone = shots.filter((s) => Boolean(s.audioUrl)).length;
+                const totalSec = shots.reduce((acc, s) => acc + (Number(s.durationSec) || 0), 0);
+                const completionPct =
+                  totalShots > 0
+                    ? Math.round(((keyframeDone * 0.4 + videoDone * 0.6) / totalShots) * 100)
+                    : 0;
+                const safeIdx = totalShots > 0 ? replayIdx % totalShots : 0;
+                const currentShot = shots[safeIdx] ?? null;
+
+                return (
+                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 pb-20">
+                    {/* OpenMontage Backlot Telemetry Strip */}
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+                        <div className="text-xs text-[var(--ink-muted)]">项目完成度</div>
+                        <div className="font-mono-num mt-1 text-xl font-bold text-[var(--accent)]">
+                          {completionPct}%
+                        </div>
+                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] transition-all"
+                            style={{ width: `${completionPct}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+                        <div className="text-xs text-[var(--ink-muted)]">首帧定妆进度</div>
+                        <div className="font-mono-num mt-1 text-xl font-bold text-[var(--ink-primary)]">
+                          {keyframeDone} / {totalShots}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--ink-muted)]">Qwen / FLUX 关键帧</div>
+                      </div>
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+                        <div className="text-xs text-[var(--ink-muted)]">H3 视频成片</div>
+                        <div className="font-mono-num mt-1 text-xl font-bold text-[var(--ok)]">
+                          {videoDone} / {totalShots}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--ink-muted)]">音画同步片段</div>
+                      </div>
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+                        <div className="text-xs text-[var(--ink-muted)]">TTS 配音轨</div>
+                        <div className="font-mono-num mt-1 text-xl font-bold text-[var(--ink-primary)]">
+                          {audioDone} / {totalShots}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--ink-muted)]">Qwen3-TTS 语音</div>
+                      </div>
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+                        <div className="text-xs text-[var(--ink-muted)]">预计全片时长</div>
+                        <div className="font-mono-num mt-1 text-xl font-bold text-[var(--ink-primary)]">
+                          {totalSec.toFixed(1)}s
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                          {activeProject.series ? `剧集：${activeProject.series}` : "独立单集项目"}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Interactive Production Replay Stage */}
+                    {currentShot && (
+                      <div className="overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+                              ▶ 生产回放 (REPLAY RUN)
+                            </span>
+                            <span className="text-xs font-medium text-[var(--ink-primary)]">
+                              镜头 #{safeIdx + 1} · {currentShot.title}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplayPlaying(false);
+                                setReplayIdx((i) => (i - 1 + totalShots) % totalShots);
+                              }}
+                              aria-label="上一镜头"
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                            >
+                              <SkipBack className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReplayPlaying((p) => !p)}
+                              className="btn-primary-glow inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+                            >
+                              {replayPlaying ? (
+                                <>
+                                  <Pause className="h-3.5 w-3.5" />
+                                  暂停回放
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-3.5 w-3.5 fill-current" />
+                                  连续回放全片
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplayPlaying(false);
+                                setReplayIdx((i) => (i + 1) % totalShots);
+                              }}
+                              aria-label="下一镜头"
+                              className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                            >
+                              <SkipForward className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_320px]">
+                          <div className="relative flex aspect-video max-h-[380px] w-full items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-stage)]">
+                            {currentShot.videoUrl ? (
+                              <video
+                                key={currentShot.videoUrl}
+                                src={resolveMediaUrl(currentShot.videoUrl)}
+                                controls
+                                autoPlay={replayPlaying}
+                                className="h-full w-full object-contain"
+                              />
+                            ) : currentShot.firstFrameUrl ? (
+                              <img
+                                src={resolveMediaUrl(currentShot.firstFrameUrl)}
+                                alt={currentShot.title}
+                                className="h-full w-full object-contain"
+                              />
+                            ) : (
+                              <div className="text-center text-xs text-[var(--ink-muted)]">
+                                <p>镜头 #{safeIdx + 1} 尚未渲染首帧或视频</p>
+                              </div>
+                            )}
+                            {currentShot.dialogue && (
+                              <div className="pointer-events-none absolute inset-x-6 bottom-4 rounded-lg bg-black/75 px-4 py-2 text-center text-sm font-medium text-white backdrop-blur-sm">
+                                {currentShot.dialogue}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-[var(--ink-primary)]">{currentShot.title}</span>
+                                <span className="font-mono-num text-[var(--ink-muted)]">{currentShot.durationSec}s</span>
+                              </div>
+                              <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                                {currentShot.prompt || "暂无画面提示词"}
+                              </p>
+                              {currentShot.audioUrl && (
+                                <audio
+                                  key={currentShot.audioUrl}
+                                  src={resolveMediaUrl(currentShot.audioUrl)}
+                                  controls
+                                  autoPlay={replayPlaying}
+                                  className="mt-2 h-8 w-full"
+                                />
+                              )}
+                            </div>
+
+                            {/* Timeline Scrubber Pills */}
+                            <div className="space-y-1.5 border-t border-[var(--border-hairline)] pt-2.5">
+                              <div className="text-[11px] text-[var(--ink-muted)]">时间线镜头跳转</div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {shots.map((sh, i) => (
+                                  <button
+                                    key={sh.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setReplayIdx(i);
+                                      setReplayPlaying(false);
+                                    }}
+                                    className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
+                                      i === safeIdx
+                                        ? "border-[var(--accent)] bg-[var(--accent)] font-semibold text-white"
+                                        : "border-[var(--border-hairline)] bg-[var(--bg-panel)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                    }`}
+                                  >
+                                    #{i + 1}
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        sh.videoUrl
+                                          ? "bg-[var(--ok)]"
+                                          : sh.firstFrameUrl
+                                            ? "bg-[var(--warn)]"
+                                            : "bg-[var(--ink-muted)]"
+                                      }`}
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Shot Live Status Lights Matrix */}
+                    <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)]">
+                      <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-primary)]">
+                        分镜生产状态灯与快捷拍片矩阵
+                      </div>
+                      <div className="divide-y divide-[var(--border-hairline)]">
+                        {shots.map((sh, i) => {
+                          const busy = shotBusyId === sh.id;
+                          return (
+                            <div
+                              key={sh.id}
+                              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-hover)]/40"
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setReplayIdx(i)}
+                                  className="h-12 w-20 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                                >
+                                  {sh.firstFrameUrl ? (
+                                    <img
+                                      src={resolveMediaUrl(sh.firstFrameUrl)}
+                                      alt={sh.title}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-[10px] text-[var(--ink-muted)]">#{i + 1}</span>
+                                  )}
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono-num text-xs font-semibold text-[var(--accent)]">
+                                      #{i + 1}
+                                    </span>
+                                    <span className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                                      {sh.title}
+                                    </span>
+                                    <span className="font-mono-num text-[11px] text-[var(--ink-muted)]">
+                                      {sh.durationSec}s
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 truncate text-xs text-[var(--ink-secondary)]">
+                                    {sh.prompt || "尚未填写分镜提示词"}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                    sh.prompt.trim()
+                                      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                                      : "bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                                  }`}
+                                >
+                                  脚本
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                    sh.firstFrameUrl
+                                      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                                      : "bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                                  }`}
+                                >
+                                  首帧
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                    sh.videoUrl
+                                      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                                      : "bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                                  }`}
+                                >
+                                  视频
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                    sh.audioUrl
+                                      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                                      : "bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                                  }`}
+                                >
+                                  配音
+                                </span>
+
+                                <button
+                                  type="button"
+                                  disabled={busy || !sh.prompt.trim()}
+                                  onClick={() => void renderShotKeyframe(sh)}
+                                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-40"
+                                >
+                                  {sh.firstFrameUrl ? "重绘首帧" : "出首帧"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || !sh.prompt.trim() || !health?.videoAvailable}
+                                  onClick={() => void renderShotVideo(sh)}
+                                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
+                                >
+                                  拍视频
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            )
+          ) : (
+            /* Storyboard Shot Cards Stream */
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             {finalCutUrl && (
               <div className="rounded-xl border border-[var(--ok)]/40 bg-[var(--bg-panel)] p-3">
                 <div className="mb-2 flex items-center justify-between text-xs">
@@ -656,6 +1130,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
               </div>
             )}
           </div>
+          )}
         </div>
       ) : (
         /* OpenMontage Guided Director Pipelines */

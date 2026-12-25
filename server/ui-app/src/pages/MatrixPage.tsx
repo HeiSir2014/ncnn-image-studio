@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Download, Grid3x3, Play, Square } from "lucide-react";
+import { ArrowUpRight, Download, Grid3x3, ListPlus, Play, Square } from "lucide-react";
 import { api } from "../api/client";
 import type { GenerateRequestPayload, HealthResponse } from "../api/types";
+import { useQueueStore } from "../stores/queueStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface MatrixPageProps {
   health?: HealthResponse;
 }
 
-type AxisKind = "none" | "model" | "lora" | "lora_scale" | "seed" | "sr_creativity" | "size";
+type AxisKind = "none" | "prompt_sr" | "model" | "lora" | "lora_scale" | "seed" | "sr_creativity" | "size";
 
 interface MatrixCell {
   key: string;
   xLabel: string;
   yLabel: string;
+  zLabel: string;
   status: "idle" | "running" | "done" | "error";
   url?: string;
   elapsedMs?: number;
@@ -23,6 +25,7 @@ interface MatrixCell {
 
 const AXIS_OPTIONS: Array<{ value: AxisKind; label: string; placeholder: string }> = [
   { value: "none", label: "不使用", placeholder: "" },
+  { value: "prompt_sr", label: "Prompt S/R (搜索替换词)", placeholder: "自然散射光, 黄昏逆光, 霓虹冷光" },
   { value: "model", label: "模型 (Model)", placeholder: "qwen-image-2.1-turbo, flux3-klein" },
   { value: "lora", label: "风格 LoRA", placeholder: "none, lenovo.safetensors, canon.safetensors" },
   { value: "lora_scale", label: "LoRA 权重", placeholder: "0.5, 0.7, 0.85, 1.0" },
@@ -31,10 +34,22 @@ const AXIS_OPTIONS: Array<{ value: AxisKind; label: string; placeholder: string 
   { value: "size", label: "尺寸 (W×H)", placeholder: "768x1024, 1024x1024" },
 ];
 
-function applyAxis(payload: GenerateRequestPayload, kind: AxisKind, rawVal: string): GenerateRequestPayload {
+function applyAxis(
+  payload: GenerateRequestPayload,
+  kind: AxisKind,
+  rawVal: string,
+  allValues: string[]
+): GenerateRequestPayload {
   const val = rawVal.trim();
   const next = { ...payload };
-  if (kind === "model" && val) {
+  if (kind === "prompt_sr" && val && allValues[0]) {
+    const searchTerm = allValues[0].trim();
+    if (searchTerm && next.prompt.includes(searchTerm)) {
+      next.prompt = next.prompt.split(searchTerm).join(val);
+    } else {
+      next.prompt = `${next.prompt}，${val}`;
+    }
+  } else if (kind === "model" && val) {
     next.model = val;
   } else if (kind === "lora") {
     if (!val || val.toLowerCase() === "none" || val.toLowerCase() === "off") {
@@ -66,7 +81,15 @@ function applyAxis(payload: GenerateRequestPayload, kind: AxisKind, rawVal: stri
 
 export function MatrixPage({ health }: MatrixPageProps) {
   const wb = useWorkbenchStore();
+  const queue = useQueueStore();
   const abortRef = useRef<AbortController | null>(null);
+
+  const [labTab, setLabTab] = useState<"xyz" | "batch">("xyz");
+  const [batchLines, setBatchLines] = useState(
+    "清晨窗边自然散射光下的年轻东亚女性中近景肖像，胶片人像\n黄昏逆光下的江南古镇青石拱桥，电影胶片色调\n2D 日系手绘赛璐璐动画风格，夏日海边电车站少女"
+  );
+  const [batchSrScale, setBatchSrScale] = useState<0 | 2>(0);
+  const [batchEnqueued, setBatchEnqueued] = useState<number | null>(null);
 
   const [prompt, setPrompt] = useState(
     wb.prompt || "清晨窗边自然散射光下的年轻东亚女性中近景肖像，浅灰素色墙面，米白粗针织开衫，自然哑光肤质与细碎发丝，胶片人像摄影"
@@ -76,17 +99,20 @@ export function MatrixPage({ health }: MatrixPageProps) {
   const [baseSeed, setBaseSeed] = useState(wb.seed || "42001");
   const [baseSize, setBaseSize] = useState("864x1152");
 
-  const [xAxis, setXAxis] = useState<AxisKind>("lora_scale");
-  const [xValuesRaw, setXValuesRaw] = useState("0.5, 0.7, 0.85");
+  const [xAxis, setXAxis] = useState<AxisKind>("prompt_sr");
+  const [xValuesRaw, setXValuesRaw] = useState("自然散射光, 黄昏侧逆光, 影棚柔和轮廓光");
   const [yAxis, setYAxis] = useState<AxisKind>("lora");
   const [yValuesRaw, setYValuesRaw] = useState(
     health?.loras?.slice(0, 2).map((l) => l.id).join(", ") || "none, lenovo.safetensors"
   );
+  const [zAxis, setZAxis] = useState<AxisKind>("none");
+  const [zValuesRaw, setZValuesRaw] = useState("");
+  const [activeZIdx, setActiveZIdx] = useState(0);
 
   const [running, setRunning] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [cells, setCells] = useState<Record<string, MatrixCell>>({});
-  const [gridMeta, setGridMeta] = useState<{ xs: string[]; ys: string[] }>({ xs: [], ys: [] });
+  const [gridMeta, setGridMeta] = useState<{ xs: string[]; ys: string[]; zs: string[] }>({ xs: [], ys: [], zs: ["默认"] });
 
   useEffect(() => {
     const presets = health?.presets ?? [];
@@ -140,7 +166,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
         ctx.fillText(gridMeta.ys[yi].slice(0, 18), rowLabelW / 2, cy);
 
         for (let xi = 0; xi < gridMeta.xs.length; xi++) {
-          const cell = cells[`${yi}:${xi}`];
+          const cell = cells[`${activeZIdx}:${yi}:${xi}`];
           const x0 = rowLabelW + pad + xi * (cellW + pad);
           const y0 = headerH + pad + yi * (cellH + pad);
           ctx.fillStyle = "#12151b";
@@ -177,7 +203,8 @@ export function MatrixPage({ health }: MatrixPageProps) {
 
   const xs = xAxis === "none" ? ["默认"] : parseList(xValuesRaw);
   const ys = yAxis === "none" ? ["默认"] : parseList(yValuesRaw);
-  const totalCells = xs.length * ys.length;
+  const zs = zAxis === "none" ? ["默认"] : parseList(zValuesRaw);
+  const totalCells = xs.length * ys.length * zs.length;
 
   const startMatrix = async () => {
     if (!prompt.trim() || totalCells === 0 || running) return;
@@ -186,7 +213,8 @@ export function MatrixPage({ health }: MatrixPageProps) {
     const ac = new AbortController();
     abortRef.current = ac;
     setRunning(true);
-    setGridMeta({ xs, ys });
+    setActiveZIdx(0);
+    setGridMeta({ xs, ys, zs });
 
     const basePayload: GenerateRequestPayload = {
       model: baseModel,
@@ -202,20 +230,24 @@ export function MatrixPage({ health }: MatrixPageProps) {
 
     const initialCells: Record<string, MatrixCell> = {};
     const orderedKeys: string[] = [];
-    for (let yi = 0; yi < ys.length; yi++) {
-      for (let xi = 0; xi < xs.length; xi++) {
-        const key = `${yi}:${xi}`;
-        let p = { ...basePayload };
-        if (xAxis !== "none") p = applyAxis(p, xAxis, xs[xi]);
-        if (yAxis !== "none") p = applyAxis(p, yAxis, ys[yi]);
-        initialCells[key] = {
-          key,
-          xLabel: xs[xi],
-          yLabel: ys[yi],
-          status: "idle",
-          payload: p,
-        };
-        orderedKeys.push(key);
+    for (let zi = 0; zi < zs.length; zi++) {
+      for (let yi = 0; yi < ys.length; yi++) {
+        for (let xi = 0; xi < xs.length; xi++) {
+          const key = `${zi}:${yi}:${xi}`;
+          let p = { ...basePayload };
+          if (xAxis !== "none") p = applyAxis(p, xAxis, xs[xi], xs);
+          if (yAxis !== "none") p = applyAxis(p, yAxis, ys[yi], ys);
+          if (zAxis !== "none") p = applyAxis(p, zAxis, zs[zi], zs);
+          initialCells[key] = {
+            key,
+            xLabel: xs[xi],
+            yLabel: ys[yi],
+            zLabel: zs[zi],
+            status: "idle",
+            payload: p,
+          };
+          orderedKeys.push(key);
+        }
       }
     }
     setCells(initialCells);
@@ -255,30 +287,175 @@ export function MatrixPage({ health }: MatrixPageProps) {
     window.dispatchEvent(new CustomEvent("studio:history-refresh"));
   };
 
-  const fillQuickValues = (target: "x" | "y", kind: AxisKind) => {
+  const fillQuickValues = (target: "x" | "y" | "z", kind: AxisKind) => {
     const presetVal =
-      kind === "model"
-        ? (health?.presets ?? [])
-            .filter((p) => p.onlineWorkers > 0)
-            .slice(0, 3)
-            .map((p) => p.id)
-            .join(", ") || "qwen-image-2.1-turbo, flux3-klein"
-        : kind === "lora"
-          ? ["none", ...(health?.loras ?? []).slice(0, 3).map((l) => l.id)].join(", ")
-          : kind === "lora_scale"
-            ? "0.5, 0.7, 0.85, 1.0"
-            : kind === "seed"
-              ? "1001, 2002, 3003"
-              : kind === "sr_creativity"
-                ? "2, 4, 5"
-                : kind === "size"
-                  ? "768x1024, 1024x1024"
-                  : "";
+      kind === "prompt_sr"
+        ? "自然散射光, 黄昏侧逆光, 影棚柔和轮廓光"
+        : kind === "model"
+          ? (health?.presets ?? [])
+              .filter((p) => p.onlineWorkers > 0)
+              .slice(0, 3)
+              .map((p) => p.id)
+              .join(", ") || "qwen-image-2.1-turbo, flux3-klein"
+          : kind === "lora"
+            ? ["none", ...(health?.loras ?? []).slice(0, 3).map((l) => l.id)].join(", ")
+            : kind === "lora_scale"
+              ? "0.5, 0.7, 0.85, 1.0"
+              : kind === "seed"
+                ? "1001, 2002, 3003"
+                : kind === "sr_creativity"
+                  ? "2, 4, 5"
+                  : kind === "size"
+                    ? "768x1024, 1024x1024"
+                    : "";
     if (target === "x") setXValuesRaw(presetVal);
-    else setYValuesRaw(presetVal);
+    else if (target === "y") setYValuesRaw(presetVal);
+    else setZValuesRaw(presetVal);
+  };
+
+  const parsedBatchPrompts = batchLines
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#"));
+
+  const enqueueBatchPrompts = () => {
+    if (parsedBatchPrompts.length === 0) return;
+    for (const line of parsedBatchPrompts) {
+      queue.enqueue(
+        {
+          model: baseModel,
+          prompt: line,
+          size: baseSize,
+          n: 1,
+          output_format: "png",
+          response_format: "url",
+          stream: true,
+          ...(baseLora ? { lora_path: baseLora, lora_scale: 0.85 } : {}),
+          ...(batchSrScale > 0 ? { sr_scale: batchSrScale, sr_creativity: 4 } : {}),
+        },
+        line.slice(0, 44)
+      );
+    }
+    setBatchEnqueued(parsedBatchPrompts.length);
+    setTimeout(() => setBatchEnqueued(null), 3500);
   };
 
   return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5">
+        <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setLabTab("xyz")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium ${
+              labTab === "xyz" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+            }`}
+          >
+            <Grid3x3 className="h-3.5 w-3.5" />
+            X/Y/Z 参数矩阵（含 Prompt S/R）
+          </button>
+          <button
+            type="button"
+            onClick={() => setLabTab("batch")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium ${
+              labTab === "batch" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+            }`}
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            多行批量 Prompt 跑批
+          </button>
+        </div>
+      </div>
+
+      {labTab === "batch" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          <div className="mx-auto max-w-4xl space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5">
+            <div>
+              <h2 className="text-base font-semibold">多行批量提示词投递队列（A1111 Prompts from File）</h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+                每行一条提示词（以 <code className="font-mono-num">#</code> 开头的注释行自动忽略），一键批量进入可视化队列顺序出图。
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+              <label className="space-y-1">
+                <span className="text-[var(--ink-secondary)]">模型</span>
+                <select
+                  value={baseModel}
+                  onChange={(e) => setBaseModel(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
+                >
+                  {(health?.presets ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--ink-secondary)]">LoRA</span>
+                <select
+                  value={baseLora}
+                  onChange={(e) => setBaseLora(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
+                >
+                  <option value="">无 LoRA</option>
+                  {(health?.loras ?? []).map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--ink-secondary)]">尺寸</span>
+                <input
+                  type="text"
+                  value={baseSize}
+                  onChange={(e) => setBaseSize(e.target.value)}
+                  className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--ink-secondary)]">自动 Kandinsky-SR</span>
+                <select
+                  value={batchSrScale}
+                  onChange={(e) => setBatchSrScale(Number(e.target.value) as 0 | 2)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
+                >
+                  <option value={0}>关闭</option>
+                  <option value={2}>自动超清 ×2</option>
+                </select>
+              </label>
+            </div>
+            <textarea
+              rows={10}
+              value={batchLines}
+              onChange={(e) => setBatchLines(e.target.value)}
+              placeholder="每行输入一条提示词…"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5 text-sm leading-relaxed outline-none focus:border-[var(--accent)]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono-num text-xs text-[var(--ink-secondary)]">
+                共识别 <strong>{parsedBatchPrompts.length}</strong> 条有效提示词
+                {batchEnqueued !== null && (
+                  <span className="ml-2 font-semibold text-[var(--ok)]">
+                    ✓ 已成功加入队列（{batchEnqueued} 条），可切到「队列」查看实时缩略图进度
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={parsedBatchPrompts.length === 0}
+                onClick={enqueueBatchPrompts}
+                className="btn-primary-glow inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-semibold disabled:opacity-40"
+              >
+                <ListPlus className="h-4 w-4" />
+                批量投递 {parsedBatchPrompts.length} 条到队列
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:flex-row lg:gap-4">
       {/* Left Configuration Panel */}
       <div className="w-full shrink-0 space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:w-80 lg:overflow-y-auto">
@@ -426,10 +603,48 @@ export function MatrixPage({ health }: MatrixPageProps) {
           )}
         </div>
 
+        {/* Z Axis */}
+        <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--warn)]">Z 轴（分页，可选）</span>
+            <button
+              type="button"
+              onClick={() => fillQuickValues("z", zAxis)}
+              className="text-[11px] text-[var(--accent)] hover:underline"
+            >
+              自动填推荐值
+            </button>
+          </div>
+          <select
+            value={zAxis}
+            onChange={(e) => {
+              const next = e.target.value as AxisKind;
+              setZAxis(next);
+              fillQuickValues("z", next);
+            }}
+            className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs"
+          >
+            {AXIS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          {zAxis !== "none" && (
+            <input
+              type="text"
+              value={zValuesRaw}
+              onChange={(e) => setZValuesRaw(e.target.value)}
+              placeholder={AXIS_OPTIONS.find((o) => o.value === zAxis)?.placeholder}
+              className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1.5 text-xs"
+            />
+          )}
+        </div>
+
         <div className="flex items-center justify-between text-xs text-[var(--ink-secondary)]">
           <span>预计生成网格</span>
           <span className="font-mono-num font-semibold text-[var(--ink-primary)]">
-            {xs.length} × {ys.length} = {totalCells} 格
+            {xs.length} × {ys.length} × {zs.length} = {totalCells} 格
           </span>
         </div>
 
@@ -467,10 +682,28 @@ export function MatrixPage({ health }: MatrixPageProps) {
           </div>
         ) : (
           <div className="space-y-3 overflow-auto">
-            <div className="flex items-center justify-between">
-              <span className="font-mono-num text-xs text-[var(--ink-secondary)]">
-                已完成 {completedCount} / {gridMeta.xs.length * gridMeta.ys.length} 格
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono-num text-xs text-[var(--ink-secondary)]">
+                  已完成 {completedCount} / {gridMeta.xs.length * gridMeta.ys.length * gridMeta.zs.length} 格
+                </span>
+                {gridMeta.zs.length > 1 && (
+                  <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+                    {gridMeta.zs.map((zLabel, zi) => (
+                      <button
+                        key={zLabel}
+                        type="button"
+                        onClick={() => setActiveZIdx(zi)}
+                        className={`rounded px-2.5 py-0.5 font-mono-num text-[11px] ${
+                          activeZIdx === zi ? "bg-[var(--accent)] text-white" : "text-[var(--ink-secondary)]"
+                        }`}
+                      >
+                        Z: {zLabel}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={completedCount === 0 || exporting}
@@ -478,7 +711,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
                 className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40"
               >
                 <Download className="h-3.5 w-3.5" />
-                {exporting ? "合成中…" : "导出整张矩阵对比图 PNG"}
+                {exporting ? "合成中…" : "导出当前页矩阵对比图 PNG"}
               </button>
             </div>
             <table className="w-full border-collapse">
@@ -504,7 +737,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
                       {y}
                     </td>
                     {gridMeta.xs.map((x, xi) => {
-                      const cell = cells[`${yi}:${xi}`];
+                      const cell = cells[`${activeZIdx}:${yi}:${xi}`];
                       return (
                         <td
                           key={`${yi}:${xi}`}
@@ -569,6 +802,8 @@ export function MatrixPage({ health }: MatrixPageProps) {
           </div>
         )}
       </div>
+    </div>
+      )}
     </div>
   );
 }

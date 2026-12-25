@@ -7,6 +7,7 @@ import type {
   HealthResponse,
   HistoryListResponse,
   LineageResponse,
+  LoraOverrideRecord,
   OptimizePromptResult,
   ParsedPngInfo,
   ProjectRecord,
@@ -344,6 +345,7 @@ export const api = {
   saveProject(payload: {
     id?: string;
     name: string;
+    series?: string;
     description?: string;
     aspectRatio?: string;
     defaultModel?: string;
@@ -507,6 +509,24 @@ export const api = {
 
   getLorasGuide(): Promise<{ selection_guide: string; data: unknown[] }> {
     return requestJson("/v1/loras");
+  },
+
+  listLoraOverrides(): Promise<{ items: LoraOverrideRecord[] }> {
+    return requestJson("/api/lora-overrides");
+  },
+
+  saveLoraOverride(payload: {
+    loraId: string;
+    coverUrl?: string | null;
+    customScale?: number | null;
+    notes?: string;
+    triggerWords?: string[];
+  }): Promise<{ ok: boolean; item: LoraOverrideRecord }> {
+    return requestJson("/api/lora-overrides", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   },
 
   cancelJob(jobId: string): Promise<{ ok: boolean; cancelled: boolean }> {

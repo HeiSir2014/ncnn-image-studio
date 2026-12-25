@@ -1520,6 +1520,7 @@ if (cfg.role === "worker") {
             const item = history.saveProject({
               id: typeof body.id === "string" ? body.id : undefined,
               name: String(body.name ?? ""),
+              series: typeof body.series === "string" ? body.series : undefined,
               description: typeof body.description === "string" ? body.description : undefined,
               aspectRatio: typeof body.aspectRatio === "string" ? body.aspectRatio : undefined,
               defaultModel: typeof body.defaultModel === "string" ? body.defaultModel : undefined,
@@ -1537,6 +1538,35 @@ if (cfg.role === "worker") {
           return deleted
             ? jsonResponse({ ok: true, id })
             : errorResponse("Project not found", 404, "not_found_error");
+        }
+
+        // Studio v2 LoRA User Metadata & Custom Cover Overrides (A1111/Forge-Neo pattern)
+        if (req.method === "GET" && url.pathname === "/api/lora-overrides") {
+          return jsonResponse({ items: history.listLoraOverrides() });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/lora-overrides") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await req.json()) as Record<string, unknown>;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          try {
+            const item = history.saveLoraOverride({
+              loraId: String(body.loraId ?? ""),
+              coverUrl: body.coverUrl === undefined ? undefined : (body.coverUrl ? String(body.coverUrl) : null),
+              customScale:
+                body.customScale === undefined
+                  ? undefined
+                  : (typeof body.customScale === "number" ? body.customScale : null),
+              notes: typeof body.notes === "string" ? body.notes : undefined,
+              triggerWords: Array.isArray(body.triggerWords) ? body.triggerWords.map(String) : undefined,
+            });
+            return jsonResponse({ ok: true, item });
+          } catch (err) {
+            return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
+          }
         }
 
         if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {

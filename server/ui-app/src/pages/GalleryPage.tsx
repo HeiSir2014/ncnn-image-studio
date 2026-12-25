@@ -523,6 +523,13 @@ export function GalleryPage({ health }: GalleryPageProps) {
         record={lightboxRecord}
         onClose={() => setLightboxRecord(null)}
         onSelectRecord={(rec) => setLightboxRecord(rec)}
+        onNavigate={(dir) => {
+          if (!lightboxRecord || items.length === 0) return;
+          const idx = items.findIndex((x) => x.id === lightboxRecord.id);
+          if (idx < 0) return;
+          const next = (idx + dir + items.length) % items.length;
+          setLightboxRecord(items[next]);
+        }}
         boards={boards}
         upscaleAvailable={Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable)}
       />

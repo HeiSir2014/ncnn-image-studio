@@ -1,7 +1,17 @@
 @import "tailwindcss";
 
+/* Comfortable Studio typography scale (eliminates cramped 10-12px micro-text on CJK displays) */
+@theme {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55;
+}
+
 /* ============================================================================
- * Precision Darkroom / Optical Workbench Design System
+ * Studio Optical Darkroom / Paper Design System v2.1
  * Follows modern-web-guidance: color-scheme + light-dark(), native <dialog>,
  * standard scrollbar-color/scrollbar-width with @supports fallback.
  * ============================================================================ */
@@ -9,36 +19,36 @@
 :root {
   color-scheme: light dark;
 
-  --bg-canvas: light-dark(#f4f5f7, #0b0d11);
-  --bg-panel: light-dark(#ffffff, #12151b);
-  --bg-surface: light-dark(#f0f2f6, #181c24);
-  --bg-elevated: light-dark(#ffffff, #1e232e);
-  --bg-hover: light-dark(#e7ebf2, #242a37);
-  --bg-stage: light-dark(#e3e7f0, #07090d);
+  --bg-canvas: light-dark(#f3f5fa, #0b0d12);
+  --bg-panel: light-dark(#ffffff, #12151e);
+  --bg-surface: light-dark(#f6f8fc, #181c27);
+  --bg-elevated: light-dark(#ffffff, #202636);
+  --bg-hover: light-dark(#eaeff8, #262d40);
+  --bg-stage: light-dark(#e6eaf3, #07090e);
 
-  --border-hairline: light-dark(#e1e5ed, #232936);
-  --border-strong: light-dark(#c9d1df, #343d4f);
+  --border-hairline: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.08));
+  --border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.16));
 
-  --ink-primary: light-dark(#10141c, #eef2f8);
-  --ink-secondary: light-dark(#4a5568, #9aa4b8);
-  --ink-muted: light-dark(#768399, #677287);
+  --ink-primary: light-dark(#0f172a, #f1f5f9);
+  --ink-secondary: light-dark(#475569, #9aa6be);
+  --ink-muted: light-dark(#64748b, #6f7c95);
 
-  --accent: light-dark(#3b5bdb, #5c7cfa);
-  --accent-hover: light-dark(#314ec4, #748ffc);
-  --accent-soft: light-dark(rgba(59, 91, 219, 0.1), rgba(92, 124, 250, 0.16));
-  --accent-border: light-dark(rgba(59, 91, 219, 0.28), rgba(92, 124, 250, 0.38));
+  --accent: light-dark(#4f46e5, #6366f1);
+  --accent-hover: light-dark(#4338ca, #7579f7);
+  --accent-soft: light-dark(rgba(79, 70, 229, 0.1), rgba(99, 102, 241, 0.17));
+  --accent-border: light-dark(rgba(79, 70, 229, 0.3), rgba(99, 102, 241, 0.42));
 
-  --ok: light-dark(#15803d, #22c55e);
-  --ok-soft: light-dark(rgba(21, 128, 61, 0.1), rgba(34, 197, 94, 0.14));
-  --warn: light-dark(#b45309, #f59e0b);
-  --warn-soft: light-dark(rgba(180, 83, 9, 0.1), rgba(245, 158, 11, 0.14));
-  --danger: light-dark(#be123c, #f43f5e);
-  --danger-soft: light-dark(rgba(190, 18, 60, 0.1), rgba(244, 63, 94, 0.14));
+  --ok: light-dark(#059669, #10b981);
+  --ok-soft: light-dark(rgba(5, 150, 105, 0.11), rgba(16, 185, 129, 0.15));
+  --warn: light-dark(#d97706, #f59e0b);
+  --warn-soft: light-dark(rgba(217, 119, 6, 0.11), rgba(245, 158, 11, 0.15));
+  --danger: light-dark(#dc2626, #f43f5e);
+  --danger-soft: light-dark(rgba(220, 38, 38, 0.1), rgba(244, 63, 94, 0.15));
 
-  --scroll-thumb: light-dark(#9aa4b8, #4b5568);
+  --scroll-thumb: light-dark(#94a3b8, #475569);
   --scroll-track: transparent;
 
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   &:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -87,8 +97,8 @@ body,
   background: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -98,17 +108,34 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* Primary elevated CTA button glow */
+.btn-primary-glow {
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.3);
+  transition: transform 120ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.btn-primary-glow:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: 0 8px 26px rgba(99, 102, 241, 0.42);
+}
+
+.btn-primary-glow:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 /* Native <dialog> top-layer modal discipline (modern-web-guidance: dialog) */
 dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--bg-panel);
   color: var(--ink-primary);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
-  max-width: min(94vw, 1240px);
-  max-height: 92vh;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52);
+  max-width: min(95vw, 1320px);
+  max-height: 93vh;
   overflow: hidden;
 }
 
@@ -122,20 +149,20 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(5, 7, 11, 0.68);
-  backdrop-filter: blur(6px);
+  background: rgba(5, 7, 12, 0.72);
+  backdrop-filter: blur(8px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Subtle darkroom checkerboard for transparent PNG / cutout inspection */
+/* Darkroom checkerboard for transparent PNG / cutout inspection */
 .bg-checker {
   background-color: var(--bg-stage);
   background-image:
-    linear-gradient(45deg, rgba(128, 138, 156, 0.14) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(128, 138, 156, 0.14) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(128, 138, 156, 0.14) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(128, 138, 156, 0.14) 75%);
+    linear-gradient(45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%);
   background-size: 16px 16px;
   background-position:
     0 0,
@@ -146,7 +173,7 @@ dialog::backdrop {
 
 /* Tactile hairline resizer handle */
 .pane-resizer {
-  width: 5px;
+  width: 6px;
   cursor: col-resize;
   background: transparent;
   position: relative;
@@ -157,7 +184,7 @@ dialog::backdrop {
 .pane-resizer::after {
   content: "";
   position: absolute;
-  inset: 0 2px;
+  inset: 0 2.5px;
   background: var(--border-hairline);
   transition: background-color 140ms ease;
 }
@@ -171,7 +198,7 @@ dialog::backdrop {
 input[type="range"].studio-range {
   appearance: none;
   width: 100%;
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
   background: var(--border-strong);
   outline: none;
@@ -179,18 +206,18 @@ input[type="range"].studio-range {
 
 input[type="range"].studio-range::-webkit-slider-thumb {
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--accent);
   border: 2px solid var(--bg-panel);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
 
 input[type="range"].studio-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--accent);
   border: 2px solid var(--bg-panel);

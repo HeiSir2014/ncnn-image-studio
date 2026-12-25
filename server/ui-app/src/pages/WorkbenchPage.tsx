@@ -36,6 +36,13 @@ import { LoraDrawerModal } from "../components/LoraDrawerModal";
 import { PngInfoModal } from "../components/PngInfoModal";
 import { RecipesModal } from "../components/RecipesModal";
 import { computeWorkflowAdvice, getRefTagSyntax } from "../lib/advice";
+import { VISUAL_PLAYBOOKS } from "../lib/playbooks";
+import {
+  diffPromptClauses,
+  estimatePromptMetrics,
+  lintPromptSyntax,
+  PROMPT_STYLE_CHIPS,
+} from "../lib/promptTools";
 import { useQueueStore } from "../stores/queueStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -68,6 +75,19 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [uploadingRef, setUploadingRef] = useState(false);
   const [draggingPane, setDraggingPane] = useState<"left" | "right" | null>(null);
   const [draggingPng, setDraggingPng] = useState(false);
+  const [showDiffDetail, setShowDiffDetail] = useState(true);
+  const [playbooksOpen, setPlaybooksOpen] = useState(false);
+
+  const promptMetrics = useMemo(() => estimatePromptMetrics(wb.prompt), [wb.prompt]);
+  const promptLintIssues = useMemo(
+    () => lintPromptSyntax(wb.prompt, wb.refImages.length),
+    [wb.prompt, wb.refImages.length]
+  );
+  const optimizeDiffSegments = useMemo(
+    () =>
+      wb.lastOptimizeDiff ? diffPromptClauses(wb.lastOptimizeDiff.before, wb.lastOptimizeDiff.after) : [],
+    [wb.lastOptimizeDiff]
+  );
 
   const promptTextareaRef = useRef<HTMLTextAreaElement>(null);
   const refFileInputRef = useRef<HTMLInputElement>(null);
@@ -400,15 +420,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         } h-full shrink-0 flex-col overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:static lg:z-auto lg:flex lg:shadow-none`}
       >
         <div className="space-y-4 p-3.5">
-          {/* Quick Utility Row: Recipes + PNG Info */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* Quick Utility Row: Recipes + Playbooks + PNG Info */}
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={() => setRecipesOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-2 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
             >
               <Bookmark className="h-3.5 w-3.5 text-[var(--accent)]" />
-              配方库
+              配方
               {recipesData?.items?.length ? (
                 <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1 text-[10px] text-[var(--accent)]">
                   {recipesData.items.length}
@@ -417,16 +437,79 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </button>
             <button
               type="button"
+              onClick={() => setPlaybooksOpen((o) => !o)}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-medium transition-colors ${
+                playbooksOpen
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              画风集
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setPngInfoInitial(null);
                 setPngInfoOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-2 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
             >
               <FileSearch className="h-3.5 w-3.5 text-[var(--accent)]" />
-              PNG Info
+              PNG
             </button>
           </div>
+
+          {playbooksOpen && (
+            <div className="space-y-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface)] p-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--ink-primary)]">视觉风格 Playbooks（一键锁参数）</span>
+                <button type="button" onClick={() => setPlaybooksOpen(false)} className="text-[var(--ink-muted)]">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {VISUAL_PLAYBOOKS.map((pb) => (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => {
+                      wb.patch({
+                        model: pb.model,
+                        aspectRatio: pb.aspectRatio,
+                        useCustomSize: false,
+                        loraPath: pb.loraPath,
+                        loraScale: pb.loraScale,
+                        srScale: pb.srScale,
+                        srCreativity: pb.srCreativity,
+                        prompt: wb.prompt.trim()
+                          ? wb.prompt.startsWith(pb.promptPrefix)
+                            ? wb.prompt
+                            : `${pb.promptPrefix}${wb.prompt}`
+                          : pb.promptPrefix,
+                      });
+                      setPlaybooksOpen(false);
+                    }}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-left hover:border-[var(--accent)]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{pb.name}</div>
+                      <div className="truncate text-[11px] text-[var(--ink-secondary)]">{pb.summary}</div>
+                    </div>
+                    <div className="flex shrink-0 gap-0.5">
+                      {pb.palette.map((hex) => (
+                        <span
+                          key={hex}
+                          className="h-3.5 w-3.5 rounded-full border border-white/20"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Model Selection */}
           <section className="space-y-1.5">
@@ -1051,42 +1134,78 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         />
 
         {/* Bottom Prompt Composer Dock */}
-        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3">
-          {/* DeepSeek Before/After Diff Bar */}
+        <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5">
+          {/* DeepSeek Word-Level Red/Green Diff Bar */}
           {wb.lastOptimizeDiff && (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px]">
-              <div className="flex items-center gap-2 text-[var(--ink-primary)]">
-                <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>
-                  DeepSeek 已按 <strong>{activePreset?.label ?? wb.model}</strong> 规范润色提示词
-                  {wb.lastOptimizeDiff.durationMs
-                    ? ` (${(wb.lastOptimizeDiff.durationMs / 1000).toFixed(1)}s)`
-                    : ""}
-                </span>
+            <div className="mb-2.5 space-y-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[var(--ink-primary)]">
+                  <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>
+                    DeepSeek 已按 <strong>{activePreset?.label ?? wb.model}</strong> 规范润色
+                    {wb.lastOptimizeDiff.durationMs
+                      ? ` (${(wb.lastOptimizeDiff.durationMs / 1000).toFixed(1)}s)`
+                      : ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiffDetail((v) => !v)}
+                    className="rounded px-2 py-0.5 text-xs text-[var(--accent)] hover:underline"
+                  >
+                    {showDiffDetail ? "收起 Diff" : "查看 Diff"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      wb.patch({
+                        prompt: wb.lastOptimizeDiff!.before,
+                        lastOptimizeDiff: null,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    撤销还原
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => wb.patch({ lastOptimizeDiff: null })}
+                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    aria-label="关闭润色提示"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    wb.patch({
-                      prompt: wb.lastOptimizeDiff!.before,
-                      lastOptimizeDiff: null,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  撤销还原
-                </button>
-                <button
-                  type="button"
-                  onClick={() => wb.patch({ lastOptimizeDiff: null })}
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  aria-label="关闭润色提示"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              {showDiffDetail && optimizeDiffSegments.length > 0 && (
+                <div className="max-h-24 overflow-y-auto rounded-lg bg-[var(--bg-panel)]/90 p-2 text-xs leading-relaxed">
+                  {optimizeDiffSegments.map((seg, idx) => (
+                    <span
+                      key={idx}
+                      className={
+                        seg.kind === "add"
+                          ? "rounded bg-[var(--ok-soft)] px-0.5 text-[var(--ok)]"
+                          : seg.kind === "del"
+                            ? "rounded bg-[var(--danger-soft)] px-0.5 text-[var(--danger)] line-through opacity-75"
+                            : "text-[var(--ink-secondary)]"
+                      }
+                    >
+                      {seg.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {promptLintIssues.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn-soft)] px-3 py-1.5 text-xs text-[var(--warn)]">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {promptLintIssues.map((iss, i) => (
+                <span key={i}>{iss.message}</span>
+              ))}
             </div>
           )}
 
@@ -1235,8 +1354,19 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
-              <span className="font-mono-num">{wb.prompt.trim().length} 字</span>
+            <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+              <span
+                className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] ${
+                  promptMetrics.zone === "sweet"
+                    ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                    : promptMetrics.zone === "long"
+                      ? "bg-[var(--warn-soft)] text-[var(--warn)]"
+                      : "bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                }`}
+                title={promptMetrics.zoneLabel}
+              >
+                {promptMetrics.chars} 字 · ~{promptMetrics.estTokens} tok
+              </span>
               {wb.prompt && (
                 <button
                   type="button"
@@ -1249,7 +1379,21 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row">
+          {/* Prompt Style Quick Chips */}
+          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {PROMPT_STYLE_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => insertAtCursor(chip.snippet)}
+                className="shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                + {chip.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2.5 sm:flex-row">
             <textarea
               ref={promptTextareaRef}
               rows={3}
@@ -1271,19 +1415,19 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   handleSubmitGenerate();
                 }
               }}
-              placeholder="描述主体、景别、光影、材质与媒介质感…（⌘+Enter 立即生成；支持直接拖入 PNG 自动还原配方）"
-              className="min-h-[76px] flex-1 resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] leading-relaxed text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+              placeholder="描述主体、景别、光影、材质与媒介质感…（⌘+Enter 立即生成；输入 @ 引用资产；拖入 PNG 自动还原配方）"
+              className="min-h-[84px] flex-1 resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
             />
 
-            <div className="flex shrink-0 flex-row gap-1.5 sm:w-36 sm:flex-col">
+            <div className="flex shrink-0 flex-row gap-2 sm:w-40 sm:flex-col">
               <button
                 type="button"
                 disabled={!wb.prompt.trim() || optimizing || !health?.deepseekConfigured}
                 onClick={() => void handleOptimizePrompt()}
                 title={health?.deepseekConfigured ? "使用 DeepSeek 按当前模型美学规范润色提示词" : "请先在设置中配置 DeepSeek API Key"}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 sm:flex-none"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 sm:flex-none"
               >
-                <Wand2 className={`h-3.5 w-3.5 ${optimizing ? "animate-spin" : ""}`} />
+                <Wand2 className={`h-4 w-4 ${optimizing ? "animate-spin" : ""}`} />
                 {optimizing ? "润色中…" : "AI 润色"}
               </button>
 
@@ -1291,11 +1435,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 type="button"
                 disabled={!wb.prompt.trim()}
                 onClick={handleSubmitGenerate}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                className="btn-primary-glow inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-45"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-4 w-4" />
                 {queue.runningId ? "加入队列" : "立即生成"}
-                <kbd className="font-mono-num hidden rounded bg-white/20 px-1 py-0.5 text-[10px] sm:inline">
+                <kbd className="font-mono-num hidden rounded bg-white/20 px-1.5 py-0.5 text-[11px] sm:inline">
                   ⌘↵
                 </kbd>
               </button>
@@ -1336,47 +1480,61 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           </button>
         </div>
 
-        {/* Active / Queued Local Jobs */}
+        {/* Active / Queued Local Jobs with Visual Thumbnails */}
         {queue.items.some((x) => x.status === "running" || x.status === "queued") && (
-          <div className="max-h-48 space-y-1.5 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+          <div className="max-h-56 space-y-2 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
             {queue.items
               .filter((x) => x.status === "running" || x.status === "queued")
-              .map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-[11px]"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="truncate font-medium text-[var(--ink-primary)]">{item.label}</span>
-                    {item.status === "queued" && (
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => queue.duplicateItem(item.id)}
-                          aria-label="复制任务"
-                          className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                        >
-                          <Copy className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => queue.removeItem(item.id)}
-                          aria-label="移除排队"
-                          className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--danger)]"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
+              .map((item) => {
+                const qThumb = item.outputUrls[0] || item.payload.images?.[0] || null;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-xs"
+                  >
+                    <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
+                      {qThumb ? (
+                        <img src={resolveMediaUrl(qThumb)} alt={item.label} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[var(--accent)]">
+                          <Sparkles className={`h-4 w-4 ${item.status === "running" ? "animate-pulse" : "opacity-40"}`} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate font-medium text-[var(--ink-primary)]">{item.label}</span>
+                        {item.status === "queued" && (
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => queue.duplicateItem(item.id)}
+                              aria-label="复制任务"
+                              className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => queue.removeItem(item.id)}
+                              aria-label="移除排队"
+                              className="p-0.5 text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
+                      <div className="mt-0.5 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                        <span className="font-mono-num truncate">{item.payload.model}</span>
+                        <span className={item.status === "running" ? "font-medium text-[var(--accent)]" : ""}>
+                          {item.status === "running" ? item.progressText || "推理中…" : "排队中"}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
-                    <span className="font-mono-num">{item.payload.model}</span>
-                    <span className={item.status === "running" ? "text-[var(--accent)]" : ""}>
-                      {item.status === "running" ? item.progressText || "推理中…" : "排队中"}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
           </div>
         )}
 
