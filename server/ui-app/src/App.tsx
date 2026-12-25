@@ -29,8 +29,10 @@ import { AuthGate } from "./components/AuthGate";
 import { CommandPalette } from "./components/CommandPalette";
 import { FloatingDirector } from "./components/FloatingDirector";
 import { ShortcutsModal } from "./components/ShortcutsModal";
+import { ToastViewport } from "./components/ToastViewport";
 import { useColorScheme } from "./lib/theme";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
+import { showToast } from "./stores/toastStore";
 
 const AssetsPage = lazy(() => import("./pages/AssetsPage").then((m) => ({ default: m.AssetsPage })));
 const CutoutPage = lazy(() => import("./pages/CutoutPage").then((m) => ({ default: m.CutoutPage })));
@@ -67,6 +69,9 @@ export function App() {
     try {
       await api.unloadVram();
       void qc.invalidateQueries({ queryKey: ["health"] });
+      showToast("已通知节点释放显存 (VRAM)", "ok");
+    } catch (err) {
+      showToast(`释放显存失败：${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setUnloadingVram(false);
     }
@@ -383,7 +388,11 @@ export function App() {
 
           <button
             type="button"
-            onClick={toggle}
+            onClick={() => {
+              const nextTheme = resolved === "dark" ? "浅色" : "深色";
+              toggle();
+              showToast(`已切换为${nextTheme}主题`, "info", 2400);
+            }}
             aria-label="切换浅色/深色主题"
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] lg:h-8 lg:w-8"
           >
@@ -568,6 +577,7 @@ export function App() {
       <FloatingDirector health={health} open={directorOpen} onOpenChange={setDirectorOpen} />
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} health={health} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ToastViewport />
     </div>
   );
 }

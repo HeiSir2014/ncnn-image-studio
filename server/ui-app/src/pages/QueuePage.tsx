@@ -16,6 +16,7 @@ import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
 import { useQueueStore } from "../stores/queueStore";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface QueuePageProps {
@@ -445,12 +446,29 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                       {rec.status === "running" && (
                         <button
                           type="button"
-                          onClick={() => void api.cancelJob(rec.id)}
+                          onClick={() => {
+                            void api.cancelJob(rec.id).then(() => showToast("已发送取消任务指令", "warn"));
+                          }}
                           className="rounded-md border border-[var(--danger)]/40 px-2.5 py-1 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                         >
                           取消
                         </button>
                       )}
+                      {rec.status !== "running" &&
+                        rec.source !== "video" &&
+                        rec.source !== "tts" &&
+                        rec.source !== "upscale" &&
+                        rec.source !== "cutout" && (
+                          <button
+                            type="button"
+                            onClick={() => queue.enqueueFromHistory(rec)}
+                            title="直接原参数重新排队生成（无需跳回工作台）"
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            重试
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => wb.applyHistoryRecord(rec)}

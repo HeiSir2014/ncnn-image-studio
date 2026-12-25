@@ -1,11 +1,21 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Check, Copy, Download, Search } from "lucide-react";
-import { api } from "../api/client";
+import { BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, Play, Search } from "lucide-react";
+import { api, resolveMediaUrl } from "../api/client";
+import { showToast } from "../stores/toastStore";
+
+interface TryResult {
+  loading: boolean;
+  status?: number;
+  ms?: number;
+  body?: string;
+  open: boolean;
+}
 
 export function DocsPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [tryResults, setTryResults] = useState<Record<string, TryResult>>({});
 
   const specQuery = useQuery({
     queryKey: ["openapi-spec"],
@@ -50,7 +60,43 @@ export function DocsPage() {
   const copyText = (id: string, text: string) => {
     void navigator.clipboard.writeText(text);
     setCopiedId(id);
+    showToast("已复制到剪贴板", "ok", 1800);
     setTimeout(() => setCopiedId(null), 1400);
+  };
+
+  const runLiveTry = async (key: string, path: string) => {
+    setTryResults((prev) => ({ ...prev, [key]: { loading: true, open: true } }));
+    const t0 = performance.now();
+    try {
+      const res = await fetch(resolveMediaUrl(path), { credentials: "include" });
+      const ms = Math.round(performance.now() - t0);
+      const raw = await res.text();
+      let formatted = raw;
+      try {
+        formatted = JSON.stringify(JSON.parse(raw), null, 2);
+      } catch {
+        // plain text response (e.g., SSE or HTML)
+      }
+      if (formatted.length > 12_000) {
+        formatted = `${formatted.slice(0, 12_000)}\n…（响应较长，已截断显示前 12KB）`;
+      }
+      setTryResults((prev) => ({
+        ...prev,
+        [key]: { loading: false, status: res.status, ms, body: formatted, open: true },
+      }));
+    } catch (err) {
+      const ms = Math.round(performance.now() - t0);
+      setTryResults((prev) => ({
+        ...prev,
+        [key]: {
+          loading: false,
+          status: 0,
+          ms,
+          body: err instanceof Error ? err.message : String(err),
+          open: true,
+        },
+      }));
+    }
   };
 
   const quickCurl = `curl -X POST ${origin}/v1/images/generations \\
@@ -138,35 +184,100 @@ export function DocsPage() {
           </div>
 
           <div className="space-y-2">
-            {endpoints.map((ep) => (
-              <div
-                key={`${ep.method}:${ep.path}`}
-                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                      ep.method === "POST"
-                        ? "bg-[var(--accent)] text-white"
-                        : ep.method === "DELETE"
-                          ? "bg-[var(--danger-soft)] text-[var(--danger)]"
-                          : "bg-[var(--ok-soft)] text-[var(--ok)]"
-                    }`}
-                  >
-                    {ep.method}
-                  </span>
-                  <code className="font-mono-num text-xs font-semibold text-[var(--ink-primary)]">
-                    {ep.path}
-                  </code>
-                  <span className="text-xs text-[var(--ink-secondary)]">{ep.summary}</span>
+            {endpoints.map((ep) => {
+              const key = `${ep.method}:${ep.path}`;
+              const canTry = ep.method === "GET" && !ep.path.includes("{") && !ep.path.includes("events");
+              const res = tryResults[key];
+              return (
+                <div
+                  key={key}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span
+                        className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          ep.method === "POST"
+                            ? "bg-[var(--accent)] text-white"
+                            : ep.method === "DELETE"
+                              ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                              : "bg-[var(--ok-soft)] text-[var(--ok)]"
+                        }`}
+                      >
+                        {ep.method}
+                      </span>
+                      <code className="font-mono-num text-xs font-semibold text-[var(--ink-primary)]">
+                        {ep.path}
+                      </code>
+                      <span className="text-xs text-[var(--ink-secondary)]">{ep.summary}</span>
+                    </div>
+                    {canTry && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={res?.loading}
+                          onClick={() => void runLiveTry(key, ep.path)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          {res?.loading ? "请求中…" : "在线试调"}
+                        </button>
+                        {res && !res.loading && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTryResults((prev) => ({
+                                ...prev,
+                                [key]: { ...prev[key], open: !prev[key].open },
+                              }))
+                            }
+                            aria-label="展开或收起响应结果"
+                            className="rounded border border-[var(--border-hairline)] p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            {res.open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {ep.description && (
+                    <p className="mt-1.5 whitespace-pre-wrap text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                      {ep.description}
+                    </p>
+                  )}
+                  {res && res.open && (
+                    <div className="mt-2.5 space-y-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-stage)] p-2.5">
+                      <div className="flex items-center justify-between font-mono-num text-[11px]">
+                        <span
+                          className={
+                            res.status && res.status >= 200 && res.status < 300
+                              ? "font-semibold text-[var(--ok)]"
+                              : "font-semibold text-[var(--danger)]"
+                          }
+                        >
+                          {res.loading ? "正在调用实时接口…" : `HTTP ${res.status ?? "ERR"} · ${res.ms ?? 0}ms`}
+                        </span>
+                        {res.body && (
+                          <button
+                            type="button"
+                            onClick={() => copyText(`try-${key}`, res.body!)}
+                            className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+                          >
+                            <Copy className="h-3 w-3" />
+                            复制 JSON
+                          </button>
+                        )}
+                      </div>
+                      {res.body && (
+                        <pre className="max-h-64 overflow-auto font-mono-num text-[11px] leading-relaxed text-[var(--ink-primary)]">
+                          {res.body}
+                        </pre>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {ep.description && (
-                  <p className="mt-1.5 whitespace-pre-wrap text-[11px] leading-relaxed text-[var(--ink-muted)]">
-                    {ep.description}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>

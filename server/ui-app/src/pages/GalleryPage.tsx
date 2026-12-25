@@ -19,6 +19,7 @@ import { api } from "../api/client";
 import type { HealthResponse, HistoryRecord } from "../api/types";
 import { CompareDiffModal } from "../components/CompareDiffModal";
 import { LightboxModal } from "../components/LightboxModal";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface GalleryPageProps {
@@ -63,6 +64,9 @@ export function GalleryPage({ health }: GalleryPageProps) {
         prompt: rec.prompt,
       });
       void qc.invalidateQueries({ queryKey: ["history"] });
+      showToast("Kandinsky-SR ×2 超分完成，已写入画廊", "ok");
+    } catch (err) {
+      showToast(`超分失败：${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setCardSrBusyIds((m) => {
         const next = { ...m };
@@ -481,8 +485,9 @@ export function GalleryPage({ health }: GalleryPageProps) {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void api.toggleFavorite(rec.id).then(() => {
+                                void api.toggleFavorite(rec.id).then((res) => {
                                   void qc.invalidateQueries({ queryKey: ["history"] });
+                                  showToast(res.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
                                 });
                               }}
                               aria-label="收藏作品"
@@ -570,6 +575,10 @@ export function GalleryPage({ health }: GalleryPageProps) {
 
       <LightboxModal
         record={lightboxRecord}
+        currentIndex={
+          lightboxRecord ? Math.max(0, items.findIndex((x) => x.id === lightboxRecord.id)) + 1 : undefined
+        }
+        totalCount={items.length}
         onClose={() => setLightboxRecord(null)}
         onSelectRecord={(rec) => setLightboxRecord(rec)}
         onNavigate={(dir) => {

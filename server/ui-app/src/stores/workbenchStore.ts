@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { HistoryRecord, ParsedPngInfo, RecipeRecord, RefImageSlot } from "../api/types";
+import { showToast } from "./toastStore";
 
 export type StudioRoute =
   | "workbench"
@@ -184,7 +185,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
 
       patch: (partial) => set(partial),
 
-      clearDraft: () =>
+      clearDraft: () => {
         set({
           prompt: "",
           negativePrompt: "",
@@ -192,7 +193,9 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           controlImageUrl: null,
           parentId: null,
           lastOptimizeDiff: null,
-        }),
+        });
+        showToast("已清空工作台草稿与参考图", "info");
+      },
 
       setStage: (partial) =>
         set((s) => ({
@@ -272,6 +275,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
             : s.stage,
         }));
         get().setRoute("workbench");
+        showToast(`已复用参数与参考图（${rec.model}）`, "ok");
       },
 
       sendToEdit: (imageUrl, parentId, promptHint) => {
@@ -286,6 +290,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           },
         }));
         get().setRoute("workbench");
+        showToast("已送入工作台参考槽，可直接输入编辑指令", "info");
       },
 
       sendToVideo: (imageUrl, promptHint) => {
@@ -294,11 +299,13 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           videoDraftPrompt: promptHint !== undefined ? promptHint : s.videoDraftPrompt,
         }));
         get().setRoute("video");
+        showToast("已设为 H3 视频首帧", "info");
       },
 
       sendToCutout: (imageUrl) => {
         set({ cutoutDraftImage: imageUrl });
         get().setRoute("cutout");
+        showToast("已送入 BiRefNet 智能抠图", "info");
       },
 
       applyRecipe: (recipe) => {
@@ -319,6 +326,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           transparent: recipe.transparent,
         });
         get().setRoute("workbench");
+        showToast(`已载入配方：${recipe.name}`, "ok");
       },
 
       applyPngInfo: (info) => {

@@ -48,6 +48,7 @@ import {
   PROMPT_STYLE_CHIPS,
 } from "../lib/promptTools";
 import { useQueueStore } from "../stores/queueStore";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface WorkbenchPageProps {
@@ -190,6 +191,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       promptSnippet: promptHint.slice(0, 200),
     });
     void qc.invalidateQueries({ queryKey: ["studio-assets"] });
+    showToast(`已保存资产「@${name.trim()}」`, "ok");
   };
 
   const activeLoraMeta = useMemo(
@@ -287,6 +289,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     if (!payload) return;
     wb.pushPromptHistory(wb.prompt);
     queue.enqueue(payload, wb.prompt.trim().slice(0, 46));
+    showToast(`已加入生成队列（${payload.model}）`, "ok", 2000);
   };
 
   const handleOptimizePrompt = async () => {
@@ -358,7 +361,9 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       if (imageFiles.length > 0) {
         e.preventDefault();
         void handleUploadRefs(imageFiles).then(() => {
-          setPasteNotice(`已从剪贴板粘贴 ${imageFiles.length} 张参考图`);
+          const msg = `已从剪贴板粘贴 ${imageFiles.length} 张参考图`;
+          setPasteNotice(msg);
+          showToast(msg, "ok");
           window.setTimeout(() => setPasteNotice(null), 2400);
         });
       }

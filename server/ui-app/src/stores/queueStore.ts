@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api } from "../api/client";
-import type { GenerateRequestPayload } from "../api/types";
+import type { GenerateRequestPayload, HistoryRecord } from "../api/types";
+import { showToast } from "./toastStore";
 import { useWorkbenchStore } from "./workbenchStore";
 
 export interface LocalQueueItem {
@@ -22,6 +23,7 @@ interface QueueStoreState {
   paused: boolean;
   runningId: string | null;
   enqueue: (payload: GenerateRequestPayload, label?: string) => string;
+  enqueueFromHistory: (rec: HistoryRecord) => string | null;
   togglePause: () => void;
   moveItem: (id: string, dir: -1 | 1) => void;
   duplicateItem: (id: string) => void;
@@ -53,6 +55,32 @@ export const useQueueStore = create<QueueStoreState>()(
         };
         set((s) => ({ items: [item, ...s.items].slice(0, 80) }));
         queueMicrotask(() => get().pump());
+        return id;
+      },
+
+      enqueueFromHistory: (rec) => {
+        const cleanPrompt = rec.prompt.replace(/^\[超分[^\]]*\]\s*/g, "").trim();
+        if (!cleanPrompt) return null;
+        const payload: GenerateRequestPayload = {
+          model: rec.model,
+          prompt: cleanPrompt,
+          n: 1,
+          output_format: "png",
+          response_format: "url",
+          stream: true,
+        };
+        if (rec.negativePrompt?.trim()) payload.negative_prompt = rec.negativePrompt.trim();
+        if (rec.width > 0 && rec.height > 0) payload.size = `${rec.width}x${rec.height}`;
+        if (rec.steps && rec.steps > 0) payload.steps = rec.steps;
+        if (rec.loraPath) {
+          payload.lora_path = rec.loraPath;
+          payload.lora_scale = rec.loraScale ?? 0.85;
+        }
+        if (rec.refFiles.length > 0) {
+          payload.images = rec.refFiles.map((f) => `/files/refs/${f}`);
+        }
+        const id = get().enqueue(payload, `重试 · ${cleanPrompt.slice(0, 40)}`);
+        showToast(`已重新提交任务：${rec.model}`, "ok");
         return id;
       },
 

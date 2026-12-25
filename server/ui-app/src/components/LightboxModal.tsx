@@ -7,6 +7,7 @@ import {
   Columns2,
   Copy,
   Download,
+  Eye,
   FolderPlus,
   GitBranch,
   Heart,
@@ -14,6 +15,7 @@ import {
   ImagePlus,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -23,11 +25,15 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { BoardRecord, HistoryRecord } from "../api/types";
+import { useQueueStore } from "../stores/queueStore";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 import { ModalDialog } from "./ModalDialog";
 
 interface LightboxModalProps {
   record: HistoryRecord | null;
+  currentIndex?: number;
+  totalCount?: number;
   onClose: () => void;
   onSelectRecord: (rec: HistoryRecord) => void;
   onNavigate?: (dir: -1 | 1) => void;
@@ -46,6 +52,8 @@ const BACKDROP_STYLES: Record<BackdropTone, string> = {
 
 export function LightboxModal({
   record,
+  currentIndex,
+  totalCount,
   onClose,
   onSelectRecord,
   onNavigate,
@@ -54,6 +62,7 @@ export function LightboxModal({
 }: LightboxModalProps) {
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
+  const queue = useQueueStore();
   const [srCreativity, setSrCreativity] = useState(4);
   const [srBusy, setSrBusy] = useState<string | null>(null);
   const [srResultUrl, setSrResultUrl] = useState<string | null>(null);
@@ -62,6 +71,7 @@ export function LightboxModal({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [immersive, setImmersive] = useState(false);
   const [compareRefIdx, setCompareRefIdx] = useState<number | null>(null);
+  const [showRawRef, setShowRawRef] = useState(false);
   const [activeFileIdx, setActiveFileIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -99,19 +109,32 @@ export function LightboxModal({
     setActiveFileIdx(0);
     setSrResultUrl(null);
     setCompareRefIdx(null);
+    setShowRawRef(false);
     setCoverSaved(false);
   }, [record?.id]);
 
-  // Keyboard left/right navigation inside Lightbox
+  // Keyboard navigation & zoom inside Lightbox (ArrowLeft / ArrowRight / + / - / 0)
   useEffect(() => {
-    if (!record || !onNavigate) return;
+    if (!record) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") {
+      const tag = (e.target as HTMLElement | null)?.tagName ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft" && onNavigate) {
         e.preventDefault();
         onNavigate(-1);
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" && onNavigate) {
         e.preventDefault();
         onNavigate(1);
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))));
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setZoom((z) => {
+          const next = Math.max(1, Number((z - 0.25).toFixed(2)));
+          if (next <= 1) setPan({ x: 0, y: 0 });
+          return next;
+        });
       } else if (e.key === "0") {
         setZoom(1);
         setPan({ x: 0, y: 0 });
@@ -131,6 +154,8 @@ export function LightboxModal({
 
   const safeIdx = activeFileIdx < record.files.length ? activeFileIdx : 0;
   const baseUrl = record.files[safeIdx] ? `/files/${record.files[safeIdx]}` : "";
+  const rawRefUrl = record.refFiles[0] ? `/files/refs/${record.refFiles[0]}` : null;
+  const stageUrl = showRawRef && rawRefUrl ? rawRefUrl : baseUrl;
   const activeUrl = srResultUrl || baseUrl;
   const compareBeforeUrl =
     srResultUrl
@@ -199,6 +224,7 @@ export function LightboxModal({
               void api.toggleFavorite(record.id).then((r) => {
                 onSelectRecord({ ...record, favorite: r.favorite });
                 void qc.invalidateQueries({ queryKey: ["history"] });
+                showToast(r.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
               });
             }}
             className={`inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs ${
@@ -247,18 +273,38 @@ export function LightboxModal({
                 </button>
               ))}
               {record.refFiles.length > 0 && !srResultUrl && (
-                <button
-                  type="button"
-                  onClick={() => setCompareRefIdx((cur) => (cur === null ? 0 : null))}
-                  className={`ml-1 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
-                    compareRefIdx !== null
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                      : "border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  <Columns2 className="h-3 w-3" />
-                  {compareRefIdx !== null ? "退出原图对比" : "对比原图"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRawRef(false);
+                      setCompareRefIdx((cur) => (cur === null ? 0 : null));
+                    }}
+                    className={`ml-1 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
+                      compareRefIdx !== null
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <Columns2 className="h-3 w-3" />
+                    {compareRefIdx !== null ? "退出原图对比" : "对比原图"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareRefIdx(null);
+                      setShowRawRef((v) => !v);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
+                      showRawRef
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" />
+                    {showRawRef ? "返回成品" : "仅看原图"}
+                  </button>
+                </>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -508,8 +554,8 @@ export function LightboxModal({
               </div>
             ) : (
               <img
-                src={resolveMediaUrl(baseUrl)}
-                alt={record.prompt}
+                src={resolveMediaUrl(stageUrl)}
+                alt={showRawRef ? "参考原图" : record.prompt}
                 draggable={false}
                 style={{
                   transform: `translate(${pan.x + swipeX}px, ${pan.y}px) scale(${zoom})`,
@@ -523,6 +569,44 @@ export function LightboxModal({
                   dragging || pinching || swipeX !== 0 ? "" : "transition-transform duration-150"
                 }`}
               />
+            )}
+
+            {/* Top-left Gallery Counter Pill & Raw Ref Indicator */}
+            {((currentIndex != null && totalCount != null && totalCount > 0) || showRawRef) && (
+              <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5">
+                {currentIndex != null && totalCount != null && totalCount > 0 && (
+                  <span className="font-mono-num rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+                    {currentIndex} / {totalCount}
+                  </span>
+                )}
+                {showRawRef && (
+                  <span className="rounded-full bg-[var(--accent)]/90 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+                    参考原图
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Floating Edge Navigation Chevrons (Legacy parity) */}
+            {onNavigate && zoom <= 1 && !compareBeforeUrl && (
+              <>
+                <button
+                  type="button"
+                  aria-label="上一张作品"
+                  onClick={() => onNavigate(-1)}
+                  className="absolute left-2.5 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white shadow-lg backdrop-blur transition-all hover:bg-black/75 active:scale-95"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="下一张作品"
+                  onClick={() => onNavigate(1)}
+                  className="absolute right-2.5 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white shadow-lg backdrop-blur transition-all hover:bg-black/75 active:scale-95"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
             )}
 
             {record.files.length > 1 && (
@@ -618,6 +702,7 @@ export function LightboxModal({
                   onClick={() => {
                     void navigator.clipboard.writeText(record.prompt);
                     setCopiedPrompt(true);
+                    showToast("已复制提示词", "ok", 1800);
                     setTimeout(() => setCopiedPrompt(false), 1200);
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
@@ -686,6 +771,7 @@ export function LightboxModal({
                     onClick={() => {
                       void navigator.clipboard.writeText(String(activeSeed));
                       setCopiedSeed(true);
+                      showToast(`已复制 Seed：${activeSeed}`, "ok", 1800);
                       setTimeout(() => setCopiedSeed(false), 1200);
                     }}
                     aria-label="复制 Seed"
@@ -791,6 +877,7 @@ export function LightboxModal({
                     .then(() => {
                       setCoverSaved(true);
                       void qc.invalidateQueries({ queryKey: ["lora-overrides"] });
+                      showToast(`已设为 ${record.loraPath!.replace(/\.safetensors$/i, "")} 样张封面`, "ok");
                     });
                 }}
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
@@ -826,6 +913,21 @@ export function LightboxModal({
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
+              {record.source !== "video" &&
+                record.source !== "tts" &&
+                record.source !== "upscale" &&
+                record.source !== "cutout" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      queue.enqueueFromHistory(record);
+                    }}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    原参数重试排队
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => {
@@ -843,6 +945,7 @@ export function LightboxModal({
                   if (!confirm("确认永久删除该作品记录及其文件？")) return;
                   void api.deleteHistory(record.id).then(() => {
                     void qc.invalidateQueries({ queryKey: ["history"] });
+                    showToast("作品已删除", "warn");
                     onClose();
                   });
                 }}

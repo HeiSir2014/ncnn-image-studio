@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Mic, Plus, Sparkles, Square, Trash2, Upload, Volume2 } from "lucide-react";
+import { AudioLines, Copy, Download, Mic, Plus, Sparkles, Square, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
+import { showToast } from "../stores/toastStore";
 
 const TELEPROMPTER_SCRIPTS = [
   { label: "日常对话", text: "大家好，我是一个热爱科技的人。今天天气真不错，我们一起去公园散步吧，顺便聊聊最近的新鲜事。" },
@@ -558,15 +559,39 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
 
           {/* Active Result Audio Player */}
           {resultAudio && (
-            <div className="space-y-2 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-panel)] p-4">
-              <div className="flex items-center justify-between text-xs">
+            <div className="space-y-2.5 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-panel)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
                   <Volume2 className="h-4 w-4 text-[var(--accent)]" />
                   合成完成
                 </span>
-                <div className="flex items-center gap-3 font-mono-num text-[11px] text-[var(--ink-secondary)]">
+                <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-[var(--ink-secondary)]">
                   <span>时长 {(resultAudio.durationMs / 1000).toFixed(2)}s</span>
                   <span>耗时 {(resultAudio.inferMs / 1000).toFixed(2)}s</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(resultAudio.url);
+                      showToast("已复制音频 /files/ 链接", "ok");
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    复制链接
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefAudioUrl(resultAudio.url);
+                      setRefText(text.trim());
+                      setMode("clone");
+                      showToast("已填入声音克隆参考音频与文本", "ok");
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <AudioLines className="h-3 w-3" />
+                    用作克隆参考
+                  </button>
                   <a
                     href={resolveMediaUrl(resultAudio.url)}
                     download
@@ -597,7 +622,34 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
                         <p className="truncate text-xs text-[var(--ink-primary)]">{rec.prompt}</p>
                         <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">{rec.model}</span>
                       </div>
-                      <audio src={resolveMediaUrl(url)} controls className="h-8 w-56" />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(url);
+                            showToast("已复制音频 /files/ 链接", "ok");
+                          }}
+                          title="复制音频链接"
+                          className="rounded border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRefAudioUrl(url);
+                            setRefText(rec.prompt);
+                            setMode("clone");
+                            showToast("已填入声音克隆参考音频", "ok");
+                          }}
+                          title="用作克隆参考"
+                          className="inline-flex items-center gap-1 rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                        >
+                          <AudioLines className="h-3 w-3" />
+                          克隆参考
+                        </button>
+                        <audio src={resolveMediaUrl(url)} controls className="h-8 w-52 max-w-full" />
+                      </div>
                     </div>
                   );
                 })}
