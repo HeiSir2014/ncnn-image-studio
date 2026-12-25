@@ -306,7 +306,7 @@ export const api = {
         bg: payload.bg ?? "transparent",
         output_format: payload.output_format ?? (payload.bg === "white" ? "jpeg" : "png"),
         return_mask: payload.return_mask ? "1" : "0",
-        response_format: payload.return_mask ? "b64_json" : "url",
+        response_format: "url",
         image_url: payload.image_url,
       }),
     });
@@ -399,7 +399,7 @@ export const api = {
     return requestJson("/v1/videos/last-frame", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_url: videoUrl }),
+      body: JSON.stringify({ url: videoUrl }),
     });
   },
 
@@ -407,7 +407,7 @@ export const api = {
     return requestJson("/v1/videos/concat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ videos: videoUrls }),
+      body: JSON.stringify({ clips: videoUrls }),
     });
   },
 

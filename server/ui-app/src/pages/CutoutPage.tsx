@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Layers, Scissors, Upload } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { CutoutResponse, HealthResponse } from "../api/types";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface CutoutPageProps {
@@ -18,6 +19,7 @@ export function CutoutPage({ health }: CutoutPageProps) {
   const [previewMode, setPreviewMode] = useState<"curtain" | "result" | "mask">("curtain");
   const [splitPct, setSplitPct] = useState(50);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CutoutResponse | null>(null);
 
@@ -32,9 +34,16 @@ export function CutoutPage({ health }: CutoutPageProps) {
 
   const handleUpload = async (file: File) => {
     setError(null);
-    const uploaded = await api.uploadRefFile(file);
-    setSourceUrl(uploaded.url);
-    setResult(null);
+    try {
+      const uploaded = await api.uploadRefFile(file);
+      setSourceUrl(uploaded.url);
+      setResult(null);
+      showToast("已载入待抠图源图", "ok", 1800);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(`上传失败：${msg}`);
+      showToast(`上传失败：${msg}`, "error");
+    }
   };
 
   // Global clipboard paste (Cmd+V / Ctrl+V) to load image directly into Cutout (Legacy parity!)
@@ -70,6 +79,7 @@ export function CutoutPage({ health }: CutoutPageProps) {
       });
       setResult(res);
       window.dispatchEvent(new CustomEvent("studio:history-refresh"));
+      showToast(`BiRefNet 抠图完成（${res.inference_ms}ms）`, "ok");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -107,10 +117,30 @@ export function CutoutPage({ health }: CutoutPageProps) {
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] py-5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) {
+              e.preventDefault();
+              setDragging(true);
+            }
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const f = Array.from(e.dataTransfer.files ?? []).find((x) => x.type.startsWith("image/"));
+            if (f) void handleUpload(f);
+          }}
+          className={`flex w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed py-5 text-xs font-medium transition-colors ${
+            dragging
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+              : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+          }`}
         >
-          <Upload className="h-4 w-4 text-[var(--accent)]" />
-          上传待抠图源图
+          <span className="inline-flex items-center gap-2">
+            <Upload className="h-4 w-4 text-[var(--accent)]" />
+            {dragging ? "松手即可载入图片" : "点击或拖入待抠图源图"}
+          </span>
+          <span className="text-[11px] font-normal text-[var(--ink-muted)]">支持 Cmd+V 粘贴剪贴板图片</span>
         </button>
         <input
           ref={fileRef}

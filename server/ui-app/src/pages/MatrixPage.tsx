@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, Grid3x3, ListPlus, Play, Square } from "lucide-react";
-import { api } from "../api/client";
+import { api, resolveMediaUrl } from "../api/client";
 import type { GenerateRequestPayload, HealthResponse } from "../api/types";
+import { ModalDialog } from "../components/ModalDialog";
 import { useQueueStore } from "../stores/queueStore";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface MatrixPageProps {
@@ -112,6 +114,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
   const [running, setRunning] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [cells, setCells] = useState<Record<string, MatrixCell>>({});
+  const [previewCell, setPreviewCell] = useState<MatrixCell | null>(null);
   const [gridMeta, setGridMeta] = useState<{ xs: string[]; ys: string[]; zs: string[] }>({ xs: [], ys: [], zs: ["默认"] });
 
   useEffect(() => {
@@ -337,6 +340,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
       );
     }
     setBatchEnqueued(parsedBatchPrompts.length);
+    showToast(`已将 ${parsedBatchPrompts.length} 条提示词批量加入队列`, "ok");
     setTimeout(() => setBatchEnqueued(null), 3500);
   };
 
@@ -747,9 +751,11 @@ export function MatrixPage({ health }: MatrixPageProps) {
                             {cell?.url ? (
                               <>
                                 <img
-                                  src={cell.url}
+                                  src={resolveMediaUrl(cell.url)}
                                   alt={`${y} / ${x}`}
-                                  className="h-full w-full object-contain"
+                                  onClick={() => setPreviewCell(cell)}
+                                  title="点击放大查看原图与完整参数"
+                                  className="h-full w-full cursor-zoom-in object-contain"
                                 />
                                 <button
                                   type="button"
@@ -765,8 +771,9 @@ export function MatrixPage({ health }: MatrixPageProps) {
                                     });
                                     wb.setStage({ activeImageUrl: cell.url, compareMode: false });
                                     wb.setRoute("workbench");
+                                    showToast(`已采用矩阵格参数（${cell.yLabel} / ${cell.xLabel}）`, "ok");
                                   }}
-                                  className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white opacity-0 transition-opacity hover:bg-[var(--accent)] group-hover:opacity-100"
+                                  className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white opacity-100 transition-opacity hover:bg-[var(--accent)] lg:opacity-0 lg:group-hover:opacity-100"
                                 >
                                   采用此格参数
                                   <ArrowUpRight className="h-3 w-3" />
@@ -804,6 +811,66 @@ export function MatrixPage({ health }: MatrixPageProps) {
       </div>
     </div>
       )}
+
+      {/* Matrix Cell Full-Resolution Inspection Modal */}
+      <ModalDialog
+        open={Boolean(previewCell?.url)}
+        onClose={() => setPreviewCell(null)}
+        title={previewCell ? `矩阵格检视 · ${previewCell.yLabel} / ${previewCell.xLabel}` : "矩阵格检视"}
+        subtitle={
+          previewCell
+            ? `${previewCell.payload.model}${previewCell.payload.lora_path ? ` · ${previewCell.payload.lora_path}` : ""}${previewCell.payload.seed ? ` · Seed ${previewCell.payload.seed}` : ""}`
+            : undefined
+        }
+        widthClass="w-[min(94vw,920px)]"
+      >
+        {previewCell?.url && (
+          <div className="space-y-3 p-4">
+            <div className="flex max-h-[60dvh] items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-stage)] p-2">
+              <img
+                src={resolveMediaUrl(previewCell.url)}
+                alt={previewCell.payload.prompt}
+                className="max-h-[58dvh] max-w-full rounded-lg object-contain"
+              />
+            </div>
+            <p className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--ink-primary)]">
+              {previewCell.payload.prompt}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <a
+                href={resolveMediaUrl(previewCell.url)}
+                download
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                下载原图
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  wb.patch({
+                    model: previewCell.payload.model,
+                    prompt: previewCell.payload.prompt,
+                    loraPath: previewCell.payload.lora_path ?? null,
+                    loraScale: previewCell.payload.lora_scale ?? 0.85,
+                    seed: previewCell.payload.seed ? String(previewCell.payload.seed) : "",
+                    srScale: (previewCell.payload.sr_scale ?? 0) as 0 | 1 | 2 | 4,
+                    srCreativity: previewCell.payload.sr_creativity ?? 4,
+                  });
+                  wb.setStage({ activeImageUrl: previewCell.url!, compareMode: false });
+                  setPreviewCell(null);
+                  wb.setRoute("workbench");
+                  showToast("已采用该矩阵格全套参数", "ok");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                采用此格参数并去工作台
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 }

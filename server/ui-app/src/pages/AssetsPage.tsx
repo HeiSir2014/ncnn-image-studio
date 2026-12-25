@@ -16,6 +16,7 @@ import {
 import { api, resolveMediaUrl } from "../api/client";
 import type { StudioAssetKind, StudioAssetRecord } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 const KIND_META: Record<StudioAssetKind, { label: string; icon: React.ReactNode }> = {
@@ -72,13 +73,20 @@ export function AssetsPage() {
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["studio-assets"] });
+      showToast(editId ? `已更新资产「@${name.trim()}」` : `已创建资产「@${name.trim()}」`, "ok");
       setEditorOpen(false);
+    },
+    onError: (err) => {
+      showToast(`保存资产失败：${err instanceof Error ? err.message : String(err)}`, "error");
     },
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.deleteStudioAsset(id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["studio-assets"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["studio-assets"] });
+      showToast("资产卡已删除", "warn");
+    },
   });
 
   const openCreate = () => {
@@ -301,6 +309,14 @@ export function AssetsPage() {
             <div className="space-y-2">
               <div
                 onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const f = Array.from(e.dataTransfer.files ?? []).find((x) => x.type.startsWith("image/"));
+                  if (f) void handleUpload(f);
+                }}
                 className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-stage)] hover:border-[var(--accent)]"
               >
                 {imageUrl ? (

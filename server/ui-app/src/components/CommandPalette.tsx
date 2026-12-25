@@ -16,6 +16,7 @@ import {
 import { api } from "../api/client";
 import type { HealthResponse } from "../api/types";
 import { useColorScheme } from "../lib/theme";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 import { ModalDialog } from "./ModalDialog";
 
@@ -164,7 +165,11 @@ export function CommandPalette({ open, onClose, health }: CommandPaletteProps) {
         group: "快捷操作",
         label: "释放所有节点 GPU 显存 (Unload VRAM)",
         icon: "action",
-        run: () => void api.unloadVram(),
+        run: () =>
+          void api
+            .unloadVram()
+            .then(() => showToast("已通知所有节点释放 GPU 显存", "ok"))
+            .catch((err) => showToast(`释放显存失败：${err instanceof Error ? err.message : String(err)}`, "error")),
       },
       {
         id: "action-legacy",

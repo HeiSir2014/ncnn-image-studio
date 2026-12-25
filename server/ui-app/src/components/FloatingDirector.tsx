@@ -286,7 +286,8 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
                       <button
                         type="button"
                         onClick={() => {
-                          wb.patch({ prompt: resultPrompt, route: "workbench" });
+                          wb.patch({ prompt: resultPrompt });
+                          wb.setRoute("workbench");
                           setOpen(false);
                         }}
                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
@@ -297,7 +298,8 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
                       <button
                         type="button"
                         onClick={() => {
-                          wb.patch({ videoDraftPrompt: resultPrompt, route: "video" });
+                          wb.patch({ videoDraftPrompt: resultPrompt });
+                          wb.setRoute("video");
                           setOpen(false);
                         }}
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] hover:border-[var(--accent)]"

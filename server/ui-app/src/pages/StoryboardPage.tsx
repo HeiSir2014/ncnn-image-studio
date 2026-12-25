@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HealthResponse, ProjectRecord, StoryboardShot } from "../api/types";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 const StoryboardNodeCanvas = lazy(() =>
@@ -109,6 +110,16 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   const [shotBusyId, setShotBusyId] = useState<string | null>(null);
   const [finalCutUrl, setFinalCutUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localShotsByProj, setLocalShotsByProj] = useState<Record<string, StoryboardShot[]>>({});
+  const saveDebounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveDebounceRef.current !== null) window.clearTimeout(saveDebounceRef.current);
+    };
+  }, []);
+
+  const videoAvailable = Boolean(health?.videoAvailable ?? health?.cluster?.videoAvailable);
 
   // Backlot Production Replay state
   const [replayIdx, setReplayIdx] = useState(0);
@@ -161,7 +172,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     return projects.filter((p) => (p.series || "").trim() === seriesFilter);
   }, [projects, seriesFilter]);
 
-  const activeProject = useMemo(
+  const activeProjectBase = useMemo(
     () =>
       filteredProjects.find((p) => p.id === activeProjectId) ??
       projects.find((p) => p.id === activeProjectId) ??
@@ -170,6 +181,11 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       null,
     [filteredProjects, projects, activeProjectId]
   );
+  const activeProject = useMemo(() => {
+    if (!activeProjectBase) return null;
+    const localShots = localShotsByProj[activeProjectBase.id];
+    return localShots ? { ...activeProjectBase, shots: localShots } : activeProjectBase;
+  }, [activeProjectBase, localShotsByProj]);
   const assets = assetsQuery.data?.items ?? [];
 
   // Auto-advance Production Replay timer in Backlot view
@@ -192,9 +208,22 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     return () => window.clearTimeout(timer);
   }, [replayPlaying, replayIdx, tab, activeProject]);
 
-  const updateProjectShots = (nextShots: StoryboardShot[]) => {
+  const updateProjectShots = (nextShots: StoryboardShot[], immediate = false) => {
     if (!activeProject) return;
-    saveProjMut.mutate({ ...activeProject, shots: nextShots });
+    const projSnapshot = { ...activeProject, shots: nextShots };
+    setLocalShotsByProj((prev) => ({ ...prev, [activeProject.id]: nextShots }));
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = null;
+    }
+    if (immediate) {
+      saveProjMut.mutate(projSnapshot);
+    } else {
+      saveDebounceRef.current = window.setTimeout(() => {
+        saveDebounceRef.current = null;
+        saveProjMut.mutate(projSnapshot);
+      }, 450);
+    }
   };
 
   const addBlankShot = () => {
@@ -207,12 +236,15 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       assetIds: [],
       status: "draft",
     };
-    updateProjectShots([...activeProject.shots, shot]);
+    updateProjectShots([...activeProject.shots, shot], true);
   };
 
-  const patchShot = (shotId: string, partial: Partial<StoryboardShot>) => {
+  const patchShot = (shotId: string, partial: Partial<StoryboardShot>, immediate = false) => {
     if (!activeProject) return;
-    updateProjectShots(activeProject.shots.map((s) => (s.id === shotId ? { ...s, ...partial } : s)));
+    updateProjectShots(
+      activeProject.shots.map((s) => (s.id === shotId ? { ...s, ...partial } : s)),
+      immediate
+    );
   };
 
   const moveShot = (idx: number, dir: -1 | 1) => {
@@ -222,7 +254,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     const copy = [...activeProject.shots];
     const [it] = copy.splice(idx, 1);
     copy.splice(target, 0, it);
-    updateProjectShots(copy);
+    updateProjectShots(copy, true);
   };
 
   const renderShotKeyframe = async (shot: StoryboardShot) => {
@@ -248,7 +280,8 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       );
       const url = res.items[0]?.url;
       if (url) {
-        patchShot(shot.id, { firstFrameUrl: url, status: "keyframe" });
+        patchShot(shot.id, { firstFrameUrl: url, status: "keyframe" }, true);
+        showToast(`镜头「${shot.title}」首帧已生成`, "ok");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -273,7 +306,8 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       });
       const url = res.url || res.data?.[0]?.url;
       if (url) {
-        patchShot(shot.id, { videoUrl: url, status: "rendered" });
+        patchShot(shot.id, { videoUrl: url, status: "rendered" }, true);
+        showToast(`镜头「${shot.title}」视频已渲染完成`, "ok");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -297,7 +331,8 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
         response_format: "opus",
       });
       if (res.url) {
-        patchShot(shot.id, { audioUrl: res.url });
+        patchShot(shot.id, { audioUrl: res.url }, true);
+        showToast(`镜头「${shot.title}」配音已合成`, "ok");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -316,7 +351,10 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     setError(null);
     try {
       const res = await api.concatVideos(urls);
-      if (res.url) setFinalCutUrl(res.url);
+      if (res.url) {
+        setFinalCutUrl(res.url);
+        showToast(`已无损拼接 ${urls.length} 段镜头成片`, "ok");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -588,7 +626,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                     project={activeProject}
                     assets={assets}
                     shotBusyId={shotBusyId}
-                    videoAvailable={Boolean(health?.videoAvailable)}
+                    videoAvailable={videoAvailable}
                     onAddShot={addBlankShot}
                     onRenderKeyframe={(shot) => void renderShotKeyframe(shot)}
                     onRenderVideo={(shot) => void renderShotVideo(shot)}
@@ -905,7 +943,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={busy || !sh.prompt.trim() || !health?.videoAvailable}
+                                  disabled={busy || !sh.prompt.trim() || !videoAvailable}
                                   onClick={() => void renderShotVideo(sh)}
                                   className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
                                 >
@@ -1097,7 +1135,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                           </button>
                           <button
                             type="button"
-                            disabled={busy || !shot.prompt.trim() || !health?.videoAvailable}
+                            disabled={busy || !shot.prompt.trim() || !videoAvailable}
                             onClick={() => void renderShotVideo(shot)}
                             className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
                           >

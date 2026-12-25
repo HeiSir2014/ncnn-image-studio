@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HealthResponse, HistoryRecord } from "../api/types";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface VideoPageProps {
@@ -82,7 +83,8 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
     [recentHistory]
   );
 
-  const displayVideoUrl = activeVideoUrl || (videoHistory[0]?.files[0] ? `/files/${videoHistory[0].files[0]}` : null);
+  // Keep video stage clean on fresh visit (matches Workbench Option A); show video only when generated or clicked from strip
+  const displayVideoUrl = activeVideoUrl;
   const videoAvailable = Boolean(health?.videoAvailable ?? health?.cluster?.videoAvailable);
 
   const uploadMedia = async (file: File): Promise<string> => {
@@ -153,6 +155,7 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
       if (res.url) {
         setFirstFrameUrl(res.url);
         setMode("fl2va");
+        showToast("已提取尾帧并载入首尾帧续拍模式", "ok");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -168,6 +171,7 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
       if (res.url) {
         setActiveVideoUrl(res.url);
         setConcatSelected([]);
+        showToast(`已无损拼接 ${concatSelected.length} 段视频`, "ok");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -298,7 +302,15 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
               <button
                 type="button"
                 onClick={() => firstInputRef.current?.click()}
-                className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-stage)]"
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const f = Array.from(e.dataTransfer.files ?? []).find((x) => x.type.startsWith("image/"));
+                  if (f) void uploadMedia(f).then(setFirstFrameUrl);
+                }}
+                className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-stage)] hover:border-[var(--accent)]"
               >
                 {firstFrameUrl ? (
                   <img src={resolveMediaUrl(firstFrameUrl)} alt="First frame" className="h-full w-full object-cover" />
@@ -330,7 +342,15 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
               <button
                 type="button"
                 onClick={() => lastInputRef.current?.click()}
-                className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-stage)]"
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const f = Array.from(e.dataTransfer.files ?? []).find((x) => x.type.startsWith("image/"));
+                  if (f) void uploadMedia(f).then(setLastFrameUrl);
+                }}
+                className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-stage)] hover:border-[var(--accent)]"
               >
                 {lastFrameUrl ? (
                   <img src={resolveMediaUrl(lastFrameUrl)} alt="Last frame" className="h-full w-full object-cover" />

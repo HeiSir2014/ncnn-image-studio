@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, FileImage, Upload } from "lucide-react";
 import { api } from "../api/client";
 import type { ParsedPngInfo } from "../api/types";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 import { ModalDialog } from "./ModalDialog";
 
@@ -19,6 +20,15 @@ export function PngInfoModal({ open, onClose, initialInfo }: PngInfoModalProps) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  // Sync incoming initialInfo and clear stale state whenever modal re-opens for another image
+  useEffect(() => {
+    if (open) {
+      setInfo(initialInfo ?? null);
+      setPreviewUrl(null);
+      setError(null);
+    }
+  }, [open, initialInfo]);
 
   const inspectFile = async (file: File) => {
     setError(null);
@@ -175,6 +185,7 @@ export function PngInfoModal({ open, onClose, initialInfo }: PngInfoModalProps) 
                   disabled={!activeInfo.prompt && !activeInfo.model}
                   onClick={() => {
                     wb.applyPngInfo(activeInfo);
+                    showToast("已将 PNG Info 配方填入工作台", "ok");
                     onClose();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"

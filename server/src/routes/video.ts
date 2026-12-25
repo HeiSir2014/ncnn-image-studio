@@ -586,18 +586,19 @@ export async function handleVideoGeneration(
 }
 
 export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promise<Response> {
-  let body: { clips?: unknown };
+  let body: { clips?: unknown; videos?: unknown };
   try {
-    body = (await req.json()) as { clips?: unknown };
+    body = (await req.json()) as { clips?: unknown; videos?: unknown };
   } catch {
     return errorResponse("Invalid JSON body", 400);
   }
-  if (!Array.isArray(body.clips) || body.clips.length < 1) {
-    return errorResponse("clips must be a non-empty array of /static/*.mp4 URLs", 400);
+  const rawClips = Array.isArray(body.clips) ? body.clips : Array.isArray(body.videos) ? body.videos : null;
+  if (!rawClips || rawClips.length < 1) {
+    return errorResponse("clips must be a non-empty array of /files/*.mp4 URLs", 400);
   }
 
   const clipPaths: string[] = [];
-  for (const raw of body.clips) {
+  for (const raw of rawClips) {
     if (typeof raw !== "string") return errorResponse("Invalid clip entry", 400);
     const tail = raw.includes("/files/")
       ? (raw.split("/files/").pop() ?? "")
@@ -688,13 +689,20 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
  * so Studio / API callers can chain 5-10s shots seamlessly into 30s+ continuous movies.
  */
 export async function handleVideoLastFrame(req: Request, cfg: ServerConfig): Promise<Response> {
-  let body: { url?: unknown; filename?: unknown };
+  let body: { url?: unknown; video_url?: unknown; filename?: unknown };
   try {
-    body = (await req.json()) as { url?: unknown; filename?: unknown };
+    body = (await req.json()) as { url?: unknown; video_url?: unknown; filename?: unknown };
   } catch {
     return errorResponse("Invalid JSON body", 400);
   }
-  const raw = typeof body.url === "string" ? body.url : typeof body.filename === "string" ? body.filename : "";
+  const raw =
+    typeof body.url === "string"
+      ? body.url
+      : typeof body.video_url === "string"
+        ? body.video_url
+        : typeof body.filename === "string"
+          ? body.filename
+          : "";
   if (!raw.trim()) {
     return errorResponse("url or filename is required", 400);
   }

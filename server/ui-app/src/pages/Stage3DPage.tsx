@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, Camera, Check, Copy, ExternalLink, Sparkles, SunMedium } from "lucide-react";
 import { api } from "../api/client";
+import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface Stage3DPageProps {
@@ -72,15 +73,17 @@ export function Stage3DPage({ theme }: Stage3DPageProps) {
             wb.patch({
               controlImageUrl: uploaded.url,
               prompt: wb.prompt.trim() ? wb.prompt : data.suggestedPrompt || combinedPrompt,
-              route: "workbench",
             });
+            wb.setRoute("workbench");
+            showToast("已导入 3D 深度/结构引导图到工作台", "ok");
           } else {
             wb.addRefImage({ id: crypto.randomUUID(), url: uploaded.url, name });
             wb.patch({
               prompt: wb.prompt.trim() ? wb.prompt : data.suggestedPrompt || combinedPrompt,
               model: "qwen-image-2.1-turbo",
-              route: "workbench",
             });
+            wb.setRoute("workbench");
+            showToast("已导入 3D 白模截图到参考图槽位", "ok");
           }
         } catch {
           // ignore export upload failure
@@ -101,8 +104,9 @@ export function Stage3DPage({ theme }: Stage3DPageProps) {
     wb.patch({
       prompt: combinedPrompt,
       model: "qwen-image-2.1-turbo",
-      route: "workbench",
     });
+    wb.setRoute("workbench");
+    showToast("已携带 3D 打光提示词进入工作台", "ok");
   };
 
   return (
