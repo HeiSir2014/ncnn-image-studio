@@ -26,6 +26,7 @@ export default defineConfig({
       "/files": "http://127.0.0.1:8787",
       "/health": "http://127.0.0.1:8787",
       "/assets": "http://127.0.0.1:8787",
+      "/ui-v2/mediapipe": "http://127.0.0.1:8787",
       "/legacy": "http://127.0.0.1:8787",
       "/docs": "http://127.0.0.1:8787",
       "/video": "http://127.0.0.1:8787",

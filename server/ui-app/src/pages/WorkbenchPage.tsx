@@ -59,6 +59,8 @@ interface WorkbenchPageProps {
 
 const ASPECT_RATIOS = ["1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
 const RESOLUTIONS: Array<"512" | "1K" | "2K"> = ["512", "1K", "2K"];
+const STUDIO_IMAGE_MIME = "application/x-studio-image-url";
+const STUDIO_REF_REORDER_MIME = "application/x-studio-ref-index";
 
 const RESOLUTION_TABLE: Record<string, Record<"512" | "1K" | "2K", [number, number]>> = {
   "1:1": { "512": [512, 512], "1K": [1024, 1024], "2K": [1536, 1536] },
@@ -105,6 +107,8 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [uploadingRef, setUploadingRef] = useState(false);
   const [draggingPane, setDraggingPane] = useState<"left" | "right" | null>(null);
   const [draggingPng, setDraggingPng] = useState(false);
+  const [refDropActive, setRefDropActive] = useState(false);
+  const [draggingRefIdx, setDraggingRefIdx] = useState<number | null>(null);
   const [showDiffDetail, setShowDiffDetail] = useState(true);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const [webSearch, setWebSearch] = useState(true);
@@ -478,9 +482,75 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     }
   };
 
-  const handleDropPngOnWorkbench = async (file: File) => {
+  const handleDropOnRefs = async (e: React.DragEvent, targetSlotIdx?: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setRefDropActive(false);
+    setDraggingPng(false);
+    setDraggingRefIdx(null);
+
+    // 1. Reorder existing reference slots by dragging thumbnail onto another slot
+    const reorderRaw = e.dataTransfer.getData(STUDIO_REF_REORDER_MIME);
+    if (reorderRaw !== "" && targetSlotIdx !== undefined) {
+      const fromIdx = Number(reorderRaw);
+      if (Number.isInteger(fromIdx) && fromIdx !== targetSlotIdx) {
+        wb.moveRefImage(fromIdx, targetSlotIdx);
+      }
+      return;
+    }
+
+    // 2. Internal drag from right-hand filmstrip / queue / HeroStage
+    const studioPayload = e.dataTransfer.getData(STUDIO_IMAGE_MIME);
+    if (studioPayload) {
+      try {
+        const parsed = JSON.parse(studioPayload) as { url?: string; name?: string };
+        if (parsed.url) {
+          if (wb.refImages.length >= 10) {
+            showToast("参考图最多支持 10 张", "warn");
+            return;
+          }
+          wb.addRefImage({
+            id: crypto.randomUUID(),
+            url: parsed.url,
+            name: parsed.name || parsed.url.slice(parsed.url.lastIndexOf("/") + 1) || "ref.png",
+          });
+          showToast("已拖入参考图槽位", "ok", 1800);
+          return;
+        }
+      } catch {
+        // fall through to file drop
+      }
+    }
+
+    // 3. Local files dragged from Finder / Explorer (supports multiple files at once; never hijacked by PNG Info)
+    const files = Array.from(e.dataTransfer.files ?? []).filter(
+      (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name)
+    );
+    if (files.length > 0) {
+      if (wb.refImages.length >= 10) {
+        showToast("参考图最多支持 10 张", "warn");
+        return;
+      }
+      await handleUploadRefs(files);
+      showToast(`已拖入 ${Math.min(files.length, 10 - wb.refImages.length)} 张参考图`, "ok", 2000);
+    }
+  };
+
+  const handleDropPngOnWorkbench = async (files: FileList) => {
+    const imgFiles = Array.from(files).filter(
+      (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name)
+    );
+    if (imgFiles.length === 0) return;
+    // Multi-file drop always appends directly to reference images
+    if (imgFiles.length > 1) {
+      await handleUploadRefs(imgFiles);
+      showToast(`已添加 ${imgFiles.length} 张参考图`, "ok", 2000);
+      return;
+    }
+    const file = imgFiles[0];
     if (!file.type.includes("png") && !file.name.toLowerCase().endsWith(".png")) {
       await handleUploadRefs([file]);
+      showToast("已添加为参考图", "ok", 1800);
       return;
     }
     try {
@@ -494,6 +564,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       // fallback to uploading as reference image
     }
     await handleUploadRefs([file]);
+    showToast("已添加为参考图", "ok", 1800);
   };
 
   const recentImages = useMemo(
@@ -510,7 +581,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
-          setDraggingPng(true);
+          if (!refDropActive) setDraggingPng(true);
         }
       }}
       onDragLeave={(e) => {
@@ -519,8 +590,10 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       onDrop={(e) => {
         e.preventDefault();
         setDraggingPng(false);
-        const f = e.dataTransfer.files[0];
-        if (f) void handleDropPngOnWorkbench(f);
+        setRefDropActive(false);
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          void handleDropPngOnWorkbench(e.dataTransfer.files);
+        }
       }}
     >
       {/* LEFT PANE: Model & Pipeline Inspector (Bottom Sheet < lg, Docked Sidebar >= lg) */}
@@ -962,13 +1035,43 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </label>
           </section>
 
-          {/* Reference Images (1..10) + ControlNet */}
-          <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+          {/* Reference Images (1..10) + ControlNet (Independent drag-and-drop hotzone) */}
+          <section
+            onDragOver={(e) => {
+              const types = e.dataTransfer.types;
+              if (
+                types.includes("Files") ||
+                types.includes(STUDIO_IMAGE_MIME) ||
+                types.includes(STUDIO_REF_REORDER_MIME)
+              ) {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraggingPng(false);
+                setRefDropActive(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setRefDropActive(false);
+              }
+            }}
+            onDrop={(e) => void handleDropOnRefs(e)}
+            className={`space-y-2 rounded-xl border-t pt-3 transition-colors ${
+              refDropActive
+                ? "border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] p-2.5"
+                : "border-[var(--border-hairline)]"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--ink-primary)]">
                 参考图编辑 ({wb.refImages.length}/10)
               </span>
               <div className="flex items-center gap-2">
+                {refDropActive && (
+                  <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    松手添加参考图
+                  </span>
+                )}
                 {wb.refImages.length > 0 && (
                   <button
                     type="button"
@@ -1005,10 +1108,17 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               <button
                 type="button"
                 onClick={() => refFileInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] py-3 text-xs text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)]"
+                className={`flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed py-3.5 text-xs transition-colors ${
+                  refDropActive
+                    ? "border-[var(--accent)] bg-[var(--bg-panel)] text-[var(--accent)]"
+                    : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)]"
+                }`}
               >
-                <ImagePlus className="h-3.5 w-3.5" />
-                上传 1~10 张参考图进行多图融合/修图
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {refDropActive ? "松手即可添加到参考图" : "点击上传，或直接拖入本地/历史图片"}
+                </span>
+                <span className="text-[11px] text-[var(--ink-muted)]">支持 1~10 张参考图、Cmd+V 粘贴与拖拽排序</span>
               </button>
             ) : (
               <div className="grid grid-cols-3 gap-1.5">
@@ -1017,7 +1127,23 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   return (
                     <div
                       key={slot.id}
-                      className="group relative overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                      draggable
+                      onDragStart={(e) => {
+                        setDraggingRefIdx(idx);
+                        e.dataTransfer.setData(STUDIO_REF_REORDER_MIME, String(idx));
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      onDragEnd={() => setDraggingRefIdx(null)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onDrop={(e) => void handleDropOnRefs(e, idx)}
+                      className={`group relative overflow-hidden rounded-md border bg-[var(--bg-stage)] transition-opacity ${
+                        draggingRefIdx === idx
+                          ? "border-[var(--accent)] opacity-50"
+                          : "border-[var(--border-hairline)]"
+                      }`}
                     >
                       <img
                         src={slot.url}
@@ -1026,7 +1152,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                           setCanvasEditorUrl(slot.url);
                           setCanvasEditorOpen(true);
                         }}
-                        title="点击打开图层画布标注此参考图"
+                        title="点击打开画布标注/裁切，或拖动调整参考图顺序"
                         className="aspect-square w-full cursor-pointer object-cover"
                       />
                       <button
@@ -1884,6 +2010,16 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               return (
                 <div
                   key={rec.id}
+                  draggable={Boolean(thumbUrl)}
+                  onDragStart={(e) => {
+                    if (!thumbUrl) return;
+                    e.dataTransfer.setData(
+                      STUDIO_IMAGE_MIME,
+                      JSON.stringify({ url: thumbUrl, name: firstFile || "history.png" })
+                    );
+                    e.dataTransfer.setData("text/uri-list", resolveMediaUrl(thumbUrl));
+                    e.dataTransfer.effectAllowed = "copy";
+                  }}
                   onClick={() => {
                     if (thumbUrl) {
                       wb.setStage({
@@ -1894,6 +2030,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       setMobileFilmstripOpen(false);
                     }
                   }}
+                  title={thumbUrl ? "点击在舞台查看，或直接拖入左侧参考图区域" : undefined}
                   className={`group cursor-pointer overflow-hidden rounded-lg border transition-all ${
                     isSelected
                       ? "border-[var(--accent)] ring-1 ring-[var(--accent)]"
@@ -1927,6 +2064,26 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     </div>
                     {thumbUrl && (
                       <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (wb.refImages.length >= 10) {
+                              showToast("参考图最多支持 10 张", "warn");
+                              return;
+                            }
+                            wb.addRefImage({
+                              id: crypto.randomUUID(),
+                              url: thumbUrl,
+                              name: firstFile || "ref.png",
+                            });
+                            showToast("已追加到参考图槽位", "ok", 1800);
+                          }}
+                          title="追加为参考图（不清空现有参考图）"
+                          className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white hover:bg-[var(--accent)]"
+                        >
+                          +参考
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {

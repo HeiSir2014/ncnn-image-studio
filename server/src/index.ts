@@ -569,6 +569,32 @@ if (cfg.role === "worker") {
           }
         }
 
+        // Self-hosted MediaPipe FaceLandmarker v2 WASM & .task model (/ui-v2/mediapipe/*)
+        if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/ui-v2/mediapipe/")) {
+          const relAsset = url.pathname.slice("/ui-v2/mediapipe/".length);
+          if (relAsset && !relAsset.includes("..") && !relAsset.includes("\\")) {
+            const mpPath = path.join(uiV2DistDir, "..", "mediapipe", relAsset);
+            const mpFile = Bun.file(mpPath);
+            if (await mpFile.exists()) {
+              const ext = path.extname(relAsset).toLowerCase();
+              const ct =
+                ext === ".wasm"
+                  ? "application/wasm"
+                  : ext === ".js"
+                    ? "application/javascript; charset=utf-8"
+                    : "application/octet-stream";
+              return new Response(mpFile, {
+                headers: {
+                  "Content-Type": ct,
+                  "Cache-Control": "public, max-age=31536000, immutable",
+                  "Cross-Origin-Resource-Policy": "same-origin",
+                  "X-Content-Type-Options": "nosniff",
+                },
+              });
+            }
+          }
+        }
+
         // Public Studio UI v2 bundled assets (/ui-v2/*)
         if (req.method === "GET" && url.pathname.startsWith("/ui-v2/")) {
           const relAsset = url.pathname.slice("/ui-v2/".length);
@@ -586,9 +612,11 @@ if (cfg.role === "worker") {
                       ? "image/svg+xml"
                       : ext === ".woff2"
                         ? "font/woff2"
-                        : ext === ".png"
-                          ? "image/png"
-                          : "application/octet-stream";
+                        : ext === ".wasm"
+                          ? "application/wasm"
+                          : ext === ".png"
+                            ? "image/png"
+                            : "application/octet-stream";
               return new Response(assetFile, {
                 headers: {
                   "Content-Type": ct,
@@ -1643,7 +1671,34 @@ if (cfg.role === "worker") {
             web_search?: boolean;
             images?: string[];
           };
-          const refCount = Array.isArray(body.images) ? body.images.length : 0;
+          const resolvedRefDataUrls: string[] = [];
+          if (Array.isArray(body.images)) {
+            for (const raw of body.images.slice(0, 6)) {
+              if (typeof raw !== "string") continue;
+              const trimmed = raw.trim();
+              if (!trimmed) continue;
+              if (trimmed.startsWith("data:image/")) {
+                resolvedRefDataUrls.push(trimmed);
+                continue;
+              }
+              try {
+                const buf = await resolveImageInputToBuffer(trimmed, {
+                  allowLocalFiles: cfg.allowLocalRefFiles,
+                  localRefRoot: cfg.localRefRoot,
+                  allowRemoteUrls: cfg.allowRemoteRefUrls,
+                  staticDir: cfg.staticDir,
+                  dataDir: cfg.dataDir,
+                  publicBaseUrl: cfg.publicBaseUrl,
+                });
+                const fmt = detectMediaFormat(buf);
+                const mime = fmt?.kind === "image" ? fmt.mime : "image/png";
+                resolvedRefDataUrls.push(`data:${mime};base64,${buf.toString("base64")}`);
+              } catch {
+                // skip unreadable or malformed image reference instead of sending invalid URL to DeepSeek
+              }
+            }
+          }
+          const refCount = resolvedRefDataUrls.length;
           const t0 = performance.now();
           const activePreset = getActivePreset();
           try {
@@ -1658,7 +1713,7 @@ if (cfg.role === "worker") {
               transparent: Boolean(body.transparent),
               hasControlImage: Boolean(body.has_control_image),
               enableWebSearch: body.web_search !== false,
-              refImageDataUrls: Array.isArray(body.images) ? body.images : undefined,
+              refImageDataUrls: resolvedRefDataUrls.length > 0 ? resolvedRefDataUrls : undefined,
             });
             if (result.usage) {
               history.recordOptimizerUsage({

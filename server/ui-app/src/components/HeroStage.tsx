@@ -340,10 +340,17 @@ export function HeroStage({
           <img
             src={resolveMediaUrl(currentUrl)}
             alt={activeRecord?.prompt || "Generated preview"}
+            draggable
+            onDragStart={(e) => {
+              const name = activeRecord?.files[0] || currentUrl.slice(currentUrl.lastIndexOf("/") + 1) || "stage.png";
+              e.dataTransfer.setData("application/x-studio-image-url", JSON.stringify({ url: currentUrl, name }));
+              e.dataTransfer.setData("text/uri-list", resolveMediaUrl(currentUrl));
+              e.dataTransfer.effectAllowed = "copy";
+            }}
             onClick={() => {
               if (!wb.stage.zoom2x) onOpenLightbox();
             }}
-            title="点击全屏放大检视细节"
+            title="点击全屏放大检视细节，或直接拖入左侧参考图区域"
             className="max-h-full max-w-full cursor-zoom-in rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl transition-transform duration-150"
             style={
               wb.stage.zoom2x && loupePos
