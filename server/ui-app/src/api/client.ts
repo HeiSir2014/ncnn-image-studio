@@ -719,8 +719,8 @@ export const api = {
         callbacks.onJobId?.(historyId);
       }
       if (eventName === "error" || parsed.type === "error") {
-        const err = parsed.error as { message?: string } | undefined;
-        throw new Error(err?.message || "Generation failed");
+        const err = parsed.error as { message?: string; type?: string } | undefined;
+        throw new ApiError(err?.message || "Generation failed", 500, err?.type || "generation_error");
       }
       if (eventName.endsWith(".progress") || String(parsed.type ?? "").endsWith(".progress")) {
         callbacks.onProgress?.(parsed as unknown as StreamProgressEvent);

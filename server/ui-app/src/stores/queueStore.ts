@@ -1,9 +1,88 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type { GenerateRequestPayload, HistoryRecord } from "../api/types";
 import { showToast } from "./toastStore";
 import { useWorkbenchStore } from "./workbenchStore";
+
+/**
+ * Returns true when an error from streamGenerate looks like a transient browser/proxy
+ * network disconnect (e.g. HTTP/2 stream reset, Wi-Fi switch, mobile backgrounding)
+ * rather than an explicit server-returned API/generation error or user abort.
+ */
+export function isRecoverableStreamDisconnect(err: unknown, aborted: boolean): boolean {
+  if (aborted) return false;
+  if (err instanceof ApiError) return false;
+  if (err instanceof Error && err.name === "AbortError") return false;
+  return true;
+}
+
+export async function waitForServerJobCompletion(
+  jobId: string,
+  opts: {
+    signal?: AbortSignal;
+    fetchHistory?: () => Promise<HistoryRecord[]>;
+    pollIntervalMs?: number;
+    maxWaitMs?: number;
+    onTick?: (rec: HistoryRecord) => void;
+  } = {}
+): Promise<HistoryRecord | null> {
+  const fetchHistory = opts.fetchHistory ?? (async () => (await api.listHistory({ limit: 40 })).items);
+  const pollIntervalMs = opts.pollIntervalMs ?? 3000;
+  const maxWaitMs = opts.maxWaitMs ?? 15 * 60 * 1000;
+  const deadline = Date.now() + maxWaitMs;
+
+  while (Date.now() < deadline) {
+    if (opts.signal?.aborted) return null;
+    try {
+      const items = await fetchHistory();
+      const hit = items.find((r) => r.id === jobId);
+      if (hit) {
+        opts.onTick?.(hit);
+        if (hit.status === "done" || hit.status === "error") {
+          return hit;
+        }
+      }
+    } catch {
+      // ignore transient network errors while reconnecting
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, pollIntervalMs);
+      if (opts.signal) {
+        opts.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      }
+    });
+  }
+  return null;
+}
+
+async function resolveFallbackServerJobId(
+  knownId: string | undefined,
+  payload: GenerateRequestPayload,
+  startedAt: number
+): Promise<string | undefined> {
+  if (knownId) return knownId;
+  try {
+    const { items } = await api.listHistory({ limit: 20 });
+    const cleanPrompt = payload.prompt.trim();
+    const match = items.find(
+      (r) =>
+        r.prompt.trim() === cleanPrompt &&
+        r.model === payload.model &&
+        Math.abs(r.createdAt - startedAt) < 45_000
+    );
+    return match?.id;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface LocalQueueItem {
   id: string;
@@ -154,7 +233,11 @@ export const useQueueStore = create<QueueStoreState>()(
         const next = [...state.items].reverse().find((x) => x.status === "queued");
         if (!next) return;
 
-        activeAbortController = new AbortController();
+        const controller = new AbortController();
+        activeAbortController = controller;
+        const startedAt = Date.now();
+        let capturedJobId: string | undefined;
+
         set((s) => ({
           runningId: next.id,
           items: s.items.map((x) =>
@@ -166,78 +249,148 @@ export const useQueueStore = create<QueueStoreState>()(
           liveJobId: null,
         });
 
-        void api
-          .streamGenerate(next.payload, {
-            signal: activeAbortController.signal,
-            onJobId: (jobId) => {
-              set((s) => ({
-                items: s.items.map((x) => (x.id === next.id ? { ...x, serverJobId: jobId } : x)),
-              }));
-              useWorkbenchStore.getState().setStage({ liveJobId: jobId });
-            },
-            onProgress: (ev) => {
-              const msg = ev.message || (ev.pct !== undefined ? `${Math.round(ev.pct)}%` : "推理中…");
-              set((s) => ({
-                items: s.items.map((x) => (x.id === next.id ? { ...x, progressText: msg } : x)),
-              }));
-              useWorkbenchStore.getState().setStage({ liveStatus: msg });
-            },
-            onCompleted: (ev) => {
-              if (ev.url) {
-                const url = ev.url;
+        const markDone = (jobId: string | undefined, urls: string[]) => {
+          set((s) => ({
+            runningId: null,
+            items: s.items.map((x) =>
+              x.id === next.id
+                ? {
+                    ...x,
+                    status: "done",
+                    serverJobId: jobId ?? x.serverJobId,
+                    outputUrls: urls.length > 0 ? urls : x.outputUrls,
+                    progressText: "完成",
+                    errorMessage: undefined,
+                    finishedAt: Date.now(),
+                  }
+                : x
+            ),
+          }));
+          if (urls.length > 0) {
+            useWorkbenchStore.getState().setStage({
+              activeImageUrl: urls[urls.length - 1],
+              activeRecordId: jobId ?? null,
+              liveStatus: null,
+              liveJobId: null,
+            });
+          } else {
+            useWorkbenchStore.getState().setStage({ liveStatus: null, liveJobId: null });
+          }
+          window.dispatchEvent(new CustomEvent("studio:history-refresh"));
+        };
+
+        const markFailed = (aborted: boolean, msg: string) => {
+          set((s) => ({
+            runningId: null,
+            items: s.items.map((x) =>
+              x.id === next.id
+                ? {
+                    ...x,
+                    status: aborted ? "cancelled" : "error",
+                    errorMessage: aborted ? undefined : msg,
+                    progressText: aborted ? "已取消" : "失败",
+                    finishedAt: Date.now(),
+                  }
+                : x
+            ),
+          }));
+          useWorkbenchStore.getState().setStage({ liveStatus: null, liveJobId: null });
+        };
+
+        const recoverInBackground = async (fallbackErrMsg: string): Promise<void> => {
+          const jobId = await resolveFallbackServerJobId(capturedJobId, next.payload, startedAt);
+          if (!jobId) {
+            markFailed(controller.signal.aborted, fallbackErrMsg);
+            return;
+          }
+          capturedJobId = jobId;
+          set((s) => ({
+            items: s.items.map((x) =>
+              x.id === next.id
+                ? { ...x, serverJobId: jobId, progressText: "连接波动 · 后台持续追踪中…" }
+                : x
+            ),
+          }));
+          useWorkbenchStore.getState().setStage({
+            liveStatus: "连接波动，任务仍在集群后台运行，完成后自动回填…",
+            liveJobId: jobId,
+          });
+          showToast("连接已波动，任务仍在集群后台运行，完成后自动回填", "info", 3200);
+
+          const settled = await waitForServerJobCompletion(jobId, {
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) {
+            markFailed(true, "已取消");
+            return;
+          }
+          if (!settled) {
+            markFailed(false, "后台追踪超时，请在队列或画廊查看最终结果");
+            return;
+          }
+          if (settled.status === "done") {
+            const urls = settled.files.map((f) => `/files/${f}`);
+            markDone(settled.id, urls);
+          } else {
+            markFailed(false, settled.errorMessage || "集群后台生成失败");
+          }
+        };
+
+        void (async () => {
+          try {
+            const res = await api.streamGenerate(next.payload, {
+              signal: controller.signal,
+              onJobId: (jobId) => {
+                capturedJobId = jobId;
                 set((s) => ({
-                  items: s.items.map((x) =>
-                    x.id === next.id ? { ...x, outputUrls: [...x.outputUrls, url] } : x
-                  ),
+                  items: s.items.map((x) => (x.id === next.id ? { ...x, serverJobId: jobId } : x)),
                 }));
-                useWorkbenchStore.getState().setStage({
-                  activeImageUrl: url,
-                  activeRecordId: ev.history_id ?? null,
-                });
-              }
-            },
-          })
-          .then((res) => {
-            set((s) => ({
-              runningId: null,
-              items: s.items.map((x) =>
-                x.id === next.id
-                  ? {
-                      ...x,
-                      status: "done",
-                      serverJobId: res.historyId ?? x.serverJobId,
-                      progressText: "完成",
-                      finishedAt: Date.now(),
-                    }
-                  : x
-              ),
-            }));
-            useWorkbenchStore.getState().setStage({ liveStatus: null, liveJobId: null });
-            window.dispatchEvent(new CustomEvent("studio:history-refresh"));
-          })
-          .catch((err) => {
+                useWorkbenchStore.getState().setStage({ liveJobId: jobId });
+              },
+              onProgress: (ev) => {
+                const msg = ev.message || (ev.pct !== undefined ? `${Math.round(ev.pct)}%` : "推理中…");
+                set((s) => ({
+                  items: s.items.map((x) => (x.id === next.id ? { ...x, progressText: msg } : x)),
+                }));
+                useWorkbenchStore.getState().setStage({ liveStatus: msg });
+              },
+              onCompleted: (ev) => {
+                if (ev.url) {
+                  const url = ev.url;
+                  set((s) => ({
+                    items: s.items.map((x) =>
+                      x.id === next.id ? { ...x, outputUrls: [...x.outputUrls, url] } : x
+                    ),
+                  }));
+                  useWorkbenchStore.getState().setStage({
+                    activeImageUrl: url,
+                    activeRecordId: ev.history_id ?? null,
+                  });
+                }
+              },
+            });
+
+            if (res.historyId) capturedJobId = res.historyId;
+            const expectedCount = Math.max(1, next.payload.n ?? 1);
+            if (!controller.signal.aborted && res.items.length < expectedCount && capturedJobId) {
+              await recoverInBackground("连接提前结束，正在后台核对结果");
+              return;
+            }
+            const completedUrls = res.items.map((it) => it.url).filter((u): u is string => Boolean(u));
+            markDone(res.historyId ?? capturedJobId, completedUrls);
+          } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            const aborted = activeAbortController?.signal.aborted;
-            set((s) => ({
-              runningId: null,
-              items: s.items.map((x) =>
-                x.id === next.id
-                  ? {
-                      ...x,
-                      status: aborted ? "cancelled" : "error",
-                      errorMessage: aborted ? undefined : msg,
-                      progressText: aborted ? "已取消" : "失败",
-                      finishedAt: Date.now(),
-                    }
-                  : x
-              ),
-            }));
-            useWorkbenchStore.getState().setStage({ liveStatus: null, liveJobId: null });
-          })
-          .finally(() => {
+            const aborted = controller.signal.aborted;
+            if (isRecoverableStreamDisconnect(err, aborted)) {
+              await recoverInBackground(msg);
+              return;
+            }
+            markFailed(aborted, msg);
+          } finally {
             activeAbortController = null;
             queueMicrotask(() => get().pump());
-          });
+          }
+        })();
       },
     }),
     {

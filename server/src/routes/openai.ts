@@ -293,9 +293,19 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           // already closed
         }
       };
+      // Flush headers & X-History-Id immediately so reverse proxies and browsers receive jobId
+      // without waiting for the first inference progress tick or keepalive interval.
+      safeEnqueue(
+        formatEvent("image_generation.started", {
+          type: "image_generation.started",
+          history_id: jobId,
+          stage: "queued",
+          message: "任务已入队，正在调度集群节点…",
+        })
+      );
       const keepaliveTimer = setInterval(() => {
         safeEnqueue(keepaliveChunk);
-      }, 15_000);
+      }, 10_000);
 
       const savedFileNames: string[] = [];
       const accTimings: StageTimings = {
