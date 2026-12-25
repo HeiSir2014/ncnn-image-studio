@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
+import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
 import { useQueueStore } from "../stores/queueStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -106,37 +107,44 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                   key={item.id}
                   className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--border-strong)]"
                 >
-                  {/* Visual Preview Thumbnail */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (item.outputUrls[0]) {
-                        wb.setStage({ activeImageUrl: item.outputUrls[0], compareMode: false });
-                        wb.setRoute("workbench");
-                      }
-                    }}
-                    className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                  {/* Visual Preview Thumbnail (Hover to zoom full original image on desktop) */}
+                  <ThumbnailHoverZoom
+                    src={previewUrl}
+                    alt={item.label}
+                    caption={item.payload.prompt}
+                    meta={item.payload.model}
                   >
-                    {previewUrl ? (
-                      <img
-                        src={resolveMediaUrl(previewUrl)}
-                        alt={item.label}
-                        className="h-full w-full object-cover"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = "none";
-                        }}
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-                        <ImageIcon className="h-6 w-6 opacity-40" />
-                      </div>
-                    )}
-                    {item.status === "running" && (
-                      <span className="absolute inset-x-0 bottom-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
-                        实时推理
-                      </span>
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.outputUrls[0]) {
+                          wb.setStage({ activeImageUrl: item.outputUrls[0], compareMode: false });
+                          wb.setRoute("workbench");
+                        }
+                      }}
+                      className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                    >
+                      {previewUrl ? (
+                        <img
+                          src={resolveMediaUrl(previewUrl)}
+                          alt={item.label}
+                          className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
+                          <ImageIcon className="h-6 w-6 opacity-40" />
+                        </div>
+                      )}
+                      {item.status === "running" && (
+                        <span className="absolute inset-x-0 bottom-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
+                          实时推理
+                        </span>
+                      )}
+                    </button>
+                  </ThumbnailHoverZoom>
 
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -283,7 +291,7 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
           <div>
             <h2 className="text-base font-semibold text-[var(--ink-primary)]">集群任务实况流（含缩略图 · SSE 实时同步）</h2>
             <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-              点击任意缩略图直接送回主舞台检视，支持实时取消与完整参数复用。
+              鼠标悬停缩略图即刻放大预览原图，点击直接送回主舞台检视，支持实时取消与完整参数复用。
             </p>
           </div>
           <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
@@ -334,51 +342,58 @@ export function QueuePage({ recentHistory }: QueuePageProps) {
                 key={rec.id}
                 className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-all hover:border-[var(--border-strong)]"
               >
-                {/* Visual Preview Thumbnail */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (firstFile && !isVideo && !isTts) {
-                      wb.setStage({
-                        activeRecordId: rec.id,
-                        activeImageUrl: `/files/${firstFile}`,
-                        compareMode: false,
-                      });
-                      wb.setRoute("workbench");
-                    } else if (isVideo) {
-                      wb.setRoute("video");
-                    } else if (isTts) {
-                      wb.setRoute("tts");
-                    }
-                  }}
-                  className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                {/* Visual Preview Thumbnail (Hover to zoom original image on desktop) */}
+                <ThumbnailHoverZoom
+                  src={thumbUrl}
+                  alt={rec.prompt}
+                  caption={rec.prompt}
+                  meta={`${rec.width > 0 ? `${rec.width}×${rec.height} · ` : ""}${rec.model}`}
                 >
-                  {thumbUrl ? (
-                    <img
-                      src={resolveMediaUrl(thumbUrl)}
-                      alt={rec.prompt}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.display = "none";
-                      }}
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-                      <Sparkles className="h-6 w-6 opacity-40" />
-                    </div>
-                  )}
-                  {rec.files.length > 1 && (
-                    <span className="font-mono-num absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                      {rec.files.length}P
-                    </span>
-                  )}
-                  {rec.status === "running" && (
-                    <span className="absolute inset-x-0 top-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
-                      生成中…
-                    </span>
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (firstFile && !isVideo && !isTts) {
+                        wb.setStage({
+                          activeRecordId: rec.id,
+                          activeImageUrl: `/files/${firstFile}`,
+                          compareMode: false,
+                        });
+                        wb.setRoute("workbench");
+                      } else if (isVideo) {
+                        wb.setRoute("video");
+                      } else if (isTts) {
+                        wb.setRoute("tts");
+                      }
+                    }}
+                    className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                  >
+                    {thumbUrl ? (
+                      <img
+                        src={resolveMediaUrl(thumbUrl)}
+                        alt={rec.prompt}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
+                        <Sparkles className="h-6 w-6 opacity-40" />
+                      </div>
+                    )}
+                    {rec.files.length > 1 && (
+                      <span className="font-mono-num absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        {rec.files.length}P
+                      </span>
+                    )}
+                    {rec.status === "running" && (
+                      <span className="absolute inset-x-0 top-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
+                        生成中…
+                      </span>
+                    )}
+                  </button>
+                </ThumbnailHoverZoom>
 
                 {/* Metadata & Prompt */}
                 <div className="min-w-0 flex-1 space-y-1.5">

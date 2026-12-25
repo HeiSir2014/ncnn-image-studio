@@ -38,6 +38,7 @@ import { HeroStage } from "../components/HeroStage";
 import { LoraDrawerModal } from "../components/LoraDrawerModal";
 import { PngInfoModal } from "../components/PngInfoModal";
 import { RecipesModal } from "../components/RecipesModal";
+import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
 import { computeWorkflowAdvice, getRefTagSyntax } from "../lib/advice";
 import { VISUAL_PLAYBOOKS } from "../lib/playbooks";
 import {
@@ -1692,15 +1693,17 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     key={item.id}
                     className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-xs"
                   >
-                    <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
-                      {qThumb ? (
-                        <img src={resolveMediaUrl(qThumb)} alt={item.label} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[var(--accent)]">
-                          <Sparkles className={`h-4 w-4 ${item.status === "running" ? "animate-pulse" : "opacity-40"}`} />
-                        </div>
-                      )}
-                    </div>
+                    <ThumbnailHoverZoom src={qThumb} alt={item.label} caption={item.payload.prompt} meta={item.payload.model}>
+                      <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
+                        {qThumb ? (
+                          <img src={resolveMediaUrl(qThumb)} alt={item.label} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[var(--accent)]">
+                            <Sparkles className={`h-4 w-4 ${item.status === "running" ? "animate-pulse" : "opacity-40"}`} />
+                          </div>
+                        )}
+                      </div>
+                    </ThumbnailHoverZoom>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="truncate font-medium text-[var(--ink-primary)]">{item.label}</span>
