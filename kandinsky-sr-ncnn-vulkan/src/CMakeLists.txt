@@ -44,23 +44,30 @@ endif()
 if(WIN32)
     set(KSR_NCNN_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/src/Release")
     set(KSR_GLSLANG_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/glslang/glslang/Release")
+    set(KSR_OSDEP_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/glslang/glslang/OSDependent/Windows/Release")
     set(KSR_SPIRV_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/glslang/SPIRV/Release")
     set(KSR_CODEC_LIB_DIR "${FLUX3_BUILD_DIR}/deps-install/lib")
     target_link_directories(kandinsky-sr-ncnn-vulkan PRIVATE
         ${KSR_NCNN_LIB_DIR}
         ${KSR_GLSLANG_LIB_DIR}
+        ${KSR_OSDEP_LIB_DIR}
         ${KSR_SPIRV_LIB_DIR}
         ${KSR_CODEC_LIB_DIR}
     )
     target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE
         ncnn
         glslang
+        MachineIndependent
+        GenericCodeGen
+        OSDependent
         SPIRV
-        libpng16_static
+        libpng18_static
         jpeg-static
         libwebp
         libsharpyuv
-        zlibstatic-ng
+        zlibstatic
+        ole32
+        windowscodecs
     )
 else()
     target_link_directories(kandinsky-sr-ncnn-vulkan PRIVATE
