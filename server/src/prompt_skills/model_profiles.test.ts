@@ -30,14 +30,16 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(base.supportsNegativePrompt).toBe(true);
   });
 
-  test("aesthetics skill explicitly avoids plastic studio portrait cliches", () => {
+  test("aesthetics skill enforces medium lock, framing preservation, and anti-plastic rules", () => {
+    expect(AESTHETICS_DESIGN_SKILL).toContain("媒介锁定与景别保护铁律");
+    expect(AESTHETICS_DESIGN_SKILL).toContain("景别保护（防 Framing Drift）");
     expect(AESTHETICS_DESIGN_SKILL).toContain("未修图自然实拍");
     expect(AESTHETICS_DESIGN_SKILL).toContain("次表面散射微光");
     expect(AESTHETICS_DESIGN_SKILL).toContain("严禁堆砌");
     expect(AESTHETICS_DESIGN_SKILL).toContain("一律以目标模型 Profile 为准");
   });
 
-  test("FLUX.3 profile enforces unretouched natural portrait realism and empty negative prompt", () => {
+  test("FLUX.3 profile guards non-photo media against cosplay hijack while keeping East-Asian portrait rules", () => {
     const flux3 = resolveImageModelProfile({
       modelFamily: "flux3",
       modelId: "flux3-klein",
@@ -46,6 +48,7 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(flux3.supportsNegativePrompt).toBe(false);
     expect(flux3.defaultNegativeHint).toBe("");
     expect(flux3.formatRefTag(1)).toBe("<ref_image_0>");
+    expect(flux3.systemGuide).toContain("非摄影媒介守卫");
     expect(flux3.systemGuide).toContain("保东亚高级颜值红线");
     expect(flux3.systemGuide).toContain("清透自然光胶片人像写真实拍");
     expect(flux3.systemGuide).toContain("严禁在 FLUX.3 年轻人像中堆砌致丑/显老的瑕疵词");
