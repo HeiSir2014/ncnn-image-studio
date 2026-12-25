@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -31,22 +31,23 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FloatingDirector } from "./components/FloatingDirector";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ToastViewport } from "./components/ToastViewport";
+import { lazyWithRetry } from "./lib/chunkRecovery";
 import { useColorScheme } from "./lib/theme";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { showToast } from "./stores/toastStore";
 
-const AssetsPage = lazy(() => import("./pages/AssetsPage").then((m) => ({ default: m.AssetsPage })));
-const CutoutPage = lazy(() => import("./pages/CutoutPage").then((m) => ({ default: m.CutoutPage })));
-const DocsPage = lazy(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
-const GalleryPage = lazy(() => import("./pages/GalleryPage").then((m) => ({ default: m.GalleryPage })));
-const MatrixPage = lazy(() => import("./pages/MatrixPage").then((m) => ({ default: m.MatrixPage })));
-const NodesPage = lazy(() => import("./pages/NodesPage").then((m) => ({ default: m.NodesPage })));
-const QueuePage = lazy(() => import("./pages/QueuePage").then((m) => ({ default: m.QueuePage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const Stage3DPage = lazy(() => import("./pages/Stage3DPage").then((m) => ({ default: m.Stage3DPage })));
-const StoryboardPage = lazy(() => import("./pages/StoryboardPage").then((m) => ({ default: m.StoryboardPage })));
-const TtsPage = lazy(() => import("./pages/TtsPage").then((m) => ({ default: m.TtsPage })));
-const VideoPage = lazy(() => import("./pages/VideoPage").then((m) => ({ default: m.VideoPage })));
+const AssetsPage = lazyWithRetry(() => import("./pages/AssetsPage").then((m) => ({ default: m.AssetsPage })));
+const CutoutPage = lazyWithRetry(() => import("./pages/CutoutPage").then((m) => ({ default: m.CutoutPage })));
+const DocsPage = lazyWithRetry(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
+const GalleryPage = lazyWithRetry(() => import("./pages/GalleryPage").then((m) => ({ default: m.GalleryPage })));
+const MatrixPage = lazyWithRetry(() => import("./pages/MatrixPage").then((m) => ({ default: m.MatrixPage })));
+const NodesPage = lazyWithRetry(() => import("./pages/NodesPage").then((m) => ({ default: m.NodesPage })));
+const QueuePage = lazyWithRetry(() => import("./pages/QueuePage").then((m) => ({ default: m.QueuePage })));
+const SettingsPage = lazyWithRetry(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const Stage3DPage = lazyWithRetry(() => import("./pages/Stage3DPage").then((m) => ({ default: m.Stage3DPage })));
+const StoryboardPage = lazyWithRetry(() => import("./pages/StoryboardPage").then((m) => ({ default: m.StoryboardPage })));
+const TtsPage = lazyWithRetry(() => import("./pages/TtsPage").then((m) => ({ default: m.TtsPage })));
+const VideoPage = lazyWithRetry(() => import("./pages/VideoPage").then((m) => ({ default: m.VideoPage })));
 import { useQueueStore } from "./stores/queueStore";
 import { routeFromPathname, useWorkbenchStore, type StudioRoute } from "./stores/workbenchStore";
 
