@@ -4,15 +4,18 @@
 
 [简体中文](README.md) | **English**
 
-**Zero-Python Full-Stack Local AI Image & Audio-Synced Video Studio for Consumer Vulkan GPUs**
+**Zero-Python Full-Stack Local AI Image, Super-Resolution, Cutout, Audio-Synced Video & Voice Studio for Consumer Vulkan GPUs**
 
-`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant)` · `Bun (TypeScript)` · `Tauri v2`
+`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant · Candle)` · `Bun (TypeScript)` · `Tauri v2`
 
 [Studio Monorepo](https://github.com/HeiSir2014/ncnn-image-studio) ·
 [h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan) ·
 [h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
 [qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
+[flux3-ncnn-vulkan](https://github.com/HeiSir2014/flux3-ncnn-vulkan) ·
 [zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
+[kandinsky-sr-ncnn-vulkan](kandinsky-sr-ncnn-vulkan/) ·
+[qwen3-tts-candle](https://github.com/HeiSir2014/qwen3-tts-candle) ·
 [Codec-Native H3 Paper](docs/codec-native-h3/README.en.md) ·
 [Latest Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases)
 
@@ -20,7 +23,19 @@
 
 </div>
 
-> On a single **16 GB consumer GPU** with **0 MiB RAM/PCIe paging**, generate **2K cinematic stills**, **single-take 20s true 1080P (`1920×1088`) up to 2-minute (2,895f) $O(1)$-VRAM 48kHz audio-synced videos**, and **`< 3ms` live denoising previews** completely offline.
+> On a single **8–16 GB consumer GPU** (or Apple Silicon unified memory) with **0 MiB RAM/PCIe paging**, generate **2K/4K cinematic stills & multi-ref edits**, **1-step Kandinsky-SR in-place refinement & 2×/4× upscaling**, **single-take 20s true 1080P (`1920×1088`) up to 2-minute (2,895f) $O(1)$-VRAM 48kHz audio-synced videos**, **zero-FFmpeg voice cloning**, and **`< 3ms` live denoising previews** completely offline.
+
+### 🧩 Zero-Python Native Engine Matrix
+
+| Engine / Module | Modality & Role | Quantization & Key Accelerations | Min VRAM | Highlights |
+| :--- | :--- | :--- | :---: | :--- |
+| **[Qwen-Image-2.1](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan)** | Flagship T2I / 1–10 Ref Edit / Bilingual Typography / ControlNet / LoRA | `Q8_SQ` / `Dynamic Q4_SQ` · `W8A8/W4A8` INT8 CoopMat · `QwenSageAttention` · KIVI KV | 8 GB | `~4.3s` 4-step, `13.36s` warm 8-step edit, LAN Split TE+DiT |
+| **[FLUX.3 Image Klein (5.6B)](https://github.com/HeiSir2014/flux3-ncnn-vulkan)** | Photorealistic Portraits / 1K–4K Pyramid / Up to 10-Ref Edit | `Q8_SQ` / `Q4_SQ` · 12-in-1 `Flux3QkvRopeSwiGLU` · `Flux3SageAttention` · `TaylorSeer` | 8–12 GB | **`9.60s`** 12-step `1024²` on RTX 3060 12G, LAN Split TE+DiT |
+| **[MiniMax H3-Image](https://github.com/HeiSir2014/h3image-ncnn-vulkan)** | 2K (`1920×1088`) Cinematic Stills & Coarse-to-Fine Refinement | `Q4_SQ` (`9.99 GB`) · Offline 6-Step `H3FIXED` Bank · BF16 CoopMat VAE | 12–16 GB | `10.5–11.2s` 2K, shares TE/Vision natively with H3-Video |
+| **[Z-Image-Turbo](https://github.com/HeiSir2014/zimage-ncnn-vulkan)** | Lightweight Fast Concept Art & 4MP (`2048×2048`) | `Q8_0` (`9.19 GB`) · `W8A8-INT8` CoopMat | 8 GB | Fast generation, 100% resident up to 4MP on 16 GB GPU |
+| **[Kandinsky-ImageSR-2.0-Flash (2B)](kandinsky-sr-ncnn-vulkan/)** | **Model-Agnostic 1-Step Refinement (`×1`) & `×2`/`×4` Upscaling** | `Q8_SQ` (`2.3 GB`, `avg_cos=0.99994`) · `31×31` NA2D FlashAttention · Hann Tiled VAE · Wavelet Color | 8 GB | $O(N)$ linear VRAM up to `8MP` zero OOM; **in-place gallery/lightbox SR + split curtain + `2×` zoom** |
+| **[MiniMax H3-Video + RelayVSR 2×](https://github.com/HeiSir2014/h3-ncnn-vulkan)** | T2VA / FL2VA / Ref2VA 48kHz Audio-Synced Video & Minute-Scale Takes | Native `Q4_SQ (0=5)` · `H3HeadGroupAttention` · `H3AdaLN` · `VaeFused` · Codec-Native DPB/CTU/GOP | 8–16 GB | 16 GB 1080P 73f **`81.9s` (`74.4s` warm) beats ComfyUI `-21%–28%`**; true 2-min 1080P |
+| **[Qwen3-TTS](https://github.com/HeiSir2014/qwen3-tts-candle) & BiRefNet_dynamic** | Pure-Rust TTS / Voice Cloning / VoiceDesign & Vulkan Smart Cutout | Rust Candle (CUDA/Metal/CPU) · Static Opus/MP3 · FP16 ncnn Cutout | 4 GB | Zero-FFmpeg native Opus (`11.6×` smaller), `{display\|spoken}` polyphones, `~165ms` cutout |
 
 ---
 
@@ -112,7 +127,7 @@ bun start
 ### Option B: Manual Deployment from GitHub Releases
 
 1. Download the platform archive from [Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases) (e.g. `ncnn-image-studio-native-win32-x64.zip`).
-2. Extract all native files (`qwenimage_c.dll`, `zimage_c.dll`, `h3image_c.dll`, `h3-ncnn-vulkan.exe`, `qwenimage_native.node`, etc.) into `bin/`.
+2. Extract all native files (`qwenimage_c.dll`, `flux3_c.dll`, `zimage_c.dll`, `h3image_c.dll`, `h3-ncnn-vulkan.exe`, `kandinsky-sr-ncnn-vulkan.exe`, `tts-server.exe`, `qwenimage_native.node`, etc. — `.so`/`.dylib`/extensionless binaries on Linux/macOS) into `bin/`.
 3. Place converted models under `models/` and run `bun start`.
 
 ### Option C: 🤖 One-Click AI Agent Setup & Original `.safetensors` Conversion Prompt
@@ -125,9 +140,33 @@ Please set up ncnn-image-studio on this machine (strictly zero-Python Vulkan sta
 2. Clone & fetch prebuilt binaries: if not already in the repo, run `git clone https://github.com/HeiSir2014/ncnn-image-studio.git && cd ncnn-image-studio`, then run `bun run setup` to populate `bin/` and starter weights.
 3. Convert raw safetensors (optional, my local raw weights dir: <LOCAL_SAFETENSORS_DIR>):
    - If Qwen-Image-2.1 raw safetensors exist (DiT / VAE / Qwen3-VL-8B), run `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4` (append `--lora <lora>:1.0` if merging a 4-Step LoRA).
+   - If FLUX.3 Image Klein raw safetensors exist, run `cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- --src <flux3_src_dir> --out models/flux3-klein-q8sq --quant q8sq --te-quant q4` (or `--quant q4sq` for 8–12 GB GPUs).
+   - If Kandinsky-ImageSR-2.0-Flash 2B raw safetensors exist (with `transformer/` and `vae/`), run `cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- -i <ksr_src_dir> -o models/kandinsky-sr-2b-q8sq --quant q8sq` (~5s, outputs `2.3 GB`).
    - If MiniMax H3-Video raw safetensors exist (FL2VA / Ref2VA / Video VAE / Audio VAE), run `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image-q4sq --dit-quant q4 --vae-quant q4 --out models/h3-turbo8` (append `--fl2va-lora` / `--ref2va-lora` for Turbo/Pika LoRAs), then offline-bake native Q4_SQ (0=5) via `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq`.
    - If RelayVSR 2x safetensors exist (`relayvsr_x2_lightx2v_int8_convrot.safetensors` & `relayvsr_flash_vae_x2_fp32.safetensors`), copy them directly into `models/relayvsr/` (no conversion needed).
 4. Start & verify: launch `bun start` (http://127.0.0.1:8787), check `GET /v1/models` to confirm all engines are online, and if H3-Video is ready run `bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -p "smoke test" -s 768,448 -f 73 -l 9 --estimate-memory` to confirm 100% VRAM residency.
+```
+
+### Recommended `models/` Directory Layout
+
+```text
+models/
+├── loras/                                          # Runtime hot-loaded LoRAs (auto-discovered by GET /v1/loras)
+│   ├── Qwen-Image-2.1-Fun-Acc-4Step.safetensors    # 4-Step acceleration LoRA
+│   └── ...                                         # Custom style / photography LoRAs (.safetensors)
+├── qwenimage21-q4-base-4step/                      # Qwen-Image-2.1 4-Step primary generator
+├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo (Q8_SQ / W8A8-INT8)
+├── flux3-klein-q8sq/                               # FLUX.3 Klein 5.6B high-fidelity (Q8_SQ DiT + Qwen3-VL-4B TE; or flux3-klein-q4sq/)
+├── kandinsky-sr-2b-q8sq/                           # Kandinsky-ImageSR-2.0-Flash 2B super-resolution (Q8_SQ 2.3 GB)
+├── z-image-turbo/                                  # Z-Image-Turbo 9-Step fast photorealism
+├── h3image-q4sq/                                   # MiniMax H3-Image 2K (includes shared text_encoder / vision)
+├── h3-turbo8-q4sq/                                 # MiniMax H3-Video 8-Step native Q4_SQ (0=5)
+├── h3-pika6-q4sq/                                  # MiniMax H3-Video Pika 6-Step native Q4_SQ (0=5) fast Ref2VA
+├── relayvsr/                                       # RelayVSR 2x raw safetensors (drop-in, no conversion needed)
+│   ├── relayvsr_x2_lightx2v_int8_convrot.safetensors
+│   └── relayvsr_flash_vae_x2_fp32.safetensors
+├── qwen3-tts/                                      # Qwen3-TTS 0.6B / 1.7B weights (Base / CustomVoice / VoiceDesign)
+└── birefnet-dynamic/                               # BiRefNet_dynamic Vulkan smart cutout
 ```
 
 ### Converting Original-Precision `.safetensors` (Pure Rust, Zero Python)
@@ -142,7 +181,19 @@ cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- \
   --lora models/loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors:1.0 \
   --out models/qwenimage21-q4-base-4step
 
-# 2) MiniMax H3-Video (raw safetensors -> ncnn -> native Q4_SQ (0=5) offline bake)
+# 2) FLUX.3 Image Klein 5.6B (recommended Q8_SQ for portrait fidelity; use --quant q4sq on 8-12 GB GPUs)
+cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- \
+  --src /path/to/flux3-klein-src \
+  --out models/flux3-klein-q8sq \
+  --quant q8sq --te-quant q4
+
+# 3) Kandinsky-ImageSR-2.0-Flash 2B (4.65s: 4.04 GB BF16 + FLUX.1 16ch VAE -> 2.3 GB Q8_SQ, avg_cos = 0.99994)
+cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- \
+  --input /path/to/kandinsky-sr-2b-src \
+  --output models/kandinsky-sr-2b-q8sq \
+  --quant q8sq
+
+# 4) MiniMax H3-Video (raw safetensors -> ncnn -> native Q4_SQ (0=5) offline bake)
 cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --fl2va /path/to/h3_fl2va_bf16.safetensors \
   --ref2va /path/to/h3_ref2va_bf16.safetensors \
@@ -154,6 +205,10 @@ cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --out models/h3-turbo8
 bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 # RelayVSR 2x: drop both official .safetensors directly into models/relayvsr/ (no conversion required)
+
+# 5) MiniMax H3-Image & Z-Image-Turbo converters
+cargo run --release --manifest-path tools/h3image-convert/Cargo.toml -- --help
+cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 ```
 
 ---
@@ -183,7 +238,8 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 | **Codec-Native H3 CTU / GOP I/B** (`768×448`, 90f, 8-step) | Variance-Preserving CTU (`0.70`) / GOP-4 + 24-ch MV Warp | Zero extra weights | **`35.64 s`** (CTU) / **`34.41 s`** (GOP-4) | **`1.86×` / `2.11×` step** · **`1.40×` total** | Zero seams, zero extra limbs on fast tracking action (`24.4 ms` MV warp) |
 | **Codec-Native H3 Minute-Scale 1080P** (`20s` / `2m 1920×1088`) | Dual-Slot DPB + A3 Lock + Timed `Ns:` + GOP-4 + Chunked Audio/VSR | `270` LTP tokens | `38.2 s/GOP` (20s) · `33.3–36.0 s/GOP` (2m, 85 GOPs) | **VRAM $O(T^2) \to O(1)$** | **`11,170 MiB` DiT VRAM** · 0 Loops · 100% Sharp Faces · Chunked VSR `~6.8 GB` |
 | **MiniMax H3-Image** (2K `1920×1088`, 6-step) | `Q4_SQ` | `9.99 GB` | **`10.54–11.16 s`** | **1.57×–1.66×** | Zero load overhead |
-| **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` + SageINT8 + TaylorSeer | `3.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
+| **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` / `Q8_SQ` + SageINT8 + TaylorSeer | `3.8 GB` / `5.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
+| **Kandinsky-ImageSR-2.0-Flash 2B** (`1-step` SR) | `Q8_SQ` (`W8A8-INT8` CoopMat + `31×31` NA2D) | **`2.30 GB`** total | **RTX 3060 `2MP ×1` DiT `8.00s` (`33.7s` cold total)** · **Apple M4 `736×1280 ×1` `19.0s` / `×2 (3.77MP)` `77.9s`** | **$O(N)$ linear VRAM** | **`avg_cos = 0.99994`** + 5-level wavelet color · `8MP` zero OOM |
 | **Z-Image-Turbo** (1024×1024, 8-step) | `W8A8-INT8` + SQ | — | **~2× faster** | **~2.0×** | SSIM `0.9205` |
 
 ### `h3-ncnn-vulkan` vs `ComfyUI --sage` Apples-to-Apples 1080P Benchmark (RTX 4070 Ti SUPER 16 GB)
@@ -197,6 +253,54 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 | **73f DiT Peak VRAM** | `~15.2 GiB` (PCIe offloading active) | **`11.0 GiB`** (`0 MiB` PCIe swap) | **`~4.2 GiB` lower VRAM** |
 | **124f (5.2s · 1792×1024) Batch Production** | Heavy PCIe thrashing on 16 GB GPUs | **DiT `11.5–11.99 GiB` (`0 PCIe` swap)**; 12-shot 62s 1080P short film `BATCH_RUN`: **`24m 52s` (`124.4 s/shot`)** | Full 60s 1080P short film on a single 16 GB GPU |
 | **Key Subsystem Gains** | — | `H3AdaLN` zero-workspace **`-2.3 GB`**; 4-in-1 `VaeFused` (`2,139 → 1,095` nodes) 73f GPU decode **`16.21s → 7.91s` (2.05×)**; `15.0 KB` SMEM (`2 → 3 WG/SM`) pushes RelayVSR Wan 1-step **`10.21s → 6.54s` (1.56×, bit-exact `PSNR inf`)**; `AsyncFrameWriter` + merged uploads cut 73f Flash 2x **`15.84s → 8.79s`** | Pixel-identical quality, zero watermark hallucinations |
+
+### Disk Footprint Compression (vs. Upstream BF16 / FP32)
+
+| Engine / Model | Upstream Size | Quantized Size | Reduction | Consumer GPU Residency |
+| :--- | :---: | :---: | :---: | :--- |
+| **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB** (`Dynamic-Q4`) / **3.84 GB** (`q4-sq` DiT) | **-60% ~ -70%** | 100% VRAM resident on 16 GB (`0 MiB` paging) |
+| **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (`Q8_0`) | **-55%** | 100% resident up to **4MP (`2048×2048`)** |
+| **MiniMax H3-Image** | 93.46–119.57 GB | **31.67 GB** (`Q4_SQ` DiT `9.99 GB`) | **-66% ~ -74%** | 100% VRAM resident on 16 GB (`0 MiB` paging) |
+| **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB** (`Q4_SQ` DiT `3.8 GB`) / **~8.2 GB** (`Q8_SQ` DiT `5.8 GB`) | **-60% ~ -70%** | **8–12 GB resident**, supports 1K/2K/4K & Split TE+DiT |
+| **Kandinsky-ImageSR-2.0-Flash (2B)** | 4.04 GB (BF16 DiT + FLUX.1 VAE) | **2.30 GB** (`Q8_SQ` DiT `2.14 GB` + FP16 VAE `160 MB`) | **-43%** | **8 GB GPU / 16 GB Mac**, `8MP` zero OOM |
+| **MiniMax H3-Video** | ~206 GB | **24.29 GB** incremental (`Q4_SQ` DiT `9.99 GB`, Video VAE `1.47 GB`) | **-87%** | **T2VA / FL2VA / Ref2VA `0 MiB` disk paging** |
+
+---
+
+## ✨ Kandinsky-ImageSR-2.0-Flash (2B) Native Super-Resolution & In-Place Refinement
+
+Powered by the pure-C++17/Vulkan engine in [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/), packing a **47-block 1-step Flash DiT + `31×31` sliding Neighborhood FlashAttention ($O(N)$ linear VRAM) + 4-subgraph zero-WDDM-TDR split + boundary-aware Hann tiled FLUX.1 16ch VAE + 5-level wavelet color preservation** into a single zero-Python binary. Works seamlessly on outputs from **every Studio image model** (`Qwen-Image-2.1`, `FLUX.3 Klein`, `Z-Image-Turbo`, `MiniMax H3-Image`) as well as arbitrary user photos.
+
+### 1. Parameter Cheat Sheet (`scale` & `creativity`)
+
+| Parameter | Recommended Values | Effect & Best Use Case |
+| :--- | :---: | :--- |
+| **`scale`** | **`1`** | **Same-resolution 1-step detail refinement**: strips plastic AI skin, sharpens hair/eyes/fabric texture at original size (fastest) |
+| | **`2`** (Default ⭐) | **2× HD upscaling (sweet spot)**: e.g. `1K → 2K` or `2MP → 8MP`, ideal sharpness-to-speed ratio |
+| | **`4`** | **4× print-grade upscaling**: for small/cropped images (keep input short edge ≤ 768 for reasonable output size) |
+| **`creativity`** (`0–8`) | **`0`** | **Strict fidelity**: typography posters, ID photos, strict facial geometry & text preservation |
+| | **`2`** (Default ⭐) | **Crisp photorealistic detail**: natural pores, fine hair strands, subtle grain, architectural textures without altering likeness |
+| | **`4–6`** | **Strong texture synthesis**: rescuing soft/blurry sources, rich fabric/foliage/water micro-texture |
+| | **`7–8`** | **High re-imagination**: aggressive hallucination of missing fine surface details |
+
+### 2. Zero-Jump Studio UX
+
+- **Creation Panel Auto-SR Capsule**: Toggle 1-step post-refinement on any image generation or edit model directly in the creation bar (or pass `"sr_scale": 2, "sr_creativity": 2` to `POST /v1/images/generations`).
+- **Zero-Jump In-Place Gallery & Lightbox Refinement**: Upscale any historical gallery card or Lightbox image **in place without jumping back to the creation panel**. When done, the original is preserved and the viewer opens an interactive **Before/After split-curtain reveal** with a **`2×` synchronized detail zoom** toggle.
+
+### 3. CLI & API Usage
+
+```bash
+# Standalone native CLI (2× upscale, creativity=2)
+bin/kandinsky-sr-ncnn-vulkan -m models/kandinsky-sr-2b-q8sq \
+  -i input.png -o output_2x.png --scale 2 --creativity 2 --gpu 0
+
+# Studio API endpoint (accepts image_url or multipart/form-data, with heterogeneous cluster routing)
+curl -s http://127.0.0.1:8787/v1/images/upscale \
+  -H "Authorization: Bearer $AGI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"image_url": "/files/xxx.png", "scale": 2, "creativity": 2}'
+```
 
 ### Pure-Rust Offline `repack-q4-sq` (Zero Extra Downloads)
 
@@ -213,14 +317,31 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 
 ---
 
-## 🎛️ GPU VRAM Tuning Matrix
+## 🎛️ GPU VRAM Tuning Matrix & Environment Variables
 
 | GPU Tier | Recommended Image Models | Recommended Video Settings (MiniMax H3) |
 | :--- | :--- | :--- |
-| **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `Z-Image-Turbo` | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
-| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q4_SQ` (`9.60s` 1K / 2K / 4K) · `H3-Image Q4_SQ` | `768×448` · 40–56 frames · `Q4_SQ` |
-| **16 GB VRAM** | All 5 image engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~74.4s` warm 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
-| **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16) | `1280×704`+ native 80–120f + `RelayVSR 2x` / Codec-Native DPB long takes |
+| **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `FLUX.3 Klein Q4_SQ` · `Z-Image-Turbo` · `Kandinsky-SR 2B` (`2.3 GB`) | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
+| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q8_SQ` (ideal with LAN Split TE) · `Kandinsky-SR 2B` (up to `8MP` zero OOM) | `768×448` · 40–56 frames · `Q4_SQ` |
+| **16 GB VRAM** | All 5 image/SR engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image, Kandinsky-SR 2B) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~74.4s` warm 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
+| **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16); Apple Silicon excels as LAN `encode` TE worker + `Kandinsky-SR 2B` (`19s` `×1`) | `1280×704`+ native 80–120f + `RelayVSR 2x` / Codec-Native DPB long takes |
+
+### Key Acceleration & Runtime Environment Variables
+
+| Variable | Engine | Description |
+| :--- | :--- | :--- |
+| `QWEN_W8A8_INT8=1` | Qwen-Image (`Q8_0`) | Enable on-the-fly `16×16×32` INT8 CoopMat for legacy `Q8_0` weights (automatic on `q8-sq`/`q4-sq`) |
+| `H3_W4A8_INT8=1` | H3-Video / H3-Image (`Q4_1`) | On-the-fly `Q4_1` → `Q4_INT` CoopMat conversion (prefer offline `--export-q4sq` / `repack-q4-sq`) |
+| `H3_NO_HEADGROUP_QKV=1` | H3-Video (`Q4_SQ`/`Q8_SQ`) | Disable default `H3HeadGroupAttention` (debugging only; enabled by default to save `0.4–1.56 GB`) |
+| `ZIMAGE_W8A8_INT8=1` | Z-Image-Turbo (`Q8_0`) | Enable `16×16×32` INT8 CoopMat acceleration |
+| `H3IMAGE_ROUGH_MODE` | H3-Image | `0` (full precision) to `3` (aggressive reuse), default `2` |
+| `H3VIDEO_VRAM_BUDGET_MB` | H3-Video | Explicit VRAM budget (MB) for video child processes |
+| `QI_IDLE_UNLOAD_SEC` | Studio Server | Idle seconds before unloading image engine VRAM (useful on 8–12 GB GPUs) |
+| `QI_LORA_DIR` | Qwen-Image / Studio | Custom runtime LoRA directory (default `models/loras`, scanned by `GET /v1/loras`) |
+| `QI_UPSCALE_BIN_PATH` / `QI_UPSCALE_MODEL_DIR` | Kandinsky-SR 2B | Override upscaler binary (`bin/kandinsky-sr-ncnn-vulkan[.exe]`) and `Q8_SQ` model dir (`models/kandinsky-sr-2b-q8sq`) |
+| `FLUX3_C_DLL_PATH` | FLUX.3 Klein | Override `flux3_c` shared library path (auto-detected from `bin/` by default) |
+| `QI_WORKER_ROLES` / `QI_WORKER_LAN_GROUP` | Cluster Workers | Pipeline roles (`full` / `encode` / `denoise,full`) & LAN group for Qwen/FLUX.3 Split TE+DiT |
+| `QI_TTS_IDLE_UNLOAD_SEC` / `TTS_MODELS_DIR` / `TTS_DEVICE` | Qwen3-TTS (`tts-server`) | Idle unload timeout (default `180s`), local weights dir (`models/qwen3-tts`), and backend (`cuda`/`metal`/`cpu`/`auto`) |
 
 > **Multi-shot dialogue short-drama recipe** (portrait `544×960` → RelayVSR 2× true 1080P, one native ~5s window per shot; exercised on a 24-shot 2-minute short):
 
@@ -285,7 +406,15 @@ Qwen3-TTS uses the Qwen2 text BPE tokenizer—**never write pinyin tags like `[c
 
 ## 🌐 Distributed Gateway / Worker Cluster
 
-Connect multiple Windows / Linux / macOS GPUs behind NAT via outbound reverse WebSockets (`WSS`):
+Connect heterogeneous Windows / Linux / macOS GPUs behind NAT via outbound reverse WebSockets (`WSS`) — no public IP required on GPU nodes:
+
+```mermaid
+flowchart LR
+    UI["Studio WebUI / OpenAI SDK"] --> GW["Gateway Node (Lightweight CPU Server)<br/>Auth · SQLite · WorkerHub Scheduler"]
+    GW <-->|"Outbound Reverse WSS (NAT-Friendly)"| W1["12–16GB+ Discrete GPU Worker (denoise,full)<br/>Qwen · FLUX.3 · H3 · Kandinsky-SR · TTS"]
+    GW <-->|"Outbound Reverse WSS"| W2["Unified-Memory / High-RAM Worker (encode,full)<br/>Qwen3-VL Text Encoding · Kandinsky-SR"]
+    W2 -.->|"Direct LAN Condition Transfer (QIC1 / FLUX.3)"| W1
+```
 
 ```bash
 # Gateway (lightweight CPU server)
@@ -293,28 +422,57 @@ cp .env.example .env   # Set QI_ROLE=gateway, QI_API_KEYS, QI_WORKER_TOKENS
 bun run setup:gateway && bun run gateway
 
 # GPU Worker (run one per GPU with QI_GPU_ID=0, 1, ...)
-cp .env.example server/.env.worker   # Set QI_ROLE=worker, QI_GATEWAY_URL, QI_WORKER_TOKENS
+cp .env.example server/.env.worker   # Set QI_ROLE=worker, QI_GATEWAY_URL, QI_WORKER_TOKENS, QI_WORKER_ROLES
 bun run worker
 ```
 
+- **Decoupled Split TE + DiT LAN Pipeline (Qwen-Image-2.1 & FLUX.3 Klein)**: Pair a unified-memory / high-RAM node (`QI_WORKER_ROLES=encode,full`, e.g. Apple Silicon) with a 12 GB discrete GPU node (`QI_WORKER_ROLES=denoise,full`) on the same LAN. Gateway dispatches 4B/8B VLM text encoding to the `encode` node and transfers condition tensors over LAN HTTP (with L2 caching) directly to the GPU denoiser — **keeping 12 GB GPUs 100% resident on `Q8_SQ` DiT with zero TE loading or VRAM thrashing**.
+- **Per-Model & Per-Megapixel (`ms/MP`) Heterogeneous Routing**: `WorkerHub` tracks EWMA latency per image model and normalizes Kandinsky-SR upscale EWMA per output megapixel (`ms/MP`) so mixed-resolution jobs route accurately across NVIDIA and Apple Silicon workers; on each GPU, `GpuScheduler` arbitrates **Image / Cutout / Upscale ↔ H3-Video ↔ Qwen3-TTS** deterministically.
+
 ---
 
-## 🔌 API Endpoints & Changelog
+## 🔌 API Endpoints, Source Build & Changelog
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/v1/images/generations` | `POST` | Multi-engine text-to-image, multi-ref edit, ControlNet, SSE progress |
-| `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing |
+| `/v1/images/generations` | `POST` | Multi-engine T2I (`qwen-image-2.1-*` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`), multi-ref edit, ControlNet, runtime LoRA (`lora_path`/`lora_scale`), inline SR (`sr_scale`/`sr_creativity`), SSE progress |
+| `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing (Qwen / FLUX.3 / H3-Image) |
+| `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1-step native detail refinement (`×1`) & HD upscaling (`×2`/`×4`), model-agnostic with automatic Before/After linkage |
+| `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan smart cutout (~165 ms) |
+| `/v1/loras` | `GET` | List hot-loadable `.safetensors` LoRAs discovered under `models/loras/` |
 | `/v1/videos/generations` | `POST` | MiniMax H3-Video dual-model (`minimax-h3-video` Native 8-Step / `minimax-h3-video-pika6` Pika 6-Step, `vsr_2x: true` 1080P direct, `ref_audio_url` voice clone; `/openapi.json` includes Agent presets, ETAs & 6-section prompt paradigm) |
 | `/v1/videos/concat` | `POST` | FFmpeg multi-shot concatenation into `+faststart` MP4 |
 | `/v1/audio/speech` | `POST` | OpenAI-compatible Qwen3-TTS (`0.6b`/`1.7b`, 9 presets + saved `voice_id`, `instruct`, `{display\|spoken}`, native `opus`/`mp3`/`wav`) |
 | `/v1/audio/voice-design` / `voice-clone` / `extract-embedding` / `voices` | `POST` / `GET` / `DELETE` | 1.7B VoiceDesign, zero-reupload VoiceClone, `.bin` speaker embedding extraction & persistent Voice Bank |
 | `/v1/files` | `POST` | SHA-256 deduplicated reference image/audio upload (`/files/refs/...` zero-reupload reuse across shots) |
-| `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1-step native detail refinement (`×1`) & HD upscaling (`×2`/`×4`), model-agnostic with automatic Before/After linkage |
-| `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan smart cutout (~165 ms) |
-| `/api/3dbox/generate-scene` | `POST` | DeepSeek natural-language → Three.js 3D Box scene graph |
-| `/api/settings` | `GET` / `POST` | Read/update local LLM settings (persisted to `server/.env`) |
-| `/health` / `/v1/models` / `/openapi.json` | `GET` | Cluster telemetry, capabilities matrix, and OpenAPI 3.1 spec |
+| `/api/optimize-prompt` / `/api/optimize-video-prompt` | `POST` | DeepSeek visual prompt & 6-section audiovisual storyboard optimizer |
+| `/api/3dbox/generate-scene` / `/api/settings` | `POST` / `GET` | DeepSeek natural-language → Three.js 3D stage scene graph & local LLM settings persistence |
+| `/health` / `/v1/models` / `/openapi.json` / `/docs` | `GET` | Cluster telemetry, capabilities matrix, OpenAPI 3.1 spec & interactive developer docs |
+
+<details>
+<summary>Expand Full Source Build Instructions</summary>
+
+```bash
+git submodule update --init --recursive
+
+# 1. Build C++17 Vulkan image & super-resolution engines (MSVC Release on Windows; Ninja/Make on macOS & Linux)
+for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
+  cmake -S "$eng/src" -B "$eng/build" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$eng/build" --config Release -j
+done
+
+# 2. Build MiniMax H3-Video engine (MSYS2 UCRT64 Ninja recommended on Windows)
+cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build -DCMAKE_BUILD_TYPE=Release
+cmake --build h3-ncnn-vulkan/build --config Release -j
+
+# 3. Build pure-Rust Qwen3-TTS server (--features metal on macOS; --features cuda on NVIDIA GPU)
+cargo build --release --manifest-path qwen3-tts-candle/Cargo.toml --bin tts-server
+
+# 4. Build Rust napi-rs native addon (C ABI bridge + static Opus/MP3 codecs)
+bun run build:native
+```
+
+</details>
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
@@ -322,6 +480,8 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
 ## 🗺️ Roadmap
 
+- [x] **Multi-Engine `INT8 16×16×32 → INT32` CoopMat + SmoothQuant (`Q8_SQ` / `Q4_SQ`)**: Deployed and benchmarked across Qwen-Image, H3-Video, H3-Image, and Z-Image-Turbo
+- [x] **Pure-Rust Streaming Offline `repack-q4-sq`**: Zero-download conversion of local `Q4_1` weights into `Q4_SQ` (-2.34 GB VRAM on H3-Video)
 - [x] **Zero-Dependency Tauri v2 Desktop Client, Gallery UI, Asset Library & Persistent Drafts**: Double-click native app with compiled Sidecar, system tray, resumable local model downloader, signed GitHub Releases auto-updater, full-page Assets/Models/Settings/About views, museum-grade Gallery Lightbox, multi-prompt async queue, and `localStorage + IndexedDB` auto-saved workspace drafts (Create + Video)
 - [x] **16GB Single-GPU 20s Flat-VRAM Long Video & Lossless `H3-Image` BF16 VAE**: Flat-VRAM MultiDiffusion sliding window (`--md-window 121 --md-overlap 33 --md-blend pin` + `||` beat prompts + original 7-latent overlapping Video VAE) + CoopMat `pack1` Radial sparse attention + `--strict-vram` zero-PCIe guard + `H3-Image` BF16 CoopMat VAE Decoder (`< 0.92s` @ `1024×1024`)
 - [x] **H3-Video `H3HeadGroupAttention` (Head-Grouped Zero-Copy QKV Slicing + Fused RMSNorm/RoPE/Permute/Scatter Shaders)**: Adaptively groups the 50 DiT attention blocks into `G=8` (short sequences) or `G=4` (`>24K` tokens) head groups for `W4A8/W8A8` CoopMat QKV projection and `pack1` FlashAttention, cutting `896×512 · 73f` workspace by **`416 MiB`** with **`+2.9%`** steady-state DiT speedup, and slashing `896×512 · 243f` (10.1s single-window, no sliding window) workspace by **`1,559 MiB` (-26.2%)** — turning 10s single-window generation on 16GB GPUs from PCIe-paged into **100% VRAM resident (`0 MiB` paging)**
@@ -346,13 +506,69 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history and per-release notes.
 
 ---
 
-## 📚 Technical Docs & Credits
+## 📚 Technical Docs, Citations, Credits & Licenses
+
+### 1. In-Depth Technical Documentation
 
 - **[Codec-Native DiT Technical Paper ($O(1)$-VRAM Minute-Scale Video)](docs/codec-native-h3/README.en.md)** · **[🌐 Interactive Visualizer](docs/codec-native-h3/index.en.html)**
-- [System Architecture](docs/architecture.md) · [Docs Index](docs/README.md)
+- **[Qwen-Image-2.1 Full-Stack Vulkan Optimization Report (`v0.8.1`)](docs/qwen-image-2.1-engine-optimization/README.md)**
+- **[FLUX.3 Image Klein Zero-Python Engine Specification](docs/flux3-spec.md)**
+- [System Architecture](docs/architecture.md) · [Docs Index](docs/README.md) · [Changelog](CHANGELOG.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA Profiling Report](docs/bf16-profiling-report.md)
 - [10-Item SOTA Evaluation Report](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan Research](docs/sdcpp-vs-ncnn-research.md)
+- [BiRefNet_dynamic ncnn Vulkan Cutout & Cluster Handoff](docs/birefnet-ncnn-gpu-handoff.md)
 - [WearAct-480p (Wan2.2-5B Causal Streaming Try-On) `ncnn-vulkan` Feasibility & FPS Report](docs/wearact-480p-ncnn-feasibility.md)
 
-**Credits**: [Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1), FLUX.3 Image Klein, Z-Image-Turbo, MiniMax H3, BiRefNet, [nihui](https://github.com/nihui) (`*-ncnn-vulkan`), and [Tencent/ncnn](https://github.com/Tencent/ncnn).
+### 2. Upstream Foundation Models & Weights Acknowledgements
+
+This repository does not redistribute upstream foundation weights. Users obtain weights directly from upstream or convert them locally with our pure-Rust tools in `tools/`, subject to each model's original license:
+
+| Model / Weights | Authors / Repository | License | Role in Studio |
+| :--- | :--- | :---: | :--- |
+| **Qwen-Image-2.1** & **Qwen3-VL** | [QwenLM / Alibaba](https://github.com/QwenLM/Qwen-Image-2.1) | Apache-2.0 | Flagship T2I, multi-ref editing, bilingual typography & VLM text encoding |
+| **Qwen-Image-2.1-Fun-Acc-LoRAs** | [alibaba-pai](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs) | Apache-2.0 | 4-Step distilled acceleration LoRA |
+| **Qwen3-TTS** (`0.6B` / `1.7B`) | [QwenLM / Alibaba](https://github.com/QwenLM/Qwen3-TTS) | Apache-2.0 | Speech synthesis, ICL voice cloning & text-described VoiceDesign |
+| **FLUX.3 Image Klein** & **FLUX.1-schnell VAE** | [Black Forest Labs](https://github.com/black-forest-labs/flux) | FLUX / Apache-2.0 | 5.6B photorealistic image/edit backbone & 16ch VAE for Kandinsky-SR |
+| **Kandinsky-ImageSR-2.0-Flash** | [KandinskyLab](https://github.com/kandinskylab/kandinsky-image-sr) · [HuggingFace](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash) | MIT | 2B 1-step native detail refinement (`×1`) & `×2`/`×4` super-resolution |
+| **MiniMax H3-Image & H3-Video** | MiniMax | MiniMax License | 2K cinematic stills & 48kHz audio-synced video generation |
+| **Z-Image-Turbo** | [Tongyi-MAI / Alibaba](https://github.com/Tongyi-MAI/Z-Image) | Apache-2.0 | Fast lightweight T2I engine (up to 4MP) |
+| **RelayVSR 2x** (`LightX2V` INT8 ConvRot) | RelayVSR / [ModelTC LightX2V](https://github.com/ModelTC/LightX2V) | Apache-2.0 | 2× latent/pixel video super-resolution (720P → 1080P) |
+| **BiRefNet_dynamic** | [ZhengPeng7 / BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | MIT | Real-time Vulkan foreground segmentation / smart cutout (~165 ms) |
+
+### 3. Core Open-Source Engines & Ecosystem Credits
+
+- **Vulkan Neural Inference Backbone**: Deep gratitude to [Tencent/ncnn](https://github.com/Tencent/ncnn) (BSD-3-Clause) and [nihui](https://github.com/nihui) for pioneering the `*-ncnn-vulkan` ecosystem ([qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan), [zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan), [h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan), [h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan)), and to [Khronos Vulkan](https://www.khronos.org/vulkan/) & [MoltenVK](https://github.com/KhronosGroup/MoltenVK) (Apache-2.0) for enabling cross-vendor GPU and Apple Silicon zero-Python inference.
+- **Rust / TypeScript / Desktop Stack**: [HuggingFace Candle](https://github.com/huggingface/candle) (Apache-2.0/MIT, powering `qwen3-tts-candle`), [napi-rs](https://napi.rs/) (MIT), [Bun](https://bun.sh/) (MIT), [Tauri v2](https://v2.tauri.app/) (Apache-2.0/MIT), [Three.js](https://threejs.org/) (MIT, powering the 3D Stage), [libopus](https://opus-codec.org/) (BSD-3-Clause), [LAME](https://lame.sourceforge.io/) (LGPL), and [DeepSeek](https://www.deepseek.com/) for visual prompt engineering and 3D scene composition.
+
+### 4. Academic References
+
+Our quantization, integer/sparse attention, KV caching, and long-horizon video inference architectures build upon the following foundational research works:
+
+1. **SmoothQuant**: Guangxuan Xiao, Ji Lin, Mickael Seznec, Hao Wu, Julien Demouth, Song Han. *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*. ICML 2023. ([arXiv:2211.10438](https://arxiv.org/abs/2211.10438))
+2. **FlashAttention / FlashAttention-2**: Tri Dao et al. *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness* (NeurIPS 2022) & *FlashAttention-2* (ICLR 2024). ([arXiv:2205.14135](https://arxiv.org/abs/2205.14135) · [arXiv:2307.08691](https://arxiv.org/abs/2307.08691))
+3. **SageAttention**: Jintao Zhang, Jia Wei, Pengle Zhang, Jun Zhu, Jianfei Chen. *SageAttention: Accurate 8-Bit Attention for Plug-and-Play Inference Acceleration*. ICLR 2025. ([arXiv:2410.02367](https://arxiv.org/abs/2410.02367))
+4. **KIVI**: Zirui Liu, Jiayi Yuan, Hongye Jin, Shaochen Zhong, Zhaozhuo Xu, Vladimir Braverman, Beidi Chen, Xia Hu. *KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache*. ICML 2024. ([arXiv:2402.02750](https://arxiv.org/abs/2402.02750))
+5. **Neighborhood Attention (NATTEN)**: Ali Hassani, Steven Walton, Jiachen Li, Shen Li, Humphrey Shi. *Neighborhood Attention Transformer*. CVPR 2023. ([arXiv:2204.07143](https://arxiv.org/abs/2204.07143))
+6. **TaylorSeer**: Jiacheng Liu, Chang Zou, Yuanhuiyi Lyu, Junjie Chen, Linfeng Zhang. *From Reusing to Forecasting: Accelerating Diffusion Models with TaylorSeers*. 2025. ([arXiv:2503.06923](https://arxiv.org/abs/2503.06923))
+7. **Rectified Flow**: Xingchao Liu, Chengyue Gong, Qiang Liu. *Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*. ICLR 2023. ([arXiv:2209.03003](https://arxiv.org/abs/2209.03003))
+8. **Diffusion Forcing**: Boyuan Chen, Diego Marti Monso, Yilun Du, Max Simchowitz, Russ Tedrake, Vincent Sitzmann. *Diffusion Forcing: Next-token Prediction Meets Full-Sequence Diffusion*. NeurIPS 2024. ([arXiv:2407.01392](https://arxiv.org/abs/2407.01392))
+9. **BiRefNet**: Peng Zheng, Dehong Gao, Deng-Ping Fan, Li Liu, Jorma Laaksonen, Wanli Ouyang, Nicu Sebe. *Bilateral Reference for High-Resolution Dichotomous Image Segmentation*. CAAI Artificial Intelligence Research, 2024. ([arXiv:2401.03407](https://arxiv.org/abs/2401.03407))
+
+### 5. Citation
+
+If you use `ncnn-image-studio` or the **Codec-Native DiT** architecture in your research, software, or writing, please consider citing:
+
+```bibtex
+@misc{ncnn_image_studio_2026,
+  title        = {ncnn-image-studio: Zero-Python Full-Stack AI Image, Super-Resolution, Voice, and Codec-Native O(1)-VRAM Video Studio for Consumer Vulkan GPUs},
+  author       = {HeiSir2014 and Contributors},
+  year         = {2026},
+  howpublished = {\url{https://github.com/HeiSir2014/ncnn-image-studio}}
+}
+```
+
+### 6. License Notice
+
+- Studio server, WebUI, Tauri desktop client, pure-Rust conversion/quantization tools, and documentation follow the repository license; individual C++/Rust submodules follow their respective upstream licenses (BSD-3-Clause / MIT / Apache-2.0).
+- All third-party pretrained model weights remain the property of their respective authors and are governed by their original model licenses.

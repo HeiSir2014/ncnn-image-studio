@@ -4,15 +4,18 @@
 
 **简体中文** | [English](README.en.md)
 
-**面向消费级 Vulkan GPU（NVIDIA / AMD / Intel / Apple Silicon）的零 Python 全栈 AI 图像与音画同步视频工作台**
+**面向消费级 Vulkan GPU（NVIDIA / AMD / Intel / Apple Silicon）的零 Python 全栈 AI 图像、超分、抠图、音画同步视频与语音克隆工作台**
 
-`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant)` · `Bun (TypeScript)` · `Tauri v2`
+`C++17 (ncnn-vulkan · INT8 CoopMat)` · `Rust (napi-rs · SmoothQuant · Candle)` · `Bun (TypeScript)` · `Tauri v2`
 
 [Studio 主仓](https://github.com/HeiSir2014/ncnn-image-studio) ·
 [h3-ncnn-vulkan](https://github.com/HeiSir2014/h3-ncnn-vulkan) ·
 [h3image-ncnn-vulkan](https://github.com/HeiSir2014/h3image-ncnn-vulkan) ·
 [qwenimage-ncnn-vulkan](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan) ·
+[flux3-ncnn-vulkan](https://github.com/HeiSir2014/flux3-ncnn-vulkan) ·
 [zimage-ncnn-vulkan](https://github.com/HeiSir2014/zimage-ncnn-vulkan) ·
+[kandinsky-sr-ncnn-vulkan](kandinsky-sr-ncnn-vulkan/) ·
+[qwen3-tts-candle](https://github.com/HeiSir2014/qwen3-tts-candle) ·
 [Codec-Native H3 论文](docs/codec-native-h3/README.md) ·
 [Latest Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases)
 
@@ -20,7 +23,19 @@
 
 </div>
 
-> 单张 **16 GB 消费级显卡**、**0 MiB 内存分页（不走 PCIe 交换）**，本地离线直出 **2K 电影级静帧**、**单次 20 秒真 1080P（`1920×1088`）乃至 2 分钟（2,895 帧）$O(1)$ 显存 48kHz 音画同步一镜到底** 与 **`< 3ms` 实时去噪预览**。
+> 单张 **8–16 GB 消费级显卡**（或 Apple Silicon 统一内存）、**0 MiB 内存分页（不走 PCIe 交换）**，全链路离线直出 **2K/4K 电影级静帧与多图编辑**、**1 步 Kandinsky-SR 原地细节精修与 2×/4× 超分**、**单次 20 秒真 1080P（`1920×1088`）乃至 2 分钟（2,895 帧）$O(1)$ 显存 48kHz 音画同步一镜到底**、**零 FFmpeg 高保真声音克隆** 与 **`< 3ms` 实时去噪预览**。
+
+### 🧩 全栈零 Python 原生引擎矩阵
+
+| 引擎 / 模块 | 模态与定位 | 量化与核心加速 | 最低显存 | 核心亮点 |
+| :--- | :--- | :--- | :---: | :--- |
+| **[Qwen-Image-2.1](https://github.com/HeiSir2014/qwenimage-ncnn-vulkan)** | 主力文生图 / 1–10 图编辑 / 双语排版 / ControlNet / LoRA | `Q8_SQ` / `Dynamic Q4_SQ` · `W8A8/W4A8` INT8 CoopMat · `QwenSageAttention` · KIVI KV | 8 GB | 4 步 `~4.3s`、8 步编辑热态 `13.36s`、支持局域网 TE/DiT 拆分 |
+| **[FLUX.3 Image Klein (5.6B)](https://github.com/HeiSir2014/flux3-ncnn-vulkan)** | 写实人像 / 1K–4K 金字塔 / 最多 10 图参考编辑 | `Q8_SQ` / `Q4_SQ` · 12 合 1 `Flux3QkvRopeSwiGLU` · `Flux3SageAttention` · `TaylorSeer` | 8–12 GB | RTX 3060 12G `1024²` 12 步 **`9.60s`**，支持局域网 TE/DiT 拆分 |
+| **[MiniMax H3-Image](https://github.com/HeiSir2014/h3image-ncnn-vulkan)** | 2K（`1920×1088`）电影感构图与粗到细精修 | `Q4_SQ` (`9.99 GB`) · 离线烘焙 6-Step `H3FIXED` · BF16 CoopMat VAE | 12–16 GB | 2K 仅 `10.5–11.2s`，原生共享 TE/Vision 给 H3-Video |
+| **[Z-Image-Turbo](https://github.com/HeiSir2014/zimage-ncnn-vulkan)** | 轻量极速概念图与 4MP（`2048×2048`）大图 | `Q8_0` (`9.19 GB`) · `W8A8-INT8` CoopMat | 8 GB | 极速出图，16 GB 显卡支持至 4MP 常驻 |
+| **[Kandinsky-ImageSR-2.0-Flash (2B)](kandinsky-sr-ncnn-vulkan/)** | **全模型通用 1 步细节精修（`×1`）与 `×2`/`×4` 超清放大** | `Q8_SQ` (`2.3 GB`, `avg_cos=0.99994`) · `31×31` NA2D FlashAttention · Hann Tiled VAE · 小波校色 | 8 GB | $O(N)$ 线性显存支持至 `8MP` 零 OOM；Studio 历史作品**原地超分 + 前后拉帘 + `2×` 放大镜** |
+| **[MiniMax H3-Video + RelayVSR 2×](https://github.com/HeiSir2014/h3-ncnn-vulkan)** | T2VA / FL2VA / Ref2VA 48kHz 音画同步视频 & 分钟级长镜 | 原生 `Q4_SQ (0=5)` · `H3HeadGroupAttention` · `H3AdaLN` · `VaeFused` · Codec-Native DPB/CTU/GOP | 8–16 GB | 16 GB 1080P 73f **`81.9s`（热态 `74.4s`）反超 ComfyUI `-21% ~ -28%`**；支持真 2 分钟 1080P |
+| **[Qwen3-TTS](https://github.com/HeiSir2014/qwen3-tts-candle) & BiRefNet_dynamic** | 纯 Rust 语音合成 / 声音克隆 / 文本捏声 & Vulkan 智能抠图 | Rust Candle (CUDA/Metal/CPU) · 静态 Opus/MP3 · FP16 ncnn 抠图 | 4 GB | 零 FFmpeg 原生 Opus（省流 `11.6×`）、多音字 `{原字\|同音字}`、`~165ms` 抠图 |
 
 ---
 
@@ -113,7 +128,7 @@ bun start
 ### 方式 B：从 GitHub Releases 手动部署
 
 1. 前往 [Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases) 下载对应平台的预编译包（如 `ncnn-image-studio-native-win32-x64.zip`）；
-2. 将压缩包内所有文件（`qwenimage_c.dll`、`zimage_c.dll`、`h3image_c.dll`、`h3-ncnn-vulkan.exe`、`qwenimage_native.node` 等）解压到仓库根目录 `bin/`；
+2. 将压缩包内所有文件（`qwenimage_c.dll`、`flux3_c.dll`、`zimage_c.dll`、`h3image_c.dll`、`h3-ncnn-vulkan.exe`、`kandinsky-sr-ncnn-vulkan.exe`、`tts-server.exe`、`qwenimage_native.node` 等，Linux/macOS 为对应 `.so`/`.dylib`/无后缀二进制）解压到仓库根目录 `bin/`；
 3. 按下方「原始精度 `.safetensors` 纯 Rust 转换指南」将所需模型放入 `models/`，执行 `bun start` 即可自动识别所有可用引擎。
 
 ### 方式 C：🤖 一键复制 Prompt，让你的 AI Agent 自动搭环境并转换原始 `.safetensors`
@@ -126,6 +141,8 @@ bun start
 2. 克隆与拉取原生引擎：如当前不在仓库目录，执行 `git clone https://github.com/HeiSir2014/ncnn-image-studio.git && cd ncnn-image-studio`，然后运行 `bun run setup`（国内网络加 `HF_ENDPOINT=https://hf-mirror.com`）拉取当前平台预编译 `bin/`。
 3. 原始精度 safetensors 转换（可选，我本地原始权重目录：<你的本地模型目录>）：
    - 如检测到 Qwen-Image-2.1 原始 safetensors（DiT / VAE / Qwen3-VL-8B），运行 `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4`（如有 4-Step LoRA 可加 `--lora <lora>:1.0`）。
+   - 如检测到 FLUX.3 Image Klein 原始 safetensors 目录，运行 `cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- --src <flux3_src_dir> --out models/flux3-klein-q8sq --quant q8sq --te-quant q4`（8–12 GB 卡可用 `--quant q4sq`）。
+   - 如检测到 Kandinsky-ImageSR-2.0-Flash 2B 原始 safetensors 目录（含 `transformer/` 与 `vae/`），运行 `cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- -i <ksr_src_dir> -o models/kandinsky-sr-2b-q8sq --quant q8sq`（约 5 秒输出 `2.3 GB`）。
    - 如检测到 MiniMax H3-Video 原始 safetensors（FL2VA / Ref2VA / Video VAE / Audio VAE），先运行 `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image --dit-quant q4 --out models/h3-turbo8`（如有 Turbo/Pika LoRA 加 `--fl2va-lora` / `--ref2va-lora`），再用 `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq` 离线烘焙原生 Q4_SQ (0=5) 权重。
    - 如检测到 RelayVSR 2x 的两个 safetensors，无需转换，直接复制到 `models/relayvsr/`。
 4. 启动与自检：运行 `bun start` 启动 Studio（http://127.0.0.1:8787），调用 `GET /v1/models` 确认所有已转换模型在线；如已配置 H3-Video，顺便用 `bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -p "smoke test" -s 768,448 -f 73 -l 9 --estimate-memory` 验证 100% 显存驻留并向我汇报结果。
@@ -141,10 +158,13 @@ bun start
 
 ```text
 models/
-├── loras/
-│   └── Qwen-Image-2.1-Fun-Acc-4Step.safetensors    # 4-Step 极速 LoRA
+├── loras/                                          # 运行时热加载 LoRA 目录（GET /v1/loras 自动发现）
+│   ├── Qwen-Image-2.1-Fun-Acc-4Step.safetensors    # 4-Step 极速 LoRA
+│   └── ...                                         # 自定义风格 / 摄影质感 LoRA（.safetensors）
 ├── qwenimage21-q4-base-4step/                      # Qwen-Image-2.1 4-Step 主力生图
-├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo（支持 Q8_SQ / W8A8-INT8）
+├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo（Q8_SQ / W8A8-INT8）
+├── flux3-klein-q8sq/                               # FLUX.3 Klein 5.6B 高保真版（Q8_SQ DiT + Qwen3-VL-4B TE；小显存可用 flux3-klein-q4sq/）
+├── kandinsky-sr-2b-q8sq/                           # Kandinsky-ImageSR-2.0-Flash 2B 原生超分精修（Q8_SQ 仅 2.3 GB）
 ├── z-image-turbo/                                  # Z-Image-Turbo 9-Step 写实极速
 ├── h3image-q4sq/                                   # MiniMax H3-Image 2K 生图（含共享 text_encoder / vision）
 ├── h3-turbo8-q4sq/                                 # MiniMax H3-Video 8-Step 原生 Q4_SQ (0=5) 全模式
@@ -152,6 +172,7 @@ models/
 ├── relayvsr/                                       # RelayVSR 2x 原始 safetensors（无需转换，直接放入即可）
 │   ├── relayvsr_x2_lightx2v_int8_convrot.safetensors
 │   └── relayvsr_flash_vae_x2_fp32.safetensors
+├── qwen3-tts/                                      # Qwen3-TTS 0.6B / 1.7B 原始权重（Base / CustomVoice / VoiceDesign）
 └── birefnet-dynamic/                               # BiRefNet_dynamic Vulkan 智能抠图
 ```
 
@@ -194,7 +215,24 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 # ③ RelayVSR 2x 无需转换：直接将两个官方 .safetensors 放入 models/relayvsr/ 即可由 Vulkan 引擎原生加载
 ```
 
-### 3. MiniMax H3-Image & Z-Image-Turbo 转换
+### 3. FLUX.3 Image Klein (5.6B) & Kandinsky-ImageSR-2.0-Flash (2B) 转换
+
+```bash
+# FLUX.3 Image Klein 5.6B（推荐 Q8_SQ 高写实保真；8–12 GB 显卡可选 --quant q4sq，约 3.8 GB DiT）
+cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- \
+  --src /path/to/flux3-klein-src \
+  --out models/flux3-klein-q8sq \
+  --quant q8sq --te-quant q4
+
+# Kandinsky-ImageSR-2.0-Flash 2B（4.65s 将 4.04 GB BF16 + FLUX.1 16ch VAE 转为 2.3 GB Q8_SQ，avg_cos = 0.99994）
+# 目录结构需包含 transformer/（config.json + diffusion_pytorch_model.safetensors）与 vae/（FLUX.1-schnell 16ch VAE）
+cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- \
+  --input /path/to/kandinsky-sr-2b-src \
+  --output models/kandinsky-sr-2b-q8sq \
+  --quant q8sq
+```
+
+### 4. MiniMax H3-Image & Z-Image-Turbo 转换
 
 ```bash
 # MiniMax H3-Image（含离线烘焙 6-Step H3FIXED 调制表）
@@ -226,7 +264,8 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Codec-Native H3 CTU / GOP I/B (`768×448 90f 8-step`)** | 全密度基线：`45.62s` (静态) / `48.00s` (奔马) | **`35.64 s`** (`--codec-skip 0.70`, 跳过步 `2.92s`) / **`34.41 s`** (`--codec-gop 4`, Stage-1 `2.70s`) | **单步 `1.86×` / `2.11×` · 总计 `1.40×`** | **零额外显存**（24ms 合成 13 帧双向 MV B 帧） | 零块效应、零多腿鬼影、高速跟拍锐利 |
 | **Codec-Native H3 分钟级真 1080P (`20s` / `2m 1920×1088`)** | 传统单窗：OOM 无法运行 | **20s (`1920×1088` 481f)** 单 GOP `38.2s`；**真 2 分钟 1080P (`120.625s` 2,895f)** 85 GOP 单窗恒定 `33.3–36.0s` | **显存 $O(T^2) \to O(1)$** | **DiT 恒定 `11,170 MiB`**；Chunked VSR `~6.8 GB`；Audio `284 MiB` | Dual-Slot DPB + A3 动作后锁定：0 循环、人脸 100% 锐利、2 分钟首尾闭环 |
 | **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`W4A8-INT8`) | **`1.57× – 1.66×`** | 11.72 → 9.99 GB | 需配合 SmoothQuant 校准 |
-| **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB`（全量 `6.2 GB`） | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
+| **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB` (`Q4_SQ`) / `5.8 GB` (`Q8_SQ`) | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
+| **Kandinsky-ImageSR-2.0-Flash 2B (`1-step`)** | BF16 `4.04 GB` (`3.88 GB` DiT + `160 MB` VAE) | **RTX 3060 12G `2MP (1152×1728) ×1` DiT `8.00 s`（冷态全链路 `33.7 s`）**；**Apple M4 `736×1280 ×1` `19.0 s` / `×2 (3.77MP)` `77.9 s`** | **`W8A8-INT8` CoopMat + $O(N)$ NA2D** | 模型仅 **`2.3 GB`**（`Q8_SQ`），`8MP (2304×3456)` 零 OOM | **`avg_cos = 0.99994`** + 5 层小波校色（零偏色/零接缝） |
 | **Z-Image-Turbo (`1024×1024 9-step`)** | `W8A16` (Q8_0) | `W8A8-INT8` (`ZIMAGE_W8A8_INT8=1`) | 暖态 DiT **~2×** | 显存不变 | `0.9205` / `23.82 dB`（未校准） |
 
 ### 2. `h3-ncnn-vulkan` vs `ComfyUI --sage` 同参数 1080P 实测对比（RTX 4070 Ti SUPER 16 GB）
@@ -248,8 +287,46 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image-2.1** | ~29.0 GB | **11.56 GB** (`Dynamic-Q4`) / **3.84 GB** (`q4-sq` DiT) | **-60% ~ -70%** | 100% 显存常驻（`0 MiB` 分页） |
 | **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (`Q8_0`) | **-55%** | 100% 显存常驻，支持至 **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | 93.46 ~ 119.57 GB | **31.67 GB**（`Q4_SQ` DiT 仅 `9.99 GB`） | **-66% ~ -74%** | 100% 显存常驻（`0 MiB` 分页） |
-| **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB**（`Q4_SQ` DiT `3.8 GB` + Qwen3-VL-4B TE） | **-70%** | **8–12 GB 显卡 100% 常驻**，支持 1K/2K/4K 与多图编辑 |
+| **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB** (`Q4_SQ` DiT `3.8 GB`) / **~8.2 GB** (`Q8_SQ` DiT `5.8 GB`) | **-60% ~ -70%** | **8–12 GB 显卡 100% 常驻**，支持 1K/2K/4K 与 TE/DiT 拆分 |
+| **Kandinsky-ImageSR-2.0-Flash (2B)** | 4.04 GB (BF16 DiT + FLUX.1 VAE) | **2.30 GB**（`Q8_SQ` DiT `2.14 GB` + FP16 VAE `160 MB`） | **-43%** | **8 GB 独显 / 16 GB Mac 零换页**，`8MP` 线性显存零 OOM |
 | **MiniMax H3-Video** | ~206 GB | **24.29 GB** 增量（`Q4_SQ` DiT `9.99 GB`，Video VAE `1.47 GB`） | **-87%** | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页** |
+
+---
+
+## ✨ Kandinsky-ImageSR-2.0-Flash (2B) 原生超分与原地精修指南（全模型通用）
+
+内置纯 C++17/Vulkan 超分引擎 [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/)，将 **47 层 Flash DiT + `31×31` 滑窗 Neighborhood FlashAttention（$O(N)$ 线性显存）+ 4 子图零 WDDM TDR 拆分 + 边界感知 Hann Tiled FLUX.1 16ch VAE + 5 层小波校色** 打包进单个零 Python 原生二进制，**适配 Studio 内全部生图模型**（`Qwen-Image-2.1` / `FLUX.3 Klein` / `Z-Image-Turbo` / `MiniMax H3-Image`）及任意外部照片。
+
+### 1. 参数调优速查（`scale` 与 `creativity`）
+
+| 参数 | 推荐取值 | 效果与适用场景 |
+| :--- | :---: | :--- |
+| **`scale`**（倍率） | **`1`** | **原分辨率 1 步细节精修**：消除 AI 皮肤塑料感、锐化发丝/瞳孔/织物纹理，不放大画幅（最快） |
+| | **`2`**（默认 ⭐） | **2× 高清放大（黄金甜点）**：输出如 `1K → 2K` / `2MP → 8MP`，清晰度与速度最佳平衡 |
+| | **`4`** | **4× 超清海报放大**：适合小图 / 裁切图打印级输出（注意输出像素较大，建议输入短边 ≤ 768） |
+| **`creativity`**（重绘强度 `0–8`） | **`0`** | **严格保真**：文字海报、证件照、严谨人脸五官与产品文字防变形 |
+| | **`2`**（默认 ⭐） | **克制写实细节**：人像毛孔、自然发丝、胶片颗粒、建筑材质，保持原图构图与长相不变 |
+| | **`4–6`** | **强质感重绘**：修复低清糊图、大幅增强织物/树叶/水纹微纹理 |
+| | **`7–8`** | **高创造力再造**：允许模型显著补全缺失的局部细节与表面材质 |
+
+### 2. Studio 无缝交互体验（创作后置 + 历史作品原地精修）
+
+- **创作区自动后精修胶囊**：生图/编辑面板内置「✨ 超清精修」胶囊开关，支持为任意生图模型自动串联 1 步 Kandinsky-SR（API 仅需在 `POST /v1/images/generations` 中追加 `"sr_scale": 2, "sr_creativity": 2`）。
+- **历史作品零跳转原地超分**：在画廊卡片悬停栏或 Lightbox 大图详情页底部即可直接唤起精修面板，**无需跳转回创作区**；完成后保留原图并自动切换至**左右拉帘 Before/After 对比视图**，支持一键开启 **`2×` 局部细节同步放大** 逐像素检验发丝与肌理。
+
+### 3. 命令行与 API 调用示例
+
+```bash
+# 独立原生 CLI（单图 2× 超分，creativity=2）
+bin/kandinsky-sr-ncnn-vulkan -m models/kandinsky-sr-2b-q8sq \
+  -i input.png -o output_2x.png --scale 2 --creativity 2 --gpu 0
+
+# Studio OpenAI 兼容端点（支持 image_url 或 multipart/form-data 上传，支持异步任务与集群自动路由）
+curl -s http://127.0.0.1:8787/v1/images/upscale \
+  -H "Authorization: Bearer $AGI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"image_url": "/files/xxx.png", "scale": 2, "creativity": 2}'
+```
 
 ---
 
@@ -259,11 +336,11 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 
 | 显卡档位 | 图像生成推荐方案 | 视频生成（H3-Video）推荐方案 | 关键调优参数 |
 | :--- | :--- | :--- | :--- |
-| **8 GB 独显**（RTX 3060 / 4060） | `Qwen-Image dynamic-q4-sq` (`3.84 GB`) + `Z-Image-Turbo` | `480×288` ~ `640×384`, 49f, `h3-turbo4` (4步) | `QI_IDLE_UNLOAD_SEC=60`、`--vram-budget 7200`、`--kv-cache-mib 2048` |
-| **12 GB 独显**（RTX 3060 12G / 4070） | `Qwen-Image q4-sq / q8-sq` (`1024×1024`) + `Z-Image-Turbo` | `768×448` ~ `832×480`, 56f, `h3-turbo8` (`Q4_SQ`) | `--vram-budget 11200`、`--draft-scale 0.5 --draft-steps 4`、`--rough-mode 2` |
-| **16 GB 独显**（RTX 4070 Ti SUPER / 4080 / 5070 Ti / RX 9060 XT） | **全引擎 100% 常驻**：`Qwen q8-sq` (4步 4.3s) + `H3-Image 2K` + `Z-Image 4MP` | **1080P 直出黄金配方**：`896×512 → 1792×1024`（`Pika 6-Step` 或 `原生 8-Step` + `RelayVSR 2x`），`0 PCIe` 交换 | `h3-pika6-q4sq` DiT 仅 `11.0–11.5 GiB`（73f 热态 `~74.4s`，124f 批渲染 `124s/镜`），建议 `--vram-budget 14200` |
+| **8 GB 独显**（RTX 3060 / 4060） | `Qwen-Image dynamic-q4-sq` (`3.84 GB`) + `FLUX.3 Klein q4-sq` + `Z-Image-Turbo` + `Kandinsky-SR 2B` (`2.3 GB`) | `480×288` ~ `640×384`, 49f, `h3-turbo4` (4步) | `QI_IDLE_UNLOAD_SEC=60`、`--vram-budget 7200`、`--kv-cache-mib 2048` |
+| **12 GB 独显**（RTX 3060 12G / 4070） | `Qwen-Image q4-sq / q8-sq` + `FLUX.3 Klein q8-sq`（推荐搭配局域网 TE 拆分）+ `Kandinsky-SR 2B`（至 `8MP` 零 OOM） | `768×448` ~ `832×480`, 56f, `h3-turbo8` (`Q4_SQ`) | `--vram-budget 11200`、`--draft-scale 0.5 --draft-steps 4`、`--rough-mode 2` |
+| **16 GB 独显**（RTX 4070 Ti SUPER / 4080 / 5070 Ti / RX 9060 XT） | **全引擎 100% 常驻**：`Qwen q8-sq` (4步 4.3s) + `FLUX.3 Klein` + `H3-Image 2K` + `Z-Image 4MP` + `Kandinsky-SR 2B` | **1080P 直出黄金配方**：`896×512 → 1792×1024`（`Pika 6-Step` 或 `原生 8-Step` + `RelayVSR 2x`），`0 PCIe` 交换 | `h3-pika6-q4sq` DiT 仅 `11.0–11.5 GiB`（73f 热态 `~74.4s`，124f 批渲染 `124s/镜`），建议 `--vram-budget 14200` |
 | **24 GB+ 独显**（RTX 3090 / 4090 / 5090） | 全引擎 `q8-sq` / `BF16` 全开，`batch > 1` 并发 | 原生 `1280×704` ~ `1344×768` 121f（5 秒+）100% 常驻直出 | `--kv-cache-mib 8192`、`--rough-mode 0`（全精度无跳过） |
-| **Apple Silicon (16~64 GB 统一内存)** | `Qwen-Image` / `Z-Image-Turbo`（Metal → MoltenVK） | 32 GB+ 统一内存可流畅运行 `h3-turbo8` (`Q4_SQ`) | 推荐作轻节点接入 Gateway（见下节集群配置） |
+| **Apple Silicon (16~64 GB 统一内存)** | `Qwen-Image` / `FLUX.3` / `Kandinsky-SR 2B`（`×1` `19s`）/ `Z-Image`（Metal → MoltenVK）；极适合充当局域网 `encode` 文本编码节点 | 32 GB+ 统一内存可流畅运行 `h3-turbo8` (`Q4_SQ`) | 推荐设为 `QI_WORKER_ROLES=encode,full` 接入 Gateway 与 12 GB 独显协同（见下节集群配置） |
 
 ### 2. 16 GB 显卡 1080P 视频直出黄金配方（`1792×1024`，零 PCIe 交换，快于 ComfyUI）
 
@@ -330,6 +407,10 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -t t2va \
 | `H3IMAGE_ROUGH_MODE` | H3-Image | `0`（全精度）~ `3`（激进复用），默认 `2`（画质几乎无损且提速显著） |
 | `H3VIDEO_VRAM_BUDGET_MB` | H3-Video | 手动限制视频子进程显存预算（MB），防止多任务抢占导致 OOM |
 | `QI_IDLE_UNLOAD_SEC` | Studio 服务端 | 图像引擎空闲自动卸载显存秒数，适合 8~12 GB 小显存卡或与视频引擎混跑 |
+| `QI_LORA_DIR` | Qwen-Image / Studio | 自定义运行时 LoRA 目录（默认 `models/loras`，由 `GET /v1/loras` 自动扫描注册） |
+| `QI_UPSCALE_BIN_PATH` / `QI_UPSCALE_MODEL_DIR` | Kandinsky-SR 2B | 超分二进制路径（默认 `bin/kandinsky-sr-ncnn-vulkan[.exe]`）与 `Q8_SQ` 权重目录（默认 `models/kandinsky-sr-2b-q8sq`） |
+| `FLUX3_C_DLL_PATH` | FLUX.3 Klein | 手动指定 `flux3_c` 动态库路径（默认自动探测 `bin/` 与子模块编译目录） |
+| `QI_WORKER_ROLES` / `QI_WORKER_LAN_GROUP` | 分布式集群 | 设置节点角色（`full` / `encode` / `denoise,full`）与局域网组标签，开启 Qwen / FLUX.3 跨机 TE+DiT 流水线拆分 |
 | `QI_TTS_IDLE_UNLOAD_SEC` | Qwen3-TTS (`tts-server`) | TTS 空闲自动退出释放 CUDA/Metal 显存秒数（默认 `180`） |
 | `TTS_MODELS_DIR` / `TTS_DEVICE` | Qwen3-TTS | 本地权重目录（默认自动探测 `models/qwen3-tts` 与子模块目录）与设备（`cuda`/`metal`/`cpu`/`auto`） |
 
@@ -404,9 +485,10 @@ Qwen3-TTS 使用 Qwen2 文本 BPE 分词器，**切勿写拼音标签如 `[chong
 
 ```mermaid
 flowchart LR
-    UI["Studio WebUI / OpenAI SDK"] --> GW["Gateway 节点 (CPU 服务器)<br/>Auth · SQLite · WorkerHub 调度"]
-    GW <-->|"出站反向 WSS (无需公网 IP)"| W1["16GB+ 主力 Worker<br/>Qwen · Z-Image · H3-Image · H3-Video"]
-    GW <-->|"出站反向 WSS"| W2["轻量化 Worker (12GB / Apple Silicon)<br/>Qwen-Image-2.1"]
+    UI["Studio WebUI / OpenAI SDK"] --> GW["Gateway 节点 (轻量 CPU 服务器)<br/>Auth · SQLite · WorkerHub 异构调度"]
+    GW <-->|"出站反向 WSS (无需公网 IP)"| W1["12–16GB+ 独显 Worker (denoise,full)<br/>Qwen · FLUX.3 · H3 · Kandinsky-SR · TTS"]
+    GW <-->|"出站反向 WSS"| W2["统一内存 / 大内存 Worker (encode,full)<br/>Qwen3-VL TE 编码 · Kandinsky-SR"]
+    W2 -.->|"局域网直传条件特征 (QIC1 / FLUX.3)"| W1
 ```
 
 ### 1. 部署 Gateway 节点（轻量 CPU 服务器即可）
@@ -429,13 +511,14 @@ cp .env.example server/.env.worker
 #   QI_ROLE=worker
 #   QI_GATEWAY_URL=wss://your-gateway-domain/ws/worker
 #   QI_WORKER_TOKENS=your-shared-worker-token
-#   QI_WORKER_NAME=gpu-node-01
+#   QI_WORKER_ID=gpu-node-01
 #   QI_GPU_ID=0                        # 多卡机器可按 0 / 1 / 2 分别启动多个 Worker
-#   QI_WORKER_ROLES=full               # 可选 encode / denoise,full 开启 QIC1 同局域网流水线拆解
+#   QI_WORKER_ROLES=full               # 异构拆解示例：统一内存节点设 encode,full，12GB 独显设 denoise,full
 bun run worker
 ```
 
-- **智能路由机制**：`WorkerHub` 按模型独立追踪 EWMA 速度，普通 Qwen 流量优先派给 Qwen-only 轻节点，避免 16 GB+ 主节点反复切换 H3/Qwen 模型；视频任务以独立子进程执行，启动前自动释放常驻图像 VRAM，结束后 100% 回收显存。
+- **TE + DiT 跨机流水线拆分（Qwen-Image-2.1 & FLUX.3 Klein 均支持）**：当同一局域网存在高统一内存节点（如 Apple Silicon `QI_WORKER_ROLES=encode`）与 12 GB 独显节点（`QI_WORKER_ROLES=denoise,full`）时，Gateway 自动将 4B/8B VLM 文本编码派发给 `encode` 节点，通过局域网 HTTP 直传条件张量（配合 L2 条件缓存）给独显节点执行 `Q8_SQ` DiT 去噪与 VAE 解码——**12 GB 独显无需加载和反复驱逐文本编码器，全速常驻 DiT**。
+- **按模型与按百万像素（ms/MP）异构路由**：`WorkerHub` 为各生图模型独立追踪 EWMA 耗时，并为 Kandinsky-SR 超分按**每百万输出像素耗时（`ms/MP`）**归一化预测 ETA，自动避开不同分辨率任务造成的路由失真；单卡内由 `GpuScheduler` 统一仲裁 **Image / Cutout / Upscale ↔ H3-Video ↔ Qwen3-TTS** 显存交接，杜绝多进程抢卡 OOM。
 
 ---
 
@@ -443,17 +526,18 @@ bun run worker
 
 | 端点 | 方法 | 用途 |
 | :--- | :---: | :--- |
-| `/v1/images/generations` | `POST` | 多模型文生图（`qwen-image-2.1-*` / `z-image-turbo` / `minimax-h3-image`）/ 多图编辑 / ControlNet / SSE |
-| `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图编辑 |
+| `/v1/images/generations` | `POST` | 多模型文生图（`qwen-image-2.1-*` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`）/ 多图编辑 / ControlNet / 运行时 LoRA（`lora_path`/`lora_scale`）/ 后置精修（`sr_scale`/`sr_creativity`）/ SSE |
+| `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图编辑（支持 Qwen / FLUX.3 / H3-Image） |
+| `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1 步细节精修（`×1` 去塑料感）与超清放大（`×2`/`×4`，适配全模型，自动保留原图拉帘对比） |
+| `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan 智能抠图（~165 ms） |
+| `/v1/loras` | `GET` | 扫描并返回 `models/loras/` 下可用 LoRA 清单与推荐权重 |
 | `/v1/videos/generations` | `POST` | MiniMax H3-Video 双模型音画同步（`minimax-h3-video` 原生 8 步 / `minimax-h3-video-pika6` Pika 6 步，`vsr_2x: true` 直出 1080P，`ref_audio_url` 音色克隆，SSE 进度；`/openapi.json` 内置 Agent 推荐预设、实测耗时与短剧 6 段式范式） |
 | `/v1/videos/concat` | `POST` | FFmpeg 多段分镜拼接为 `+faststart` MP4 成片 |
 | `/v1/audio/speech` | `POST` | OpenAI 兼容 Qwen3-TTS 合成（`0.6b`/`1.7b`、9 预设 + 自定义 `voice_id`、`instruct`、`{原字\|同音字}`、原生 `opus`/`mp3`/`wav`） |
 | `/v1/audio/voice-design` / `voice-clone` / `extract-embedding` / `voices` | `POST` / `GET` / `DELETE` | 1.7B 文本捏声、零上传音色克隆、`.bin` 声纹提取与持久化音色库管理 |
 | `/v1/files` | `POST` | SHA-256 去重轻量上传参考图/参考音（返回 `/files/refs/...` 跨镜头零重复上传复用） |
-| `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1 步细节精修（`×1` 去塑料感）与超清放大（`×2`/`×4`，适配全模型，自动保留原图拉帘对比） |
-| `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan 智能抠图（~165 ms） |
 | `/api/optimize-prompt` / `/api/optimize-video-prompt` | `POST` | DeepSeek 视觉提示词 / 视频视听分镜优化 |
-| `/health` / `/v1/models` / `/openapi.json` | `GET` | 集群节点监控、模型能力矩阵与完整 OpenAPI 3.1 文档 |
+| `/health` / `/v1/models` / `/openapi.json` / `/docs` | `GET` | 集群节点监控、模型能力矩阵、完整 OpenAPI 3.1 规范与交互式中文/英文开发文档 |
 
 <details>
 <summary>展开查看从源码全量编译步骤</summary>
@@ -461,11 +545,20 @@ bun run worker
 ```bash
 git submodule update --init --recursive
 
-# 1. 编译四大 C++17 Vulkan 引擎（Windows 下 qwenimage / zimage / h3image 用 MSVC Release，h3-video 用 MSYS2 UCRT64 Ninja）
-cmake -S qwenimage-ncnn-vulkan/src -B qwenimage-ncnn-vulkan/build -A x64
-cmake --build qwenimage-ncnn-vulkan/build --config Release -j
+# 1. 编译 C++17 Vulkan 图像与超分引擎（Windows 用 MSVC Release；macOS / Linux 用默认 Ninja / Make）
+for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
+  cmake -S "$eng/src" -B "$eng/build" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$eng/build" --config Release -j
+done
 
-# 2. 编译 Rust napi-rs 绑定层
+# 2. 编译 MiniMax H3-Video 引擎（Windows 推荐 MSYS2 UCRT64 Ninja）
+cmake -S h3-ncnn-vulkan/src -B h3-ncnn-vulkan/build -DCMAKE_BUILD_TYPE=Release
+cmake --build h3-ncnn-vulkan/build --config Release -j
+
+# 3. 编译纯 Rust Qwen3-TTS 服务（macOS 用 --features metal；NVIDIA GPU 用 --features cuda）
+cargo build --release --manifest-path qwen3-tts-candle/Cargo.toml --bin tts-server
+
+# 4. 编译 Rust napi-rs 绑定层（含原生 Opus/MP3 编解码与 C ABI 桥接）
 bun run build:native
 ```
 
@@ -510,21 +603,74 @@ bun run build:native
   - [ ] **Level 3 时空画笔局部锁定与重绘**：锁死满意的时间段/画面区域，仅对穿帮区重注噪声局部重绘
 - [ ] **H3-Image & H3-Video 全自动 SmoothQuant 校准管线**：补齐 DiT-only 校准文件并发布预校准 `Q4_SQ` 权重，让 H3-Image 2K 与 H3-Video 兼得 **1.5×–1.66× 速度** 与 **PSNR 30+ dB 无损画质**
 - [ ] **Wan2.2-5B 因果流式视频引擎与 `WearAct-480p` 虚拟试穿接入（零 Python `ncnn-vulkan`）**：基于 `Q4_SQ (W4A8-INT8)` + `window_chunk_sink` $O(1)$ 滚动 KV Cache + 48-ch 3D Causal VAE（`~2–3.2 FPS`）及轻量 `TAEW2.2` 极速编解码（目标单卡 16 GB **`11–16 FPS`** 准实时流式换装，权重遵循 `CC-BY-NC-ND-4.0` 仅限非商研究，详见 [可行性与 FPS 评估报告](docs/wearact-480p-ncnn-feasibility.md)）
-- [ ] **版本变更记录**：详见 [CHANGELOG.md](CHANGELOG.md)（每次 GitHub Release 自动同步提取对应版本说明）
+
+> 完整版本变更历史见 [CHANGELOG.md](CHANGELOG.md)（每次 GitHub Release 自动同步提取对应版本说明）。
 
 ---
 
-## 📚 深度技术文档与致谢
+## 📚 深度技术文档、学术引用与致谢
+
+### 1. 项目深度技术文档
 
 - **[Codec-Native DiT 技术论文（$O(1)$ 显存分钟级视频生成架构）](docs/codec-native-h3/README.md)** · **[🌐 交互式可视化论文页](docs/codec-native-h3/index.html)**
-- [系统技术架构总览](docs/architecture.md) · [文档总索引](docs/README.md)
+- **[Qwen-Image-2.1 全栈 Vulkan 引擎深度优化报告 (`v0.8.1`)](docs/qwen-image-2.1-engine-optimization/README.md)**
+- **[FLUX.3 Image Klein 零 Python 引擎架构规范](docs/flux3-spec.md)**
+- [系统技术架构总览](docs/architecture.md) · [文档总索引](docs/README.md) · [版本变更日志 (CHANGELOG)](CHANGELOG.md)
 - [BF16 / Q8 / Dynamic Q4 / 4-Step LoRA / Shader 调优基准报告](docs/bf16-profiling-report.md)
 - [10 项 SOTA 文生图与多图编辑综合评测报告](docs/sota-evaluation-report.md)
 - [sd.cpp (`ggml-vulkan`) vs ncnn-vulkan 深度对比调研](docs/sdcpp-vs-ncnn-research.md)
 - [BiRefNet_dynamic ncnn Vulkan 智能抠图与集群交接文档](docs/birefnet-ncnn-gpu-handoff.md)
 - [WearAct-480p（Wan2.2-5B 因果流式视频试穿）`ncnn-vulkan` 接入可行性与 FPS 评估](docs/wearact-480p-ncnn-feasibility.md)
 
-**致谢**：
-- 基础模型：[Qwen/Qwen-Image-2.1](https://github.com/QwenLM/Qwen-Image-2.1)（Apache-2.0）、FLUX.3 Image Klein、Z-Image-Turbo、MiniMax H3-Image / H3-Video、BiRefNet
-- 上游推理引擎：[nihui/qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan)、[nihui/zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan)、[nihui/h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan)、[nihui/h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan) & [Tencent/ncnn](https://github.com/Tencent/ncnn)
-- 4-Step 加速 LoRA：[alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs)
+### 2. 上游基础模型与开源许可致谢
+
+本项目不包含上游基础模型权重，所有模型均由用户自行下载或经由 `tools/` 纯 Rust 工具本地转换，使用时请严格遵循对应模型许可协议：
+
+| 模型 / 权重 | 开源团队 / 仓库 | 许可协议 | 本项目用途 |
+| :--- | :--- | :---: | :--- |
+| **Qwen-Image-2.1** & **Qwen3-VL** | [QwenLM / Alibaba](https://github.com/QwenLM/Qwen-Image-2.1) | Apache-2.0 | 主力文生图、多图编辑、双语排版与视觉文本编码 |
+| **Qwen-Image-2.1-Fun-Acc-LoRAs** | [alibaba-pai](https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Acc-LoRAs) | Apache-2.0 | 4-Step 极速蒸馏加速 LoRA |
+| **Qwen3-TTS** (`0.6B` / `1.7B`) | [QwenLM / Alibaba](https://github.com/QwenLM/Qwen3-TTS) | Apache-2.0 | 语音合成、声音克隆与文本捏声（VoiceDesign） |
+| **FLUX.3 Image Klein** & **FLUX.1-schnell VAE** | [Black Forest Labs](https://github.com/black-forest-labs/flux) | FLUX / Apache-2.0 | 5.6B 写实生图/编辑底座，以及 Kandinsky-SR 16ch VAE |
+| **Kandinsky-ImageSR-2.0-Flash** | [KandinskyLab](https://github.com/kandinskylab/kandinsky-image-sr) · [HuggingFace](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash) | MIT | 2B 1 步细节精修（`×1`）与 `×2`/`×4` 图像超分辨率 |
+| **MiniMax H3-Image & H3-Video** | MiniMax | MiniMax License | 2K 电影级静帧与 48kHz 音画同步视频底座 |
+| **Z-Image-Turbo** | [Tongyi-MAI / Alibaba](https://github.com/Tongyi-MAI/Z-Image) | Apache-2.0 | 轻量极速文生图引擎（支持至 4MP） |
+| **RelayVSR 2x** (`LightX2V` INT8 ConvRot) | RelayVSR / [ModelTC LightX2V](https://github.com/ModelTC/LightX2V) | Apache-2.0 | 视频 2× 隐空间与像素级超分辨率（720P → 1080P） |
+| **BiRefNet_dynamic** | [ZhengPeng7 / BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | MIT | 高精度实时人像/商品智能抠图（Vulkan ~165 ms） |
+
+### 3. 核心开源框架与生态致谢
+
+- **Vulkan 神经网络推理基座**：衷心感谢 [Tencent/ncnn](https://github.com/Tencent/ncnn)（BSD-3-Clause）与 [nihui](https://github.com/nihui) 创建并维护的 `*-ncnn-vulkan` 生态（[qwenimage-ncnn-vulkan](https://github.com/nihui/qwenimage-ncnn-vulkan)、[zimage-ncnn-vulkan](https://github.com/nihui/zimage-ncnn-vulkan)、[h3image-ncnn-vulkan](https://github.com/nihui/h3image-ncnn-vulkan)、[h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan)），以及 [Khronos Vulkan](https://www.khronos.org/vulkan/) 与 [MoltenVK](https://github.com/KhronosGroup/MoltenVK)（Apache-2.0）让跨厂商 GPU 与 Apple Silicon 零 Python 推理成为可能。
+- **Rust / TypeScript / 桌面端栈**：[HuggingFace Candle](https://github.com/huggingface/candle)（Apache-2.0/MIT，驱动 `qwen3-tts-candle`）、[napi-rs](https://napi.rs/)（MIT）、[Bun](https://bun.sh/)（MIT）、[Tauri v2](https://v2.tauri.app/)（Apache-2.0/MIT）、[Three.js](https://threejs.org/)（MIT，驱动 3D 舞台）、[libopus](https://opus-codec.org/)（BSD-3-Clause）与 [LAME](https://lame.sourceforge.io/)（LGPL），以及 [DeepSeek](https://www.deepseek.com/) 提供的视觉导演提示词与 3D 场景编排能力。
+
+### 4. 关键算法与学术文献引用 (References)
+
+本项目在量化、稀疏/整数注意力、KV 缓存与长视频推理引擎中借鉴并工程化实现了以下里程碑研究工作：
+
+1. **SmoothQuant**: Guangxuan Xiao, Ji Lin, Mickael Seznec, Hao Wu, Julien Demouth, Song Han. *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*. ICML 2023. ([arXiv:2211.10438](https://arxiv.org/abs/2211.10438))
+2. **FlashAttention / FlashAttention-2**: Tri Dao et al. *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness* (NeurIPS 2022) & *FlashAttention-2* (ICLR 2024). ([arXiv:2205.14135](https://arxiv.org/abs/2205.14135) · [arXiv:2307.08691](https://arxiv.org/abs/2307.08691))
+3. **SageAttention**: Jintao Zhang, Jia Wei, Pengle Zhang, Jun Zhu, Jianfei Chen. *SageAttention: Accurate 8-Bit Attention for Plug-and-Play Inference Acceleration*. ICLR 2025. ([arXiv:2410.02367](https://arxiv.org/abs/2410.02367))
+4. **KIVI**: Zirui Liu, Jiayi Yuan, Hongye Jin, Shaochen Zhong, Zhaozhuo Xu, Vladimir Braverman, Beidi Chen, Xia Hu. *KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache*. ICML 2024. ([arXiv:2402.02750](https://arxiv.org/abs/2402.02750))
+5. **Neighborhood Attention (NATTEN)**: Ali Hassani, Steven Walton, Jiachen Li, Shen Li, Humphrey Shi. *Neighborhood Attention Transformer*. CVPR 2023. ([arXiv:2204.07143](https://arxiv.org/abs/2204.07143))
+6. **TaylorSeer**: Jiacheng Liu, Chang Zou, Yuanhuiyi Lyu, Junjie Chen, Linfeng Zhang. *From Reusing to Forecasting: Accelerating Diffusion Models with TaylorSeers*. 2025. ([arXiv:2503.06923](https://arxiv.org/abs/2503.06923))
+7. **Rectified Flow**: Xingchao Liu, Chengyue Gong, Qiang Liu. *Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*. ICLR 2023. ([arXiv:2209.03003](https://arxiv.org/abs/2209.03003))
+8. **Diffusion Forcing**: Boyuan Chen, Diego Marti Monso, Yilun Du, Max Simchowitz, Russ Tedrake, Vincent Sitzmann. *Diffusion Forcing: Next-token Prediction Meets Full-Sequence Diffusion*. NeurIPS 2024. ([arXiv:2407.01392](https://arxiv.org/abs/2407.01392))
+9. **BiRefNet**: Peng Zheng, Dehong Gao, Deng-Ping Fan, Li Liu, Jorma Laaksonen, Wanli Ouyang, Nicu Sebe. *Bilateral Reference for High-Resolution Dichotomous Image Segmentation*. CAAI Artificial Intelligence Research, 2024. ([arXiv:2401.03407](https://arxiv.org/abs/2401.03407))
+
+### 5. 引用本项目 (Citation)
+
+如果你在研究、工程项目或文章中使用了 `ncnn-image-studio` 或 **Codec-Native DiT** 架构，欢迎通过以下 BibTeX 引用：
+
+```bibtex
+@misc{ncnn_image_studio_2026,
+  title        = {ncnn-image-studio: Zero-Python Full-Stack AI Image, Super-Resolution, Voice, and Codec-Native O(1)-VRAM Video Studio for Consumer Vulkan GPUs},
+  author       = {HeiSir2014 and Contributors},
+  year         = {2026},
+  howpublished = {\url{https://github.com/HeiSir2014/ncnn-image-studio}}
+}
+```
+
+### 6. 开源协议说明 (License)
+
+- 本项目仓库内的 Studio 服务端、WebUI、Tauri 桌面端、纯 Rust 转换/量化工具及文档代码遵循仓库根目录许可协议；各 C++/Rust 子模块遵循各自上游仓库协议（BSD-3-Clause / MIT / Apache-2.0）。
+- 所有第三方预训练模型权重均由原版权方持有，请在使用或商业部署前自行核对对应模型的原始许可证。
