@@ -9,6 +9,7 @@ import { capabilitiesForFamily, WorkerHub, type WorkerSocketData } from "./clust
 import { hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
+import { KandinskySrRunner } from "./engines/kandinsky_sr_driver";
 import { Qwen3TtsRunner } from "./engines/tts_driver";
 import { EngineRegistry } from "./engines/registry";
 import { GpuScheduler } from "./gpu_scheduler";
@@ -27,6 +28,7 @@ import {
   saveDeepSeekSettings,
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
+import { cancelActiveUpscaleJob, handleImageUpscale } from "./routes/upscale";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
 import {
   handleAudioSpeech,
@@ -38,7 +40,7 @@ import {
   type TtsExecutor,
 } from "./routes/tts";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
-import type { NativeCutoutEngine } from "./types";
+import type { NativeCutoutEngine, UpscaleRunner } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
 let cfg = loadConfig();
@@ -182,10 +184,24 @@ if (cfg.role === "worker") {
     externalUrl: cfg.ttsExternalUrl,
     onLog: (level, msg) => logger[level]("tts", msg),
   });
+  const upscaleRunner = new KandinskySrRunner({
+    binPath: cfg.upscaleBinPath,
+    modelDir: cfg.upscaleModelDir,
+    gpuId: cfg.gpuId,
+    beforeRun: () => {
+      registry.unloadActive();
+      cutoutEngine?.unload();
+      h3VideoRunner.unload();
+      ttsRunner.unload();
+      Bun.gc(true);
+    },
+    onLog: (level, msg) => logger[level]("upscale", msg),
+  });
   const agent = new WorkerAgent({
     cfg,
     registry,
     cutoutEngine,
+    upscaleRunner: upscaleRunner.available ? upscaleRunner : null,
     h3VideoRunner: h3VideoRunner.available ? h3VideoRunner : null,
     ttsRunner: ttsRunner.available ? ttsRunner : null,
     history,
@@ -210,6 +226,7 @@ if (cfg.role === "worker") {
     gatewayUrl: cfg.gatewayUrl,
     presets: registry.listPresets().map((p) => p.id),
     cutoutAvailable: Boolean(cutoutEngine),
+    upscaleAvailable: upscaleRunner.available,
     ttsAvailable: ttsRunner.available,
     dbPath,
     staticDir: cfg.staticDir,
@@ -225,6 +242,21 @@ if (cfg.role === "worker") {
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   let localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
+  let localUpscaleRunner =
+    cfg.role === "standalone"
+      ? new KandinskySrRunner({
+          binPath: cfg.upscaleBinPath,
+          modelDir: cfg.upscaleModelDir,
+          gpuId: cfg.gpuId,
+          beforeRun: () => {
+            localRegistry?.unloadActive();
+            localCutout?.unload();
+            localVideoRunner?.unload();
+            Bun.gc(true);
+          },
+          onLog: (level, msg) => logger[level]("upscale", msg),
+        })
+      : null;
   let localVideoRunner =
     cfg.role === "standalone"
       ? new H3VideoRunner({
@@ -251,6 +283,18 @@ if (cfg.role === "worker") {
     const imagePresets = cfg.presets.filter((p) => p.family !== "h3video");
     localRegistry?.reloadPresets(imagePresets.length > 0 ? imagePresets : cfg.presets, cfg.modelsInstalled);
     localCutout = await createLocalCutoutEngine();
+    localUpscaleRunner = new KandinskySrRunner({
+      binPath: cfg.upscaleBinPath,
+      modelDir: cfg.upscaleModelDir,
+      gpuId: cfg.gpuId,
+      beforeRun: () => {
+        localRegistry?.unloadActive();
+        localCutout?.unload();
+        localVideoRunner?.unload();
+        Bun.gc(true);
+      },
+      onLog: (level, msg) => logger[level]("upscale", msg),
+    });
     localVideoRunner = new H3VideoRunner({
       binPath: cfg.h3VideoBinPath,
       modelDir: cfg.h3VideoModelDir,
@@ -352,6 +396,16 @@ if (cfg.role === "worker") {
               localRegistry?.unloadActive();
               localCutout?.unload();
               localTtsRunner?.unload();
+            } else if (nextKind === "upscale" && prevKind !== "upscale") {
+              logger.info("gpu", "Standalone VRAM handoff: unloading resident engines before Kandinsky-SR", {
+                prevKind,
+                nextKind,
+              });
+              localRegistry?.unloadActive();
+              localCutout?.unload();
+              localVideoRunner?.unload();
+              localTtsRunner?.unload();
+              Bun.gc(true);
             } else if (nextKind === "tts" && prevKind !== "tts") {
               logger.info("gpu", "Standalone VRAM handoff: unloading image/cutout/video engines before Qwen3-TTS", {
                 prevKind,
@@ -624,6 +678,7 @@ if (cfg.role === "worker") {
             cluster: clusterStatus,
             controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
             cutoutAvailable: clusterStatus ? clusterStatus.cutoutAvailable : Boolean(localCutout),
+            upscaleAvailable: clusterStatus ? clusterStatus.upscaleAvailable : Boolean(localUpscaleRunner?.available),
             videoAvailable: clusterStatus ? clusterStatus.videoAvailable : Boolean(localVideoRunner?.available),
             availableLoras: rawAvailableLoras,
             loras: loraCatalog,
@@ -1444,7 +1499,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname.startsWith("/api/jobs/") && url.pathname.endsWith("/cancel")) {
           const jobId = decodeURIComponent(url.pathname.slice("/api/jobs/".length, -"/cancel".length));
-          const cancelled = cancelActiveJob(jobId) || cancelActiveVideoJob(jobId);
+          const cancelled = cancelActiveJob(jobId) || cancelActiveVideoJob(jobId) || cancelActiveUpscaleJob(jobId);
           return jsonResponse({ ok: true, jobId, cancelled });
         }
 
@@ -1652,12 +1707,35 @@ if (cfg.role === "worker") {
           });
         }
 
+        const buildUpscaleRunner = (): UpscaleRunner | null => {
+          const currentUpscale = localUpscaleRunner;
+          if (hub) {
+            return hub.getClusterStatus().upscaleAvailable ? (opts) => hub.dispatchUpscale(opts) : null;
+          }
+          if (currentUpscale?.available) {
+            return (opts) =>
+              localGpuScheduler!.schedule(
+                { id: opts.jobId || crypto.randomUUID(), kind: "upscale", signal: opts.signal },
+                () => currentUpscale.upscale(opts)
+              );
+          }
+          return null;
+        };
+
         if (req.method === "POST" && url.pathname === "/v1/images/generations") {
           const clusterStatus = hub ? hub.getClusterStatus() : undefined;
           const liveLoras = clusterStatus
             ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
             : listLocalLoras(cfg.loraDir);
-          return await handleOpenAIGenerations(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
+          return await handleOpenAIGenerations(
+            req,
+            acquireEngine,
+            effectiveCfg,
+            history,
+            logger,
+            liveLoras,
+            buildUpscaleRunner()
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/edits") {
@@ -1665,7 +1743,19 @@ if (cfg.role === "worker") {
           const liveLoras = clusterStatus
             ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
             : listLocalLoras(cfg.loraDir);
-          return await handleOpenAIEdits(req, acquireEngine, effectiveCfg, history, logger, liveLoras);
+          return await handleOpenAIEdits(
+            req,
+            acquireEngine,
+            effectiveCfg,
+            history,
+            logger,
+            liveLoras,
+            buildUpscaleRunner()
+          );
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/images/upscale") {
+          return await handleImageUpscale(req, buildUpscaleRunner(), effectiveCfg, logger, history);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/cutout") {

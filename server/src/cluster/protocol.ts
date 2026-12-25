@@ -1,7 +1,7 @@
 import type { WorkerPipelineRole } from "../config";
 import type { EngineCapabilities, EngineDescriptor } from "../engines/driver";
 import type { TtsAction, TtsAudioFormat, TtsCapabilities, TtsModelSize, TtsSpeakerInfo } from "../engines/tts_driver";
-import type { CutoutTimings, StageTimings } from "../types";
+import type { CutoutTimings, StageTimings, UpscaleScale, UpscaleTimings } from "../types";
 
 export interface WorkerPresetInfo {
   id: string;
@@ -32,6 +32,11 @@ export type ClusterMessageType =
   | "cutout.mask"
   | "cutout.result"
   | "cutout.error"
+  | "upscale.dispatch"
+  | "upscale.progress"
+  | "upscale.result"
+  | "upscale.error"
+  | "upscale.cancel"
   | "video.frame"
   | "video.dispatch"
   | "video.progress"
@@ -106,6 +111,7 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   activeJobId?: string | null;
   controlnetAvailable?: boolean;
   cutoutAvailable?: boolean;
+  upscaleAvailable?: boolean;
   ttsAvailable?: boolean;
   ttsCapabilities?: TtsCapabilities;
   availableLoras?: string[];
@@ -373,6 +379,48 @@ export interface TtsErrorHeader extends EnvelopeHeader {
   type: "tts.error";
   jobId: string;
   message: string;
+}
+
+export interface UpscaleDispatchHeader extends EnvelopeHeader {
+  type: "upscale.dispatch";
+  jobId: string;
+  scale: UpscaleScale;
+  creativity: number;
+  outputFormat: "png" | "jpeg" | "webp";
+}
+
+export interface UpscaleProgressHeader extends EnvelopeHeader {
+  type: "upscale.progress";
+  jobId: string;
+  stage: "vae_enc" | "dit" | "vae_dec" | "wavelet";
+  pct: number;
+  message: string;
+}
+
+export interface UpscaleResultHeader extends EnvelopeHeader {
+  type: "upscale.result";
+  jobId: string;
+  contentType: string;
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  scale: UpscaleScale;
+  creativity: number;
+  timings: UpscaleTimings;
+  model: string;
+}
+
+export interface UpscaleErrorHeader extends EnvelopeHeader {
+  type: "upscale.error";
+  jobId: string;
+  message: string;
+  cancelled?: boolean;
+}
+
+export interface UpscaleCancelHeader extends EnvelopeHeader {
+  type: "upscale.cancel";
+  jobId: string;
 }
 
 export interface DecodedEnvelope {

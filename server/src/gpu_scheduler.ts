@@ -17,7 +17,7 @@
  *  - Queued tasks can be cancelled instantaneously (via `cancel(id)` or `AbortSignal`).
  */
 
-export type GpuWorkloadKind = "image" | "encode" | "cutout" | "video" | "tts";
+export type GpuWorkloadKind = "image" | "encode" | "cutout" | "upscale" | "video" | "tts";
 
 export interface GpuTaskOptions {
   id: string;

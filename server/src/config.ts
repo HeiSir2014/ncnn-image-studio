@@ -51,6 +51,8 @@ export interface ServerConfig {
   ttsIdleUnloadSec: number;
   ttsExternalUrl?: string;
   cutoutModelDir: string;
+  upscaleBinPath: string;
+  upscaleModelDir: string;
   gpuId?: number;
   loraDir: string;
   allowLocalRefFiles: boolean;
@@ -625,6 +627,23 @@ export function loadConfig(): ServerConfig {
     (process.env.QI_WORKER_LAN_URL ?? "").trim() ||
     (detectedLanIp && workerLanPort > 0 ? `http://${detectedLanIp}:${workerLanPort}` : "");
 
+  const ksrExeName = isWin ? "kandinsky-sr-ncnn-vulkan.exe" : "kandinsky-sr-ncnn-vulkan";
+  const resolveUpscaleBin = () => {
+    const ksrCandidates = [
+      path.join(resourceDir, "bin", ksrExeName),
+      path.join(REPO_ROOT_DIR, "bin", ksrExeName),
+      path.join(REPO_ROOT_DIR, "kandinsky-sr-ncnn-vulkan", "build", "Release", ksrExeName),
+      path.join(REPO_ROOT_DIR, "kandinsky-sr-ncnn-vulkan", "build", ksrExeName),
+    ];
+    for (const candidate of ksrCandidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return ksrCandidates[0];
+  };
+  const upscaleBinPath = process.env.QI_UPSCALE_BIN_PATH ?? resolveUpscaleBin();
+  const upscaleModelDir =
+    process.env.QI_UPSCALE_MODEL_DIR ?? path.join(modelsDir, "kandinsky-sr-2b-q8sq");
+
   return {
     role,
     desktopMode,
@@ -666,6 +685,8 @@ export function loadConfig(): ServerConfig {
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??
       path.join(modelsDir, "birefnet-dynamic"),
+    upscaleBinPath,
+    upscaleModelDir,
     gpuId: process.env.QI_GPU_ID !== undefined ? Number(process.env.QI_GPU_ID) : undefined,
     loraDir,
     allowLocalRefFiles: process.env.QI_ALLOW_LOCAL_REF_FILES === "1",

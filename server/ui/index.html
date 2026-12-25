@@ -177,6 +177,10 @@
       --ok: #22c55e;
       --warn: #f59e0b;
       --err: #ef4444;
+      --sr-accent: #10b981;
+      --sr-accent-text: #34d399;
+      --sr-accent-soft: rgba(16, 185, 129, 0.14);
+      --sr-accent-border: rgba(16, 185, 129, 0.38);
       --radius-sm: 8px;
       --radius-md: 12px;
       --radius-lg: 16px;
@@ -3308,11 +3312,427 @@
     .task-type-pill.is-video { background: #b45309; color: #ffffff; border: 1px solid #f59e0b; }
     .task-type-pill.is-tts { background: #be185d; color: #ffffff; border: 1px solid #ec4899; }
     .task-type-pill.is-cutout { background: #047857; color: #ffffff; border: 1px solid #10b981; }
+    .task-type-pill.is-upscale {
+      background: #065f46;
+      color: #ecfdf5;
+      border: 1px solid #10b981;
+    }
     [data-theme="light"] .task-type-pill.is-image { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
     [data-theme="light"] .task-type-pill.is-edit { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
     [data-theme="light"] .task-type-pill.is-video { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
     [data-theme="light"] .task-type-pill.is-tts { background: #fce7f3; color: #9d174d; border-color: #f9a8d4; }
     [data-theme="light"] .task-type-pill.is-cutout { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+    [data-theme="light"] .task-type-pill.is-upscale {
+      background: #d1fae5;
+      color: #065f46;
+      border-color: #34d399;
+    }
+    [data-theme="light"] {
+      --sr-accent: #059669;
+      --sr-accent-text: #047857;
+      --sr-accent-soft: rgba(5, 150, 105, 0.12);
+      --sr-accent-border: rgba(5, 150, 105, 0.36);
+    }
+
+    /* Kandinsky-SR Optical Refinement Controls */
+    .param-capsule-btn.is-sr-on {
+      border-color: var(--sr-accent-border);
+      background: var(--sr-accent-soft);
+      color: var(--sr-accent-text);
+    }
+    .sr-popover {
+      width: 336px;
+      max-width: calc(100vw - 24px);
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-1);
+      color: var(--text);
+      box-shadow: 0 20px 52px rgba(0, 0, 0, 0.48);
+      transform-origin: top left;
+    }
+    [data-theme="light"] .sr-popover {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, 0.14);
+      box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+    .sr-popover:is(:popover-open, .\:popover-open) {
+      animation: sr-fade-in 150ms ease-out both;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .sr-popover:is(:popover-open, .\:popover-open) {
+        animation: sr-grow 260ms ease-out both, sr-fade-in 150ms ease-out both;
+        animation: sr-grow 260ms linear(0, 0.45 15%, 1.06 38%, 0.98 62%, 1.01 80%, 1) both, sr-fade-in 150ms ease-out both;
+      }
+    }
+    @keyframes sr-grow {
+      from {
+        scale: 0.94;
+      }
+    }
+    @keyframes sr-fade-in {
+      from {
+        opacity: 0;
+      }
+    }
+    @supports (position-area: block-end) {
+      .sr-popover.is-anchored {
+        inset: auto;
+        margin: 6px 0 0 0;
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+    }
+    @supports not (position-area: block-end) {
+      .sr-popover.is-anchored {
+        position: fixed;
+      }
+    }
+    .sr-pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .sr-pop-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .sr-res-pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--sr-accent-soft);
+      color: var(--sr-accent-text);
+      border: 1px solid var(--sr-accent-border);
+    }
+    .sr-seg-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .sr-seg-bar.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .sr-seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 6px;
+      cursor: pointer;
+      transition: background 140ms ease-out, color 140ms ease-out, scale 120ms ease-out;
+    }
+    .sr-seg-btn:hover {
+      color: var(--text);
+      background: var(--surface-3);
+    }
+    .sr-seg-btn:active {
+      scale: 0.97;
+    }
+    .sr-seg-btn:focus-visible {
+      outline: 2px solid var(--sr-accent);
+      outline-offset: 2px;
+    }
+    .sr-seg-btn.active {
+      background: var(--sr-accent);
+      color: #ffffff;
+      border-color: var(--sr-accent);
+    }
+    .sr-slider-section {
+      margin-top: 12px;
+    }
+    .sr-slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+    .sr-slider-val {
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .sr-preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .sr-preset-chip {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-2);
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 6px;
+      cursor: pointer;
+      transition: background 130ms ease-out, border-color 130ms ease-out, scale 120ms ease-out;
+    }
+    .sr-preset-chip:hover {
+      color: var(--text);
+      border-color: var(--sr-accent-border);
+    }
+    .sr-preset-chip:active {
+      scale: 0.97;
+    }
+    .sr-preset-chip:focus-visible {
+      outline: 2px solid var(--sr-accent);
+      outline-offset: 2px;
+    }
+    .sr-preset-chip.active {
+      background: var(--sr-accent-soft);
+      border-color: var(--sr-accent);
+      color: var(--sr-accent-text);
+    }
+    input[type="range"].sr-range {
+      --slider-track-size: 6px;
+      --slider-thumb-size: 16px;
+      --slider-track-radius: 999px;
+      --slider-thumb-radius: 50%;
+      --slider-track-color: var(--surface-3);
+      --slider-fill-color: var(--sr-accent);
+      --slider-thumb-color: #ffffff;
+      --slider-direction: to right;
+      --attr-min: 0;
+      --attr-max: 8;
+      --control-value: 4;
+      --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
+      appearance: none;
+      inline-size: 100%;
+      block-size: 28px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    @supports not (opacity: progress(1, 0, 100)) {
+      input[type="range"].sr-range {
+        --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+      }
+    }
+    input[type="range"].sr-range::-webkit-slider-runnable-track {
+      block-size: var(--slider-track-size);
+      border: 0;
+      border-radius: var(--slider-track-radius);
+      background: linear-gradient(
+        var(--slider-direction),
+        var(--slider-fill-color) var(--slider-progress),
+        var(--slider-track-color) var(--slider-progress)
+      );
+    }
+    input[type="range"].sr-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      inline-size: var(--slider-thumb-size);
+      block-size: var(--slider-thumb-size);
+      margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+      border: 2px solid var(--sr-accent);
+      border-radius: var(--slider-thumb-radius);
+      background: var(--slider-thumb-color);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    input[type="range"].sr-range::-moz-range-track {
+      block-size: var(--slider-track-size);
+      border: 0;
+      border-radius: var(--slider-track-radius);
+      background: var(--slider-track-color);
+    }
+    input[type="range"].sr-range::-moz-range-progress {
+      block-size: var(--slider-track-size);
+      border-radius: var(--slider-track-radius);
+      background: var(--slider-fill-color);
+    }
+    input[type="range"].sr-range::-moz-range-thumb {
+      inline-size: var(--slider-thumb-size);
+      block-size: var(--slider-thumb-size);
+      border: 2px solid var(--sr-accent);
+      border-radius: var(--slider-thumb-radius);
+      background: var(--slider-thumb-color);
+    }
+    input[type="range"].sr-range:focus-visible {
+      outline: 2px solid var(--sr-accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+    .sr-pop-hint {
+      margin-top: 8px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-3);
+    }
+    .sr-pop-foot {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .btn.sr-primary {
+      background: var(--sr-accent);
+      border-color: var(--sr-accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .btn.sr-primary:hover {
+      filter: brightness(1.08);
+    }
+    .btn.sr-primary:active {
+      scale: 0.97;
+    }
+    .btn.sr-primary:focus-visible {
+      outline: 2px solid var(--sr-accent);
+      outline-offset: 2px;
+    }
+
+    /* Card In-Place Quick Upscale Button (mouse hover + keyboard focus-within + touch visible) */
+    .card-sr-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 6;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      background: rgba(11, 13, 18, 0.78);
+      backdrop-filter: blur(10px);
+      color: #ecfdf5;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 150ms ease-out, background 140ms ease-out, scale 120ms ease-out;
+    }
+    .card:hover .card-sr-btn,
+    .card:focus-within .card-sr-btn,
+    .card-sr-btn:focus-visible {
+      opacity: 1;
+    }
+    @media (hover: none) {
+      .card-sr-btn {
+        opacity: 1;
+      }
+    }
+    .card-sr-btn:hover {
+      background: rgba(16, 185, 129, 0.92);
+      color: #ffffff;
+    }
+    .card-sr-btn:active {
+      scale: 0.96;
+    }
+    .card-sr-btn:focus-visible {
+      outline: 2px solid #34d399;
+      outline-offset: 2px;
+    }
+    .card-sr-busy {
+      position: absolute;
+      inset: auto 8px 34px 8px;
+      z-index: 7;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(11, 13, 18, 0.86);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(52, 211, 153, 0.48);
+      color: #ecfdf5;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .card-sr-busy .sr-mini-spin {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 2px solid rgba(52, 211, 153, 0.3);
+      border-top-color: #34d399;
+      animation: spin 750ms linear infinite;
+      flex: 0 0 auto;
+    }
+
+    /* Lightbox In-Place SR Dock & Stage Progress Pill */
+    .viewer-sr-dock {
+      margin-top: 8px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--sr-accent-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .viewer-sr-dock.hidden {
+      display: none;
+    }
+    .viewer-sr-hud {
+      position: absolute;
+      bottom: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 28;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(11, 13, 18, 0.9);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(52, 211, 153, 0.5);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+    }
+    .viewer-sr-hud.hidden {
+      display: none;
+    }
+    .viewer-sr-hud .sr-mini-spin {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid rgba(52, 211, 153, 0.3);
+      border-top-color: #34d399;
+      animation: spin 750ms linear infinite;
+    }
+    .compare-wrap.is-zoom-2x img {
+      transform: scale(2);
+      transform-origin: var(--cmp-ox, 50%) var(--cmp-oy, 50%);
+    }
+    .toast-action-btn {
+      margin-left: 8px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .toast-action-btn:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
     .task-model-pill {
       background: var(--surface-2);
       color: var(--text);
@@ -5608,7 +6028,41 @@
                 <span id="img-cap-batch">1张</span>
                 <span class="cap-caret">▾</span>
               </button>
+              <button type="button" class="param-capsule-btn" id="create-sr-trigger" popovertarget="create-sr-popover" title="Kandinsky-ImageSR-2.0-Flash (2B) 生成后自动细节精修/超分（适配全系列生图模型）">
+                <span id="create-sr-cap-label">✦ 超分: 关</span>
+                <span class="cap-caret">▾</span>
+              </button>
               <span id="resolved-size-label" style="font-size:12px;font-weight:400;color:var(--text-3);">1024 × 1024</span>
+            </div>
+
+            <div id="create-sr-popover" popover="auto" class="sr-popover is-anchored" aria-label="生成后自动超分精修设置">
+              <div class="sr-pop-head">
+                <span class="sr-pop-title">Kandinsky SR 2B</span>
+                <span class="sr-res-pill" id="create-sr-res-preview">原尺寸直出</span>
+              </div>
+              <div class="sr-seg-bar" id="create-sr-scale-bar">
+                <button type="button" class="sr-seg-btn active" data-sr-scale="0">关闭</button>
+                <button type="button" class="sr-seg-btn" data-sr-scale="1">×1 细节精修</button>
+                <button type="button" class="sr-seg-btn" data-sr-scale="2">×2 超清放大</button>
+              </div>
+              <div class="sr-slider-section hidden" id="create-sr-creativity-wrap">
+                <div class="sr-slider-head">
+                  <label for="create-sr-creativity">细节纹理强度</label>
+                  <span class="sr-slider-val" id="create-sr-creativity-val">4 · 均衡</span>
+                </div>
+                <input type="range" id="create-sr-creativity" class="sr-range" min="0" max="8" step="1" value="4" aria-valuetext="4 · 均衡" />
+                <div class="sr-preset-row">
+                  <button type="button" class="sr-preset-chip" data-create-sr-preset="2">保守 2</button>
+                  <button type="button" class="sr-preset-chip active" data-create-sr-preset="4">均衡 4</button>
+                  <button type="button" class="sr-preset-chip" data-create-sr-preset="6">强纹理 6</button>
+                </div>
+              </div>
+              <div class="sr-pop-hint" id="create-sr-hint">
+                适配 Qwen / FLUX.3 / Z-Image / H3-Image 全模型。×1 去磨皮提发丝质感，×2 无缝两倍超清。
+              </div>
+              <div class="sr-pop-foot">
+                <button type="button" class="btn primary sm" popovertarget="create-sr-popover" popovertargetaction="hide">完成</button>
+              </div>
             </div>
             <div class="mobile-quick-spec-bar" id="mobile-quick-spec-bar" aria-label="常用画幅快捷切换">
               <button type="button" class="mobile-quick-chip active" data-quick-size="1024x1024">1K 1:1</button>
@@ -7068,6 +7522,35 @@
     </main>
   </div>
 
+  <!-- SHARED IN-PLACE GALLERY CARD UPSCALE POPOVER (ZERO JUMP TO CREATE) -->
+  <div id="card-sr-popover" popover="auto" class="sr-popover" aria-label="作品原地超分精修">
+    <div class="sr-pop-head">
+      <span class="sr-pop-title">✦ 原地超分精修</span>
+      <span class="sr-res-pill" id="card-sr-res-preview">—</span>
+    </div>
+    <div class="sr-seg-bar cols-2" id="card-sr-scale-bar">
+      <button type="button" class="sr-seg-btn" data-card-sr-scale="1">×1 细节精修</button>
+      <button type="button" class="sr-seg-btn active" data-card-sr-scale="2">×2 超清放大</button>
+    </div>
+    <div class="sr-slider-section">
+      <div class="sr-slider-head">
+        <label for="card-sr-creativity">细节纹理强度</label>
+        <span class="sr-slider-val" id="card-sr-creativity-val">4 · 均衡</span>
+      </div>
+      <input type="range" id="card-sr-creativity" class="sr-range" min="0" max="8" step="1" value="4" aria-valuetext="4 · 均衡" />
+      <div class="sr-preset-row">
+        <button type="button" class="sr-preset-chip" data-card-sr-preset="2">保守 2</button>
+        <button type="button" class="sr-preset-chip active" data-card-sr-preset="4">均衡 4</button>
+        <button type="button" class="sr-preset-chip" data-card-sr-preset="6">强纹理 6</button>
+      </div>
+    </div>
+    <div class="sr-pop-hint">留在当前页直接后台精修，不清空创作区参数，完成后可一键拉帘对比。</div>
+    <div class="sr-pop-foot">
+      <button type="button" class="btn ghost sm" popovertarget="card-sr-popover" popovertargetaction="hide">取消</button>
+      <button type="button" class="btn sr-primary sm" id="card-sr-run-btn">立即超分</button>
+    </div>
+  </div>
+
   <!-- LIGHTBOX VIEWER MODAL -->
   <div class="modal-bg" id="viewer-modal" role="dialog" aria-modal="true" aria-label="作品与任务详情">
     <div class="modal">
@@ -7076,7 +7559,8 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
         <div class="compare-toolbar hidden" id="compare-toolbar">
-          <button type="button" class="compare-btn" id="compare-toggle-btn">⚖️ 编辑前后对比</button>
+          <button type="button" class="compare-btn" id="compare-toggle-btn">⚖️ 前后拉帘对比</button>
+          <button type="button" class="compare-btn hidden" id="compare-zoom-btn" title="2× 局部同步放大，拖帘检验毛孔与发丝细节">🔍 2× 局部细节</button>
           <button type="button" class="compare-btn" id="viewer-orig-toggle-btn">🖼️ 看原图</button>
           <span id="compare-ref-pills" style="display:flex;gap:4px;"></span>
         </div>
@@ -7102,6 +7586,11 @@
         <button type="button" class="stage-nav next" id="viewer-next" title="下一张 (→)">›</button>
         <div class="stage-counter" id="viewer-counter" style="bottom:auto;top:14px;left:16px;transform:none;">1 / 1</div>
         <div class="viewer-filmstrip hidden" id="viewer-filmstrip"></div>
+        <div class="viewer-sr-hud hidden" id="viewer-sr-hud" role="status" aria-live="polite">
+          <span class="sr-mini-spin" aria-hidden="true"></span>
+          <span id="viewer-sr-hud-text">Kandinsky-SR 原地超分精修中…</span>
+          <button type="button" class="btn danger sm" id="viewer-sr-cancel-btn" style="padding:3px 10px;font-size:11.5px;">取消</button>
+        </div>
         <div class="viewer-zoom-hud" id="viewer-zoom-hud">
           <button type="button" id="zoom-out-btn" title="缩小 (-)">−</button>
           <button type="button" id="zoom-reset-btn" title="还原 100% (0 / 双击)">100%</button>
@@ -7126,6 +7615,33 @@
         </div>
 
         <div class="modal-actions">
+          <button type="button" class="btn sr-primary sm" id="viewer-sr-toggle" aria-expanded="false" aria-controls="viewer-sr-dock" style="width:100%;justify-content:center;">✦ 原地超分精修（不跳转创作区）</button>
+          <div class="viewer-sr-dock hidden" id="viewer-sr-dock">
+            <div class="sr-pop-head" style="margin-bottom:0;">
+              <span class="sr-pop-title">Kandinsky SR 2B</span>
+              <span class="sr-res-pill" id="viewer-sr-res-preview">—</span>
+            </div>
+            <div class="sr-seg-bar cols-2" id="viewer-sr-scale-bar">
+              <button type="button" class="sr-seg-btn" data-viewer-sr-scale="1">×1 细节精修</button>
+              <button type="button" class="sr-seg-btn active" data-viewer-sr-scale="2">×2 超清放大</button>
+            </div>
+            <div class="sr-slider-section" style="margin-top:2px;">
+              <div class="sr-slider-head">
+                <label for="viewer-sr-creativity">细节强度</label>
+                <span class="sr-slider-val" id="viewer-sr-creativity-val">4 · 均衡</span>
+              </div>
+              <input type="range" id="viewer-sr-creativity" class="sr-range" min="0" max="8" step="1" value="4" aria-valuetext="4 · 均衡" />
+              <div class="sr-preset-row">
+                <button type="button" class="sr-preset-chip" data-viewer-sr-preset="2">保守 2</button>
+                <button type="button" class="sr-preset-chip active" data-viewer-sr-preset="4">均衡 4</button>
+                <button type="button" class="sr-preset-chip" data-viewer-sr-preset="6">强纹理 6</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;">
+              <span style="font-size:11px;color:var(--text-3);">完成后自动切前后拉帘对比</span>
+              <button type="button" class="btn sr-primary sm" id="viewer-sr-run-btn">开始原地超分</button>
+            </div>
+          </div>
           <div class="viewer-primary-actions">
             <button type="button" class="btn primary sm" id="viewer-reuse">复现参数</button>
             <button type="button" class="btn ghost sm" id="viewer-send-edit">发送到编辑</button>
@@ -7273,13 +7789,26 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
     }[c]));
 
-    function toast(msg, kind = "ok") {
+    function toast(msg, kind = "ok", action = null) {
       const el = document.createElement("div");
       el.className = `toast ${kind}`;
       if (kind === "err") el.setAttribute("role", "alert");
-      el.textContent = msg;
+      const span = document.createElement("span");
+      span.textContent = msg;
+      el.appendChild(span);
+      if (action && action.label && typeof action.onClick === "function") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "toast-action-btn";
+        btn.textContent = action.label;
+        btn.onclick = () => {
+          el.remove();
+          action.onClick();
+        };
+        el.appendChild(btn);
+      }
       $("toasts").appendChild(el);
-      setTimeout(() => el.remove(), 3200);
+      setTimeout(() => el.remove(), action ? 7500 : 3200);
     }
 
     const VALID_VIEWS = ["create", "3dbox", "video", "tts", "cutout", "works", "tasks", "assets", "models", "settings", "dashboard", "nodes", "docs"];
@@ -7955,6 +8484,8 @@
           }
         }
         state.videoAvailable = Boolean(d.videoAvailable);
+        state.upscaleAvailable = Boolean(d.upscaleAvailable);
+        if (typeof window.__syncCreateSrUi === "function") window.__syncCreateSrUi();
         const vidBadge = $("vid-status-badge");
         if (vidBadge) {
           if (d.desktopMode) {
@@ -8100,6 +8631,9 @@
       if (src === "cutout" || model.includes("birefnet") || model.includes("cutout")) {
         return { kind: "cutout", group: "cutout", label: "✂️ 抠图", cls: "is-cutout" };
       }
+      if (src === "upscale" || model.includes("kandinsky-sr")) {
+        return { kind: "upscale", group: "image", label: "✦ 超分", cls: "is-upscale" };
+      }
       if (src === "video" || model.includes("video") || isVideoFile(firstFile)) {
         return { kind: "video", group: "video", label: "🎬 视频", cls: "is-video" };
       }
@@ -8132,17 +8666,37 @@
       const nodeName = extractNodeName(item, meta);
       const isVid = isVideoFile(file);
       const isVsr2x = /relayvsr|vsr2x/i.test(String(item.backend || meta?.backend || ""));
+      const isSrImg = item.source === "upscale" || /kandinsky-sr|ksr_x/i.test(String(item.backend || meta?.backend || ""));
+      const srScaleTag = /x4|ksr_x4/i.test(String(file) + String(item.backend || ""))
+        ? "×4"
+        : /x1|ksr_x1/i.test(String(file) + String(item.backend || ""))
+          ? "×1"
+          : "×2";
       const mediaUrl = `/files/${encodeURIComponent(file)}`;
       const thumbUrl = `/files/thumb/${encodeURIComponent(file)}`;
       const mediaHtml = isVid
         ? `<img src="${thumbUrl}" loading="lazy" decoding="async" alt="video" style="width:100%;height:100%;object-fit:cover;display:block;background:#0e1117;" onerror="this.style.opacity='0'" /><span class="card-play-badge">▶</span>`
         : `<img src="${mediaUrl}" loading="lazy" decoding="async" />`;
+      const activeSrStatus = window.__activeCardUpscales?.get(file) || null;
+      const srBtnHtml = !isVid && state.upscaleAvailable !== false && !activeSrStatus
+        ? `<button type="button" class="card-sr-btn" title="原地超分精修（不跳转创作区）" aria-label="原地超分精修">✦ 超分</button>`
+        : "";
+      const srBusyHtml = activeSrStatus
+        ? `<div class="card-sr-busy"><span class="sr-mini-spin" aria-hidden="true"></span><span>${esc(activeSrStatus)}</span></div>`
+        : "";
+      const tlBadge = isVid
+        ? (isVsr2x ? "🎬 VSR 2x" : "🎬 video")
+        : isSrImg
+          ? `✦ SR ${srScaleTag}`
+          : esc(item.source);
       const el = document.createElement("div");
       el.className = "card";
       el.innerHTML = `
         <div class="card-img-wrap">
           ${mediaHtml}
-          <span class="tag tl">${isVid ? (isVsr2x ? "🎬 VSR 2x" : "🎬 video") : esc(item.source)}</span>
+          <span class="tag tl"${isSrImg ? ' style="background:rgba(6,95,70,0.9);color:#ecfdf5;border:1px solid rgba(52,211,153,0.45);"' : ""}>${tlBadge}</span>
+          ${srBtnHtml}
+          ${srBusyHtml}
           ${batchBadge}
           <span class="tag br">${esc(fmtSec(meta.timings?.totalMs))}</span>
         </div>
@@ -8156,6 +8710,13 @@
         </div>
       `;
       el.querySelector(".card-prompt").textContent = item.prompt;
+      const srBtn = el.querySelector(".card-sr-btn");
+      if (srBtn) {
+        srBtn.onclick = (e) => {
+          e.stopPropagation();
+          window.__openCardSrPopover?.(srBtn, item, file);
+        };
+      }
       el.onclick = () => openViewerAt(flatIdx);
       return el;
     }
@@ -8875,6 +9436,20 @@
         origBtn.textContent = state.viewingOriginal && !state.compareActive ? "✨ 看成图" : "🖼️ 看原图";
       }
       $("compare-toggle-btn").classList.toggle("active", state.compareActive);
+      const cmpZoomBtn = $("compare-zoom-btn");
+      if (cmpZoomBtn) {
+        cmpZoomBtn.classList.toggle("hidden", !state.compareActive);
+        if (!state.compareActive) {
+          state.compareZoom2x = false;
+          cmpZoomBtn.classList.remove("active");
+          $("compare-wrap").classList.remove("is-zoom-2x");
+        }
+      }
+      const isSrRecord = cur?.item?.source === "upscale";
+      const beforeTag = $("compare-wrap")?.querySelector(".compare-tag.before");
+      const afterTag = $("compare-wrap")?.querySelector(".compare-tag.after");
+      if (beforeTag) beforeTag.textContent = isSrRecord ? "原图 Before" : "原图 Before";
+      if (afterTag) afterTag.textContent = isSrRecord ? `✦ 超分后 ${Number(cur.item.width || 0)}×${Number(cur.item.height || 0)}` : "编辑后 After";
       $("viewer-img").classList.toggle("hidden", state.compareActive);
       $("compare-wrap").classList.toggle("hidden", !state.compareActive);
       $("viewer-zoom-hud").classList.toggle("hidden", state.compareActive);
@@ -8952,6 +9527,8 @@
         $("viewer-zoom-hud").classList.add("video-mode");
         $("viewer-send-edit").classList.add("hidden");
         $("viewer-send-cutout").classList.add("hidden");
+        $("viewer-sr-toggle")?.classList.add("hidden");
+        $("viewer-sr-dock")?.classList.add("hidden");
         vidEl.classList.remove("hidden");
         vidEl.src = imgUrl;
         try { vidEl.play().catch(() => {}); } catch {}
@@ -8962,6 +9539,8 @@
         $("viewer-zoom-hud").classList.remove("hidden", "video-mode");
         $("viewer-send-edit").classList.remove("hidden");
         $("viewer-send-cutout").classList.remove("hidden");
+        $("viewer-sr-toggle")?.classList.toggle("hidden", state.upscaleAvailable === false);
+        if (typeof window.__syncViewerSrRes === "function") window.__syncViewerSrRes(item);
         imgEl.src = imgUrl;
       }
       $("viewer-download").href = imgUrl;
@@ -9243,6 +9822,8 @@
       $("viewer-fav-btn").classList.add("hidden");
       $("viewer-send-edit").classList.add("hidden");
       $("viewer-send-cutout").classList.add("hidden");
+      $("viewer-sr-toggle")?.classList.add("hidden");
+      $("viewer-sr-dock")?.classList.add("hidden");
       $("viewer-download").classList.add("hidden");
 
       const modal = $("viewer-modal").querySelector(".modal");
@@ -10946,6 +11527,10 @@
             fd.append("lora_path", job.loraPath);
             if (job.loraScale != null) fd.append("lora_scale", String(job.loraScale));
           }
+          if (job.srScale && job.srScale > 0) {
+            fd.append("sr_scale", String(job.srScale));
+            fd.append("sr_creativity", String(job.srCreativity ?? 4));
+          }
           res = await fetch("/v1/images/edits", {
             method: "POST",
             headers: { "X-Client-Source": "studio" },
@@ -10964,6 +11549,8 @@
               background: job.transparentBg ? "transparent" : undefined,
               lora_path: job.loraPath || undefined,
               lora_scale: job.loraPath && job.loraScale != null ? job.loraScale : undefined,
+              sr_scale: job.srScale && job.srScale > 0 ? job.srScale : undefined,
+              sr_creativity: job.srScale && job.srScale > 0 ? (job.srCreativity ?? 4) : undefined,
               size: job.size,
               n: job.n,
               stream: true,
@@ -11007,7 +11594,12 @@
             } catch {
               return;
             }
-            if (evtName === "image_generation.completed" || evtName === "image_edit.completed") {
+            if (evtName === "image_generation.progress" || evtName === "image_edit.progress") {
+              if (payload.message) {
+                job.stageText = payload.message;
+                renderAll();
+              }
+            } else if (evtName === "image_generation.completed" || evtName === "image_edit.completed") {
               completedCount++;
               const itemDur = fmtSec(payload.usage?.timings_ms?.totalMs);
               if (job.n > 1 && completedCount < job.n) {
@@ -11107,6 +11699,9 @@
         ? `${state.controlFile.name}:${state.controlFile.size}:${controlScale}`
         : "";
       const loraSig = loraPath ? `${loraPath}:${loraScale ?? ""}` : "";
+      const srScale = Number(state.createSrScale || 0);
+      const srCreativity = Number(state.createSrCreativity ?? 4);
+      const srSig = srScale > 0 ? `sr:${srScale}:${srCreativity}` : "";
       const submitSig = JSON.stringify([
         selectedModel || "",
         prompt,
@@ -11119,6 +11714,7 @@
         refSig,
         ctrlSig,
         loraSig,
+        srSig,
       ]);
       const now = Date.now();
       if (submitSig === lastSubmitSig && now - lastSubmitAt < DUP_SUBMIT_WINDOW_MS) {
@@ -11150,6 +11746,8 @@
         controlScale,
         loraPath,
         loraScale,
+        srScale,
+        srCreativity,
         partialFiles: [],
         stageText: state.pendingGenerations.length === 0 ? "正在推理生成中..." : "已加入队列等待执行...",
         createdAt: now,
@@ -16306,6 +16904,410 @@ console.log(speech.url, speech.duration_ms);`,
       });
 
       updateModeUI();
+    })();
+
+    // =========================================================================
+    // Kandinsky-ImageSR-2.0-Flash (2B) — Creation & In-Place Gallery/Lightbox SR
+    // =========================================================================
+    (() => {
+      const CREATIVITY_LABELS = [
+        "0 · 极保守",
+        "1 · 很保守",
+        "2 · 保守",
+        "3 · 轻精修",
+        "4 · 均衡",
+        "5 · 偏锐利",
+        "6 · 强纹理",
+        "7 · 高重建",
+        "8 · 极致",
+      ];
+
+      function srCreativityText(v) {
+        const idx = Math.max(0, Math.min(8, Math.round(Number(v) || 0)));
+        return CREATIVITY_LABELS[idx] || String(idx);
+      }
+
+      function syncSrRangeSlider(inputEl, outputEl, presetSelector, val) {
+        if (!inputEl) return;
+        const clamped = Math.max(0, Math.min(8, Math.round(Number(val) ?? 4)));
+        inputEl.value = String(clamped);
+        inputEl.style.setProperty("--attr-min", inputEl.min || "0");
+        inputEl.style.setProperty("--attr-max", inputEl.max || "8");
+        inputEl.style.setProperty("--control-value", String(clamped));
+        const txt = srCreativityText(clamped);
+        inputEl.setAttribute("aria-valuetext", txt);
+        if (outputEl) outputEl.textContent = txt;
+        if (presetSelector) {
+          document.querySelectorAll(presetSelector).forEach((btn) => {
+            const pv = Number(btn.dataset.createSrPreset ?? btn.dataset.cardSrPreset ?? btn.dataset.viewerSrPreset);
+            btn.classList.toggle("active", pv === clamped);
+          });
+        }
+      }
+
+      // 1. Creation Panel Post-SR Capsule (applies to ALL image models)
+      state.createSrScale = 0;
+      state.createSrCreativity = 4;
+
+      function getCurrentCreateSize() {
+        const lbl = ($("resolved-size-label")?.textContent || "").trim();
+        const m = /(\d+)\s*[×x]\s*(\d+)/i.exec(lbl);
+        if (m) return { w: Number(m[1]), h: Number(m[2]) };
+        const raw = ($("size-select")?.value || "1024x1024").split("x");
+        return { w: Number(raw[0]) || 1024, h: Number(raw[1]) || 1024 };
+      }
+
+      function syncCreateSrUi() {
+        const trigger = $("create-sr-trigger");
+        const label = $("create-sr-cap-label");
+        const preview = $("create-sr-res-preview");
+        const crWrap = $("create-sr-creativity-wrap");
+        const hint = $("create-sr-hint");
+        const sc = Number(state.createSrScale || 0);
+        const cr = Number(state.createSrCreativity ?? 4);
+        const { w, h } = getCurrentCreateSize();
+
+        if (trigger) {
+          trigger.classList.toggle("is-sr-on", sc > 0);
+          trigger.classList.toggle("hidden", state.upscaleAvailable === false);
+        }
+        if (label) {
+          label.textContent = sc === 0 ? "✦ 超分: 关" : sc === 1 ? `✦ 精修 ×1 · ${cr}` : `✦ 超分 ×2 · ${cr}`;
+        }
+        if (preview) {
+          preview.textContent = sc === 0 ? "原尺寸直出" : `${w}×${h} → ${w * sc}×${h * sc}`;
+        }
+        if (crWrap) crWrap.classList.toggle("hidden", sc === 0);
+        document.querySelectorAll("#create-sr-scale-bar [data-sr-scale]").forEach((b) => {
+          b.classList.toggle("active", Number(b.dataset.srScale) === sc);
+        });
+        syncSrRangeSlider($("create-sr-creativity"), $("create-sr-creativity-val"), "[data-create-sr-preset]", cr);
+        if (hint && state.upscaleAvailable === false) {
+          hint.textContent = "当前暂无在线 Kandinsky-SR 节点";
+        }
+      }
+      window.__syncCreateSrUi = syncCreateSrUi;
+
+      // Fallback positioning when CSS Anchor Positioning (`position-area`) is unavailable
+      const createSrPop = $("create-sr-popover");
+      const createSrBtn = $("create-sr-trigger");
+      if (createSrPop && createSrBtn && !CSS.supports("position-area: block-end")) {
+        createSrPop.addEventListener("beforetoggle", (ev) => {
+          if (ev.newState !== "open") return;
+          const r = createSrBtn.getBoundingClientRect();
+          const popW = 312;
+          const left = Math.max(12, Math.min(window.innerWidth - popW - 12, r.left));
+          const top = Math.min(window.innerHeight - 280, r.bottom + 6);
+          createSrPop.style.left = `${Math.round(left)}px`;
+          createSrPop.style.top = `${Math.round(Math.max(12, top))}px`;
+          createSrPop.style.margin = "0";
+        });
+      }
+
+      document.querySelectorAll("#create-sr-scale-bar [data-sr-scale]").forEach((btn) => {
+        btn.onclick = () => {
+          state.createSrScale = Number(btn.dataset.srScale) || 0;
+          syncCreateSrUi();
+        };
+      });
+      $("create-sr-creativity")?.addEventListener("input", (e) => {
+        state.createSrCreativity = Number(e.target.value);
+        syncCreateSrUi();
+      });
+      document.querySelectorAll("[data-create-sr-preset]").forEach((btn) => {
+        btn.onclick = () => {
+          state.createSrCreativity = Number(btn.dataset.createSrPreset);
+          syncCreateSrUi();
+        };
+      });
+      // Re-sync resolution preview whenever resolved-size-label changes
+      const sizeLblNode = $("resolved-size-label");
+      if (sizeLblNode && typeof MutationObserver !== "undefined") {
+        new MutationObserver(() => syncCreateSrUi()).observe(sizeLblNode, { childList: true, characterData: true, subtree: true });
+      }
+      syncCreateSrUi();
+
+      // Helper: Open a specific upscaled record directly in Before/After Split-Curtain Compare Mode
+      async function openUpscaledInCompare(historyId, fileName) {
+        await loadHistory($("search-input")?.value || "");
+        const idx = state.flatGallery.findIndex(
+          (e) => (historyId && e.item.id === historyId) || (fileName && e.file === fileName)
+        );
+        if (idx >= 0) {
+          openViewerAt(idx);
+          const cur = state.flatGallery[idx];
+          if (cur?.item?.refFiles?.length > 0) {
+            state.compareActive = true;
+            state.viewingOriginal = false;
+            state.comparePos = 50;
+            updateCompareView();
+          }
+        }
+      }
+
+      // 2. Gallery Card In-Place Quick Upscale Popover (ZERO jump to Creation panel!)
+      window.__activeCardUpscales = new Map();
+      const cardPop = $("card-sr-popover");
+      const cardSrState = { item: null, file: null, scale: 2, creativity: 4, anchorBtn: null };
+
+      function syncCardSrUi() {
+        const w = Number(cardSrState.item?.width || 0);
+        const h = Number(cardSrState.item?.height || 0);
+        const sc = cardSrState.scale;
+        const preview = $("card-sr-res-preview");
+        if (preview) {
+          preview.textContent = w > 0 && h > 0 ? `${w}×${h} → ${w * sc}×${h * sc}` : (sc === 1 ? "原尺寸精修" : `×${sc} 超清`);
+        }
+        document.querySelectorAll("#card-sr-scale-bar [data-card-sr-scale]").forEach((b) => {
+          b.classList.toggle("active", Number(b.dataset.cardSrScale) === sc);
+        });
+        syncSrRangeSlider($("card-sr-creativity"), $("card-sr-creativity-val"), "[data-card-sr-preset]", cardSrState.creativity);
+      }
+
+      window.__openCardSrPopover = (anchorBtn, item, file) => {
+        if (!cardPop) return;
+        cardSrState.item = item;
+        cardSrState.file = file;
+        cardSrState.anchorBtn = anchorBtn;
+        syncCardSrUi();
+
+        // Position cleanly near the card trigger button, flipping when near viewport edges
+        const rect = anchorBtn.getBoundingClientRect();
+        const popW = Math.min(312, window.innerWidth - 24);
+        const popH = 278;
+        let left = rect.right - popW;
+        if (left < 12) left = Math.max(12, rect.left);
+        if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+        let top = rect.bottom + 8;
+        if (top + popH > window.innerHeight - 12) {
+          top = Math.max(12, rect.top - popH - 8);
+        }
+        cardPop.style.position = "fixed";
+        cardPop.style.left = `${Math.round(left)}px`;
+        cardPop.style.top = `${Math.round(top)}px`;
+        cardPop.style.margin = "0";
+        cardPop.style.inset = `${Math.round(top)}px auto auto ${Math.round(left)}px`;
+        try {
+          if (cardPop.matches(":popover-open")) cardPop.hidePopover();
+          cardPop.showPopover();
+        } catch {
+          cardPop.setAttribute("open", "");
+        }
+      };
+
+      document.querySelectorAll("#card-sr-scale-bar [data-card-sr-scale]").forEach((btn) => {
+        btn.onclick = () => {
+          cardSrState.scale = Number(btn.dataset.cardSrScale) || 2;
+          syncCardSrUi();
+        };
+      });
+      $("card-sr-creativity")?.addEventListener("input", (e) => {
+        cardSrState.creativity = Number(e.target.value);
+        syncCardSrUi();
+      });
+      document.querySelectorAll("[data-card-sr-preset]").forEach((btn) => {
+        btn.onclick = () => {
+          cardSrState.creativity = Number(btn.dataset.cardSrPreset);
+          syncCardSrUi();
+        };
+      });
+
+      $("card-sr-run-btn")?.addEventListener("click", async () => {
+        const { item, file, scale, creativity } = cardSrState;
+        if (!file) return;
+        try { cardPop?.hidePopover(); } catch {}
+
+        window.__activeCardUpscales.set(file, `超分 ×${scale} 精修中…`);
+        renderAll();
+        toast(`已开始原地超分（×${scale} · 强度 ${creativity}），可继续浏览作品`);
+
+        try {
+          const res = await fetch("/v1/images/upscale", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              image_url: `/files/${encodeURIComponent(file)}`,
+              scale,
+              creativity,
+              output_format: "png",
+              response_format: "url",
+              parent_id: item?.id || undefined,
+              prompt: item?.prompt || undefined,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error?.message || `超分失败 (HTTP ${res.status})`);
+          }
+          const outItem = data.data?.[0];
+          const sizeStr = outItem?.width && outItem?.height ? `${outItem.width}×${outItem.height}` : `×${scale}`;
+          window.__activeCardUpscales.delete(file);
+          await loadHistory($("search-input")?.value || "");
+          toast(`✦ 超分完成（${sizeStr}）`, "ok", {
+            label: "查看前后对比",
+            onClick: () => {
+              void openUpscaledInCompare(data.history_id, outItem?.file);
+            },
+          });
+        } catch (err) {
+          window.__activeCardUpscales.delete(file);
+          renderAll();
+          toast(`超分失败：${err.message || err}`, "err");
+        }
+      });
+
+      // 3. Lightbox In-Place Optical Refinement Dock (ZERO jump, auto-switches to Before/After Curtain!)
+      const viewerSrState = { scale: 2, creativity: 4, busy: false, abort: null, historyId: null };
+
+      function syncViewerSrUi(itemOverride) {
+        const cur = itemOverride ? { item: itemOverride } : getActiveViewerContext();
+        const w = Number(cur?.item?.width || 0);
+        const h = Number(cur?.item?.height || 0);
+        const sc = viewerSrState.scale;
+        const preview = $("viewer-sr-res-preview");
+        if (preview) {
+          preview.textContent = w > 0 && h > 0 ? `${w}×${h} → ${w * sc}×${h * sc}` : (sc === 1 ? "原尺寸精修" : `×${sc} 超清`);
+        }
+        document.querySelectorAll("#viewer-sr-scale-bar [data-viewer-sr-scale]").forEach((b) => {
+          b.classList.toggle("active", Number(b.dataset.viewerSrScale) === sc);
+        });
+        syncSrRangeSlider($("viewer-sr-creativity"), $("viewer-sr-creativity-val"), "[data-viewer-sr-preset]", viewerSrState.creativity);
+      }
+      window.__syncViewerSrRes = syncViewerSrUi;
+
+      $("viewer-sr-toggle")?.addEventListener("click", () => {
+        const dock = $("viewer-sr-dock");
+        const btn = $("viewer-sr-toggle");
+        if (!dock || !btn) return;
+        const willOpen = dock.classList.contains("hidden");
+        dock.classList.toggle("hidden", !willOpen);
+        btn.setAttribute("aria-expanded", String(willOpen));
+        if (willOpen) syncViewerSrUi();
+      });
+
+      document.querySelectorAll("#viewer-sr-scale-bar [data-viewer-sr-scale]").forEach((btn) => {
+        btn.onclick = () => {
+          viewerSrState.scale = Number(btn.dataset.viewerSrScale) || 2;
+          syncViewerSrUi();
+        };
+      });
+      $("viewer-sr-creativity")?.addEventListener("input", (e) => {
+        viewerSrState.creativity = Number(e.target.value);
+        syncViewerSrUi();
+      });
+      document.querySelectorAll("[data-viewer-sr-preset]").forEach((btn) => {
+        btn.onclick = () => {
+          viewerSrState.creativity = Number(btn.dataset.viewerSrPreset);
+          syncViewerSrUi();
+        };
+      });
+
+      $("viewer-sr-cancel-btn")?.addEventListener("click", () => {
+        if (viewerSrState.abort) viewerSrState.abort.abort();
+        if (viewerSrState.historyId) {
+          fetch(`/api/jobs/${encodeURIComponent(viewerSrState.historyId)}/cancel`, { method: "POST" }).catch(() => {});
+        }
+      });
+
+      $("viewer-sr-run-btn")?.addEventListener("click", async () => {
+        if (viewerSrState.busy) return;
+        const ctx = getActiveViewerContext();
+        if (!ctx?.file || isVideoFile(ctx.file)) return;
+
+        const { scale, creativity } = viewerSrState;
+        const ac = new AbortController();
+        viewerSrState.busy = true;
+        viewerSrState.abort = ac;
+        viewerSrState.historyId = null;
+
+        const runBtn = $("viewer-sr-run-btn");
+        const hud = $("viewer-sr-hud");
+        const hudText = $("viewer-sr-hud-text");
+        if (runBtn) {
+          runBtn.disabled = true;
+          runBtn.textContent = "超分中…";
+        }
+        if (hud) hud.classList.remove("hidden");
+        if (hudText) hudText.textContent = `Kandinsky-SR ×${scale} 原地精修中（保留当前画面）…`;
+
+        // Gentle stage status hints while waiting for HTTP response
+        const stageTimers = [
+          setTimeout(() => { if (viewerSrState.busy && hudText) hudText.textContent = `DiT 47层细节精修中 (×${scale} · 强度 ${creativity})…`; }, 2200),
+          setTimeout(() => { if (viewerSrState.busy && hudText) hudText.textContent = `VAE 高清解码与小波校色中…`; }, scale === 1 ? 8000 : 18000),
+        ];
+
+        try {
+          const res = await fetch("/v1/images/upscale", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: ac.signal,
+            body: JSON.stringify({
+              image_url: `/files/${encodeURIComponent(ctx.file)}`,
+              scale,
+              creativity,
+              output_format: "png",
+              response_format: "url",
+              parent_id: ctx.item?.id || undefined,
+              prompt: ctx.item?.prompt || undefined,
+            }),
+          });
+          viewerSrState.historyId = res.headers.get("X-History-Id");
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error?.message || `超分失败 (HTTP ${res.status})`);
+          }
+          const outItem = data.data?.[0];
+          $("viewer-sr-dock")?.classList.add("hidden");
+          $("viewer-sr-toggle")?.setAttribute("aria-expanded", "false");
+
+          // Seamlessly switch Lightbox in-place to the new upscaled result + Split-Curtain Compare Mode!
+          await openUpscaledInCompare(data.history_id, outItem?.file);
+          const sizeStr = outItem?.width && outItem?.height ? `${outItem.width}×${outItem.height}` : `×${scale}`;
+          const sec = outItem?.timings?.totalMs ? ` · ${(outItem.timings.totalMs / 1000).toFixed(1)}s` : "";
+          toast(`✦ 原地超分完成（${sizeStr}${sec}），拖动拉帘对比毛孔与发丝细节`);
+        } catch (err) {
+          if (ac.signal.aborted || String(err?.name) === "AbortError") {
+            toast("已取消原地超分", "ok");
+          } else {
+            toast(`原地超分失败：${err.message || err}`, "err");
+          }
+        } finally {
+          stageTimers.forEach((t) => clearTimeout(t));
+          viewerSrState.busy = false;
+          viewerSrState.abort = null;
+          viewerSrState.historyId = null;
+          if (runBtn) {
+            runBtn.disabled = false;
+            runBtn.textContent = "开始原地超分";
+          }
+          if (hud) hud.classList.add("hidden");
+        }
+      });
+
+      // 4. 2× Local Detail Sync Zoom inside Before/After Compare Mode
+      const cmpZoomBtn = $("compare-zoom-btn");
+      const cmpWrap = $("compare-wrap");
+      if (cmpZoomBtn && cmpWrap) {
+        cmpZoomBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.compareZoom2x = !state.compareZoom2x;
+          cmpZoomBtn.classList.toggle("active", state.compareZoom2x);
+          cmpWrap.classList.toggle("is-zoom-2x", state.compareZoom2x);
+          if (!state.compareZoom2x) {
+            cmpWrap.style.removeProperty("--cmp-ox");
+            cmpWrap.style.removeProperty("--cmp-oy");
+          }
+        });
+        cmpWrap.addEventListener("pointermove", (e) => {
+          if (!state.compareZoom2x || !state.compareActive) return;
+          const rect = cmpWrap.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          const ox = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+          const oy = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+          cmpWrap.style.setProperty("--cmp-ox", `${ox.toFixed(1)}%`);
+          cmpWrap.style.setProperty("--cmp-oy", `${oy.toFixed(1)}%`);
+        });
+      }
     })();
   </script>
 

@@ -209,6 +209,20 @@ export function buildOpenApiSpec(
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2, description: "ControlNet strength (0.7~1.0 recommended for clay/white-model renders)" },
                     lora_path: loraPathSchema,
                     lora_scale: loraScaleSchema,
+                    sr_scale: {
+                      type: "integer",
+                      enum: [1, 2],
+                      description:
+                        "Optional Kandinsky-ImageSR-2.0-Flash (2B) post-refinement applied automatically after generation (works across all models: Qwen-Image-2.1, FLUX.3 Klein, Z-Image, H3-Image). Use 1 for native-resolution anti-plastic micro-texture refinement (skin pores, hair strands, fabric), or 2 for 2× HD upscaling.",
+                    },
+                    sr_creativity: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 8,
+                      default: 4,
+                      description:
+                        "Kandinsky-SR detail creativity level (0..8, default 4). 0-2 conservative/faithful, 3-4 balanced studio sharpness (recommended), 5-6 richer organic skin/hair/linen texture, 7-8 strong detail synthesis.",
+                    },
                     background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto", description: "Set 'transparent' for native 32-bit RGBA PNG/WebP output" },
                     stream: { type: "boolean", default: false, description: "Enable SSE incremental image streaming" },
                     response_format: { type: "string", enum: ["url", "b64_json"], default: "b64_json" },
@@ -267,6 +281,20 @@ export function buildOpenApiSpec(
                     control_scale: { type: "number", default: 1.0, minimum: 0, maximum: 2 },
                     lora_path: loraPathSchema,
                     lora_scale: loraScaleSchema,
+                    sr_scale: {
+                      type: "integer",
+                      enum: [1, 2],
+                      description:
+                        "Optional Kandinsky-ImageSR-2.0-Flash (2B) post-refinement applied automatically after generation (works across all models: Qwen-Image-2.1, FLUX.3 Klein, Z-Image, H3-Image). Use 1 for native-resolution anti-plastic micro-texture refinement (skin pores, hair strands, fabric), or 2 for 2× HD upscaling.",
+                    },
+                    sr_creativity: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 8,
+                      default: 4,
+                      description:
+                        "Kandinsky-SR detail creativity level (0..8, default 4). 0-2 conservative/faithful, 3-4 balanced studio sharpness (recommended), 5-6 richer organic skin/hair/linen texture, 7-8 strong detail synthesis.",
+                    },
                     background: { type: "string", enum: ["auto", "opaque", "transparent"], default: "auto" },
                     resolution: {
                       type: "string",
@@ -1189,6 +1217,71 @@ export function buildOpenApiSpec(
           summary: "Unload resident VRAM models on a specific GPU worker",
           parameters: [{ name: "workerId", in: "path", required: true, schema: { type: "string" } }],
           responses: { "200": { description: "Unload dispatched" } },
+        },
+      },
+      "/v1/images/upscale": {
+        post: {
+          tags: ["Images"],
+          summary:
+            "Upscale or refine micro-details of any image with Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ, model-agnostic, prompt-free 1-step)",
+          description:
+            "Prompt-free 1-step optical detail refinement & super-resolution using Kandinsky-ImageSR-2.0-Flash (2B). Works on outputs from any generator (Qwen-Image-2.1, FLUX.3 Klein, Z-Image, H3-Image) or any uploaded photo. Use scale=1 to remove AI smoothness and sharpen eyes/hair/skin/fabric at native resolution, or scale=2/4 for crisp upscaling with 5-level wavelet color preservation. Pass image_url='/files/<filename>' to refine existing Studio works with zero re-upload.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["image_url"],
+                  properties: {
+                    image_url: {
+                      type: "string",
+                      description:
+                        "Source image path ('/files/<name>', '/files/refs/<name>', 'asset:<id>') or data/http(s) URL",
+                    },
+                    scale: {
+                      type: "integer",
+                      enum: [1, 2, 4],
+                      default: 2,
+                      description: "1 = native-resolution micro-detail refinement, 2 = 2× HD upscale (recommended), 4 = 4× upscale",
+                    },
+                    creativity: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 8,
+                      default: 4,
+                      description: "Detail strength (0-2 conservative, 3-4 balanced, 5-6 strong texture, 7-8 max synthesis)",
+                    },
+                    output_format: { type: "string", enum: ["png", "jpeg", "webp"], default: "png" },
+                    response_format: { type: "string", enum: ["url", "b64_json", "binary"], default: "url" },
+                    parent_id: {
+                      type: "string",
+                      description: "Optional Studio history record ID to inherit prompt metadata cleanly",
+                    },
+                  },
+                },
+              },
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    image: { type: "string", format: "binary", description: "Source PNG/JPEG/WebP file" },
+                    image_url: { type: "string", description: "Alternative server image path or URL" },
+                    scale: { type: "integer", enum: [1, 2, 4], default: 2 },
+                    creativity: { type: "integer", minimum: 0, maximum: 8, default: 4 },
+                    output_format: { type: "string", enum: ["png", "jpeg", "webp"], default: "png" },
+                    response_format: { type: "string", enum: ["url", "b64_json", "binary"], default: "url" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Upscaled image URL/base64 + timings + history_id (or raw binary when response_format=binary)",
+            },
+            "503": { description: "No Kandinsky-SR capable GPU worker is online" },
+          },
         },
       },
       "/v1/images/cutout": {

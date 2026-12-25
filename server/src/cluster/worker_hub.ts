@@ -18,6 +18,9 @@ import type {
   GenerateOptions,
   GenerateResult,
   StageTimings,
+  UpscaleOptions,
+  UpscaleProgressEvent,
+  UpscaleResult,
 } from "../types";
 import {
   decodeEnvelope,
@@ -37,6 +40,11 @@ import {
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
+  type UpscaleCancelHeader,
+  type UpscaleDispatchHeader,
+  type UpscaleErrorHeader,
+  type UpscaleProgressHeader,
+  type UpscaleResultHeader,
   type VideoCancelHeader,
   type VideoDispatchHeader,
   type VideoErrorHeader,
@@ -110,6 +118,16 @@ interface PendingCutout {
   createdAt: number;
 }
 
+interface PendingUpscale {
+  jobId: string;
+  resolve: (result: UpscaleResult) => void;
+  reject: (err: Error) => void;
+  onProgress?: (ev: UpscaleProgressEvent) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  createdAt: number;
+}
+
 interface PendingVideo {
   jobId: string;
   resolve: (result: VideoGenerateResult) => void;
@@ -160,6 +178,7 @@ interface WorkerSession {
   activeJobId?: string | null;
   controlnetAvailable: boolean;
   cutoutAvailable: boolean;
+  upscaleAvailable: boolean;
   ttsAvailable: boolean;
   ttsCapabilities?: TtsCapabilities;
   availableLoras: string[];
@@ -179,6 +198,8 @@ interface WorkerSession {
   ewmaEncodeMs: number | null;
   ewmaCutoutMs: number | null;
   cutoutFailCooldownUntil: number;
+  ewmaUpscaleMs: number | null;
+  upscaleFailCooldownUntil: number;
   resumeCount: number;
   nextServerSeq: number;
   lastWorkerSeq: number;
@@ -186,6 +207,7 @@ interface WorkerSession {
   pendingJobs: Map<string, PendingJob>;
   pendingEncodes: Map<string, PendingEncode>;
   pendingCutouts: Map<string, PendingCutout>;
+  pendingUpscales: Map<string, PendingUpscale>;
   pendingVideos: Map<string, PendingVideo>;
   pendingTts: Map<string, PendingTts>;
   cachedConditionKeys: Set<string>;
@@ -375,6 +397,13 @@ export class WorkerHub {
       cj.reject(new Error(reason));
     }
     session.pendingCutouts.clear();
+    for (const uj of session.pendingUpscales.values()) {
+      if (uj.signal && uj.onAbort) {
+        uj.signal.removeEventListener("abort", uj.onAbort);
+      }
+      uj.reject(new Error(reason));
+    }
+    session.pendingUpscales.clear();
     for (const vj of session.pendingVideos.values()) {
       if (vj.signal && vj.onAbort) {
         vj.signal.removeEventListener("abort", vj.onAbort);
@@ -468,6 +497,7 @@ export class WorkerHub {
       if (header.activeJobId !== undefined) session.activeJobId = header.activeJobId ? String(header.activeJobId) : null;
       if (typeof header.controlnetAvailable === "boolean") session.controlnetAvailable = header.controlnetAvailable;
       if (typeof header.cutoutAvailable === "boolean") session.cutoutAvailable = header.cutoutAvailable;
+      if (typeof header.upscaleAvailable === "boolean") session.upscaleAvailable = header.upscaleAvailable;
       if (typeof header.ttsAvailable === "boolean") session.ttsAvailable = header.ttsAvailable;
       if (header.ttsCapabilities && typeof header.ttsCapabilities === "object") {
         session.ttsCapabilities = header.ttsCapabilities as TtsCapabilities;
@@ -520,6 +550,12 @@ export class WorkerHub {
       this.onCutoutResult(session, header as CutoutResultHeader, payload);
     } else if (header.type === "cutout.error") {
       this.onCutoutError(session, header as CutoutErrorHeader);
+    } else if (header.type === "upscale.progress") {
+      this.onUpscaleProgress(session, header as UpscaleProgressHeader);
+    } else if (header.type === "upscale.result") {
+      this.onUpscaleResult(session, header as UpscaleResultHeader, payload);
+    } else if (header.type === "upscale.error") {
+      this.onUpscaleError(session, header as UpscaleErrorHeader);
     } else if (header.type === "video.progress") {
       this.onVideoProgress(session, header as VideoProgressHeader);
     } else if (header.type === "video.result") {
@@ -588,6 +624,7 @@ export class WorkerHub {
       existing.activeJobId = hello.activeJobId ?? existing.activeJobId;
       existing.controlnetAvailable = Boolean(hello.controlnetAvailable);
       existing.cutoutAvailable = Boolean(hello.cutoutAvailable);
+      existing.upscaleAvailable = Boolean(hello.upscaleAvailable);
       existing.ttsAvailable = Boolean(hello.ttsAvailable);
       if (hello.ttsCapabilities) existing.ttsCapabilities = hello.ttsCapabilities;
       existing.availableLoras = Array.isArray(hello.availableLoras) ? hello.availableLoras : existing.availableLoras;
@@ -646,6 +683,7 @@ export class WorkerHub {
         activeJobId: hello.activeJobId ?? null,
         controlnetAvailable: Boolean(hello.controlnetAvailable),
         cutoutAvailable: Boolean(hello.cutoutAvailable),
+        upscaleAvailable: Boolean(hello.upscaleAvailable),
         ttsAvailable: Boolean(hello.ttsAvailable),
         ttsCapabilities: hello.ttsCapabilities,
         availableLoras: Array.isArray(hello.availableLoras) ? hello.availableLoras : [],
@@ -667,6 +705,8 @@ export class WorkerHub {
         ewmaEncodeMs: null,
         ewmaCutoutMs: null,
         cutoutFailCooldownUntil: 0,
+        ewmaUpscaleMs: null,
+        upscaleFailCooldownUntil: 0,
         resumeCount: 0,
         nextServerSeq: 1,
         lastWorkerSeq: 0,
@@ -674,6 +714,7 @@ export class WorkerHub {
         pendingJobs: new Map(),
         pendingEncodes: new Map(),
         pendingCutouts: new Map(),
+        pendingUpscales: new Map(),
         pendingVideos: new Map(),
         pendingTts: new Map(),
         cachedConditionKeys: new Set(),
@@ -1261,6 +1302,7 @@ export class WorkerHub {
       outboxSize: s.outbox.size,
       controlnetAvailable: s.controlnetAvailable,
       cutoutAvailable: s.cutoutAvailable,
+      upscaleAvailable: s.upscaleAvailable,
       ttsAvailable: s.ttsAvailable,
       ttsCapabilities: s.ttsCapabilities ?? null,
       availableLoras: s.availableLoras,
@@ -1281,6 +1323,7 @@ export class WorkerHub {
     const avgRttMs = rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : null;
     const controlnetAvailable = workers.some((w) => w.state === "online" && w.controlnetAvailable);
     const cutoutAvailable = workers.some((w) => w.state === "online" && w.cutoutAvailable);
+    const upscaleAvailable = workers.some((w) => w.state === "online" && w.upscaleAvailable);
     const ttsAvailable = workers.some((w) => w.state === "online" && w.ttsAvailable);
     const ttsCapabilities =
       workers.find((w) => w.state === "online" && w.ttsAvailable && w.ttsCapabilities)?.ttsCapabilities ?? null;
@@ -1315,6 +1358,7 @@ export class WorkerHub {
       graceMs: this.graceMs,
       controlnetAvailable,
       cutoutAvailable,
+      upscaleAvailable,
       videoAvailable,
       ttsAvailable,
       ttsCapabilities,
@@ -1954,6 +1998,164 @@ export class WorkerHub {
     }
 
     throw lastError ?? new Error("Cutout dispatch failed");
+  }
+
+  private onUpscaleProgress(session: WorkerSession, header: UpscaleProgressHeader): void {
+    const pending = session.pendingUpscales.get(header.jobId);
+    if (!pending) return;
+    pending.onProgress?.({
+      stage: header.stage,
+      pct: header.pct,
+      message: header.message,
+    });
+  }
+
+  private onUpscaleResult(session: WorkerSession, header: UpscaleResultHeader, payload: Buffer): void {
+    const pending = session.pendingUpscales.get(header.jobId);
+    if (!pending) return;
+    session.pendingUpscales.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    const wallMs = Math.max(100, Date.now() - pending.createdAt);
+    const normalizedMs = header.scale === 1 ? wallMs : Math.round(wallMs / (header.scale * header.scale));
+    session.ewmaUpscaleMs =
+      session.ewmaUpscaleMs === null
+        ? normalizedMs
+        : Math.round(session.ewmaUpscaleMs * 0.65 + normalizedMs * 0.35);
+    session.upscaleFailCooldownUntil = 0;
+    pending.resolve({
+      data: Buffer.from(payload),
+      contentType: header.contentType,
+      width: header.width,
+      height: header.height,
+      sourceWidth: header.sourceWidth,
+      sourceHeight: header.sourceHeight,
+      scale: header.scale,
+      creativity: header.creativity,
+      timings: header.timings,
+      model: header.model,
+      workerId: session.workerId,
+    });
+  }
+
+  private onUpscaleError(session: WorkerSession, header: UpscaleErrorHeader): void {
+    const pending = session.pendingUpscales.get(header.jobId);
+    if (!pending) return;
+    session.pendingUpscales.delete(header.jobId);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    if (!header.cancelled) {
+      session.upscaleFailCooldownUntil = Date.now() + 60_000;
+    }
+    pending.reject(new Error(header.cancelled ? "cancelled" : header.message || "Worker upscale failed"));
+  }
+
+  private estimateUpscaleEtaMs(s: WorkerSession, scale: number): number {
+    const gpu = (s.gpuName || "").toLowerCase();
+    const defaultBaseMs = /apple\s+m[1-9]|moltenvk/.test(gpu)
+      ? 22_000
+      : /rtx|geforce|a100|h100|l40|radeon\s+rx/.test(gpu)
+        ? 6_000
+        : 18_000;
+    const baseMs = s.ewmaUpscaleMs ?? defaultBaseMs;
+    const estThisMs = baseMs * (scale === 1 ? 1 : scale === 2 ? 3.8 : 14);
+    const queueWaitMs =
+      s.pendingUpscales.size * estThisMs +
+      s.pendingJobs.size * 20_000 +
+      s.pendingVideos.size * 90_000;
+    const failPenaltyMs = Date.now() < s.upscaleFailCooldownUntil ? 60_000 : 0;
+    return Math.round(estThisMs + queueWaitMs + failPenaltyMs + (s.rttMs ?? 20));
+  }
+
+  async dispatchUpscale(options: UpscaleOptions): Promise<UpscaleResult> {
+    const tried = new Set<string>();
+    let lastError: Error | null = null;
+    const scale = options.scale === 1 || options.scale === 4 ? options.scale : 2;
+    const creativity = Math.max(0, Math.min(8, Math.round(options.creativity ?? 4)));
+    const outputFormat: "png" | "jpeg" | "webp" =
+      options.outputFormat === "jpeg" || options.outputFormat === "webp" ? options.outputFormat : "png";
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (options.signal?.aborted) {
+        throw new Error("cancelled");
+      }
+      const candidates: WorkerSession[] = [];
+      for (const s of this.sessions.values()) {
+        if (s.state !== "online" || s.draining || !s.upscaleAvailable) continue;
+        if (tried.has(s.workerId)) continue;
+        candidates.push(s);
+      }
+      if (candidates.length === 0) {
+        if (lastError) throw lastError;
+        throw new Error("No online GPU worker with Kandinsky-SR upscale available");
+      }
+
+      const ranked = candidates
+        .map((s) => ({ session: s, etaMs: this.estimateUpscaleEtaMs(s, scale) }))
+        .sort((a, b) => a.etaMs - b.etaMs);
+      const chosen = ranked[0];
+      const session = chosen.session;
+      tried.add(session.workerId);
+      this.logger?.info("cluster", "scheduled upscale via ETA routing", {
+        selected: session.workerId,
+        scale,
+        creativity,
+        attempt: attempt + 1,
+        etaMs: chosen.etaMs,
+        candidates: ranked.map((r) => `${r.session.workerId}:${r.etaMs}ms`),
+      });
+
+      const jobId = attempt === 0 && options.jobId ? options.jobId : crypto.randomUUID();
+      try {
+        return await new Promise<UpscaleResult>((resolve, reject) => {
+          const pending: PendingUpscale = {
+            jobId,
+            resolve,
+            reject,
+            onProgress: options.onProgress,
+            signal: options.signal,
+            createdAt: Date.now(),
+          };
+          if (options.signal) {
+            const onAbort = () => {
+              if (session.pendingUpscales.delete(jobId)) {
+                const cancelHdr: UpscaleCancelHeader = {
+                  type: "upscale.cancel",
+                  jobId,
+                };
+                this.sendReliable(session, cancelHdr);
+                reject(new Error("cancelled"));
+              }
+            };
+            pending.onAbort = onAbort;
+            options.signal.addEventListener("abort", onAbort, { once: true });
+          }
+          session.pendingUpscales.set(jobId, pending);
+
+          const dispatchHdr: UpscaleDispatchHeader = {
+            type: "upscale.dispatch",
+            jobId,
+            scale,
+            creativity,
+            outputFormat,
+          };
+          this.sendReliable(session, dispatchHdr, options.imageBuffer);
+        });
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (lastError.message === "cancelled" || options.signal?.aborted) {
+          throw lastError;
+        }
+        this.logger?.warn("cluster", "upscale worker failed; attempting failover to next worker", {
+          failedWorker: session.workerId,
+          error: lastError.message,
+        });
+      }
+    }
+
+    throw lastError ?? new Error("Upscale dispatch failed");
   }
 
   private onVideoProgress(session: WorkerSession, header: VideoProgressHeader): void {

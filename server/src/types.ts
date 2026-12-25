@@ -151,3 +151,47 @@ export interface NativeCutoutEngine {
   unload(): void;
   cutout(options: CutoutOptions): Promise<CutoutResult>;
 }
+
+export type UpscaleScale = 1 | 2 | 4;
+
+export interface UpscaleProgressEvent {
+  stage: "vae_enc" | "dit" | "vae_dec" | "wavelet";
+  pct: number;
+  message: string;
+}
+
+export interface UpscaleOptions {
+  imageBuffer: Buffer;
+  scale?: UpscaleScale;
+  creativity?: number;
+  outputFormat?: "png" | "jpeg" | "webp";
+  jobId?: string;
+  onProgress?: (ev: UpscaleProgressEvent) => void;
+  signal?: AbortSignal;
+}
+
+export interface UpscaleTimings {
+  preprocessMs: number;
+  vaeEncodeMs: number;
+  ditLoadMs: number;
+  ditMs: number;
+  vaeDecodeMs: number;
+  waveletMs: number;
+  totalMs: number;
+}
+
+export interface UpscaleResult {
+  data: Buffer;
+  contentType: string;
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  scale: UpscaleScale;
+  creativity: number;
+  timings: UpscaleTimings;
+  model: string;
+  workerId?: string;
+}
+
+export type UpscaleRunner = (options: UpscaleOptions) => Promise<UpscaleResult>;

@@ -4,7 +4,8 @@ import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../conf
 import type { HistoryItemMeta, HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import { getKnownLoraMeta, isInternalLora, supportsRuntimeStyleLora } from "../lora_catalog";
-import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings } from "../types";
+import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings, UpscaleRunner, UpscaleScale } from "../types";
+import { parseUpscaleCreativity, parseUpscaleScale } from "./upscale";
 import {
   errorResponse,
   jsonResponse,
@@ -208,6 +209,9 @@ interface StreamJobParams {
   width: number;
   height: number;
   prompt: string;
+  srScale?: UpscaleScale;
+  srCreativity?: number;
+  runUpscale?: UpscaleRunner | null;
 }
 
 function createStreamingImageResponse(params: StreamJobParams): Response {
@@ -228,6 +232,9 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
     width,
     height,
     prompt,
+    srScale,
+    srCreativity,
+    runUpscale,
   } = params;
 
   const encoder = new TextEncoder();
@@ -301,6 +308,8 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
       };
       const jobStart = performance.now();
       let backendName: string = cfg.backend;
+      let finalWidth = width;
+      let finalHeight = height;
       const savedItems: HistoryItemMeta[] = [];
       const resolvedBaseSeed = resolveBaseSeed(baseSeed);
 
@@ -314,16 +323,61 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           jobId: n > 1 ? `${jobId}:${i}` : jobId,
           signal: streamAbort.signal,
         });
-        backendName = result.backend;
+        let itemBackend = result.backend;
+        let itemTimings = { ...result.timings };
+        let img = result.images[0];
+        let outW = width;
+        let outH = height;
 
-        accTimings.visionMs += result.timings.visionMs;
-        accTimings.textEncoderMs += result.timings.textEncoderMs;
-        accTimings.vaeEncoderMs += result.timings.vaeEncoderMs;
-        accTimings.transformerMs += result.timings.transformerMs;
-        accTimings.vaeDecoderMs += result.timings.vaeDecoderMs;
-        accTimings.totalMs += result.timings.totalMs;
+        if (srScale && runUpscale && !cancelled) {
+          safeEnqueue(
+            formatEvent(`${eventPrefix}.progress`, {
+              type: `${eventPrefix}.progress`,
+              index: i,
+              stage: "upscale",
+              message: `Kandinsky-SR ×${srScale} 细节超分精修中…`,
+            })
+          );
+          const srRes = await runUpscale({
+            imageBuffer: img.data,
+            scale: srScale,
+            creativity: srCreativity ?? 4,
+            outputFormat,
+            jobId: `${jobId}:sr:${i}`,
+            signal: streamAbort.signal,
+            onProgress: (ev) => {
+              safeEnqueue(
+                formatEvent(`${eventPrefix}.progress`, {
+                  type: `${eventPrefix}.progress`,
+                  index: i,
+                  stage: "upscale",
+                  pct: ev.pct,
+                  message: `Kandinsky-SR ×${srScale} · ${ev.message}`,
+                })
+              );
+            },
+          });
+          img = { ...img, data: srRes.data, width: srRes.width || outW * srScale, height: srRes.height || outH * srScale };
+          outW = img.width;
+          outH = img.height;
+          finalWidth = outW;
+          finalHeight = outH;
+          itemTimings = {
+            ...itemTimings,
+            totalMs: itemTimings.totalMs + srRes.timings.totalMs,
+          };
+          itemBackend = `${itemBackend}+ksr_x${srScale}`;
+        }
 
-        const img = result.images[0];
+        backendName = itemBackend;
+
+        accTimings.visionMs += itemTimings.visionMs;
+        accTimings.textEncoderMs += itemTimings.textEncoderMs;
+        accTimings.vaeEncoderMs += itemTimings.vaeEncoderMs;
+        accTimings.transformerMs += itemTimings.transformerMs;
+        accTimings.vaeDecoderMs += itemTimings.vaeDecoderMs;
+        accTimings.totalMs += itemTimings.totalMs;
+
         const effectiveSeed =
           typeof img.seed === "number" && Number.isSafeInteger(img.seed) && img.seed > 0 ? img.seed : itemSeed;
         const url = saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, img.data, outputFormat);
@@ -332,9 +386,9 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
         savedItems.push({
           file: fileName,
           seed: effectiveSeed,
-          timings: result.timings,
-          workerId: extractWorkerIdFromBackend(result.backend),
-          backend: result.backend,
+          timings: itemTimings,
+          workerId: extractWorkerIdFromBackend(itemBackend),
+          backend: itemBackend,
         });
         history.updateJobProgress(jobId, savedFileNames, accTimings, savedItems);
         if (cfg.maxStorageMb > 0) {
@@ -347,14 +401,14 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           total: n,
           created_at: Math.floor(Date.now() / 1000),
           seed: effectiveSeed,
-          elapsed_ms: Math.round(result.timings.totalMs),
-          size: `${width}x${height}`,
+          elapsed_ms: Math.round(itemTimings.totalMs),
+          size: `${outW}x${outH}`,
           output_format: outputFormat,
           revised_prompt: prompt,
           history_id: jobId,
           usage: {
-            timings_ms: result.timings,
-            backend: result.backend,
+            timings_ms: itemTimings,
+            backend: itemBackend,
           },
         };
         if (responseFormat === "url") {
@@ -367,10 +421,10 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           jobId,
           itemIndex: i,
           seed: effectiveSeed,
-          backend: result.backend,
-          size: `${width}x${height}`,
-          totalMs: Math.round(result.timings.totalMs),
-          transformerMs: Math.round(result.timings.transformerMs),
+          backend: itemBackend,
+          size: `${outW}x${outH}`,
+          totalMs: Math.round(itemTimings.totalMs),
+          transformerMs: Math.round(itemTimings.transformerMs),
         });
 
         safeEnqueue(formatEvent(`${eventPrefix}.completed`, payload));
@@ -412,7 +466,14 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           });
         } else {
           const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
-          history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
+          history.completeJob(
+            jobId,
+            savedFileNames,
+            accTimings,
+            workerIdFromBackend,
+            savedItems,
+            srScale ? { width: finalWidth, height: finalHeight, backend: backendName } : undefined
+          );
           const totalWallMs = Math.round(performance.now() - jobStart);
           safeEnqueue(
             formatEvent("done", {
@@ -506,6 +567,10 @@ interface OpenAIGenerateBody {
   images?: string[];
   /** Optional single reference image alias */
   image?: string;
+  /** Optional Kandinsky-SR post-refinement scale (1 = native detail refine, 2 = 2x upscale) */
+  sr_scale?: number;
+  /** Optional Kandinsky-SR creativity (0..8, default 4) */
+  sr_creativity?: number;
 }
 
 export async function handleOpenAIGenerations(
@@ -514,7 +579,8 @@ export async function handleOpenAIGenerations(
   cfg: ServerConfig,
   history: HistoryStore,
   logger?: RotatingLogger,
-  availableLoras?: string[]
+  availableLoras?: string[],
+  runUpscale?: UpscaleRunner | null
 ): Promise<Response> {
   let body: OpenAIGenerateBody;
   try {
@@ -647,6 +713,19 @@ export async function handleOpenAIGenerations(
       }
     }
     const resolvedSeed = resolveBaseSeed(seedVal);
+    let srScale: UpscaleScale | undefined;
+    let srCreativity: number | undefined;
+    if (body.sr_scale !== undefined && body.sr_scale !== null && Number(body.sr_scale) !== 0) {
+      try {
+        srScale = parseUpscaleScale(body.sr_scale, 2);
+        srCreativity = parseUpscaleCreativity(body.sr_creativity, 4);
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : String(e), 400);
+      }
+      if (!runUpscale) {
+        return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
+      }
+    }
     const jobId = history.startJob({
       source,
       model: preset.id,
@@ -707,6 +786,9 @@ export async function handleOpenAIGenerations(
         width,
         height,
         prompt: body.prompt,
+        srScale,
+        srCreativity,
+        runUpscale,
       });
     }
 
@@ -758,6 +840,33 @@ export async function handleOpenAIGenerations(
       req.signal.removeEventListener("abort", onReqAbort);
     }
 
+    let finalWidth = width;
+    let finalHeight = height;
+    if (srScale && runUpscale) {
+      for (const it of batchRun.items) {
+        const srRes = await runUpscale({
+          imageBuffer: it.image.data,
+          scale: srScale,
+          creativity: srCreativity ?? 4,
+          outputFormat,
+          jobId: `${jobId}:sr`,
+          signal: req.signal,
+        });
+        it.image = {
+          ...it.image,
+          data: srRes.data,
+          width: srRes.width || width * srScale,
+          height: srRes.height || height * srScale,
+        };
+        finalWidth = it.image.width;
+        finalHeight = it.image.height;
+        it.timings = { ...it.timings, totalMs: it.timings.totalMs + srRes.timings.totalMs };
+        batchRun.accTimings.totalMs += srRes.timings.totalMs;
+        it.backend = `${it.backend}+ksr_x${srScale}`;
+      }
+      batchRun.backend = `${batchRun.backend}+ksr_x${srScale}`;
+    }
+
     const savedUrls = batchRun.items.map((it) =>
       saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
     );
@@ -770,7 +879,14 @@ export async function handleOpenAIGenerations(
       backend: it.backend,
     }));
     const workerIdFromBackend = extractWorkerIdFromBackend(batchRun.backend);
-    history.completeJob(jobId, savedFileNames, batchRun.accTimings, workerIdFromBackend, savedItems);
+    history.completeJob(
+      jobId,
+      savedFileNames,
+      batchRun.accTimings,
+      workerIdFromBackend,
+      savedItems,
+      srScale ? { width: finalWidth, height: finalHeight, backend: batchRun.backend } : undefined
+    );
     if (cfg.maxStorageMb > 0) {
       history.enforceStorageQuota(cfg.maxStorageMb);
     }
@@ -825,7 +941,8 @@ export async function handleOpenAIEdits(
   cfg: ServerConfig,
   history: HistoryStore,
   logger?: RotatingLogger,
-  availableLoras?: string[]
+  availableLoras?: string[],
+  runUpscale?: UpscaleRunner | null
 ): Promise<Response> {
   let form: FormData;
   try {
@@ -975,6 +1092,20 @@ export async function handleOpenAIEdits(
       }
     }
     const resolvedEditSeed = resolveBaseSeed(seedVal);
+    let srScale: UpscaleScale | undefined;
+    let srCreativity: number | undefined;
+    const rawSrScale = form.get("sr_scale");
+    if (rawSrScale !== null && String(rawSrScale).trim() !== "" && Number(rawSrScale) !== 0) {
+      try {
+        srScale = parseUpscaleScale(rawSrScale, 2);
+        srCreativity = parseUpscaleCreativity(form.get("sr_creativity"), 4);
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : String(e), 400);
+      }
+      if (!runUpscale) {
+        return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
+      }
+    }
     const jobId = history.startJob({
       source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
       model: preset.id,
@@ -1035,6 +1166,9 @@ export async function handleOpenAIEdits(
         width,
         height,
         prompt,
+        srScale,
+        srCreativity,
+        runUpscale,
       });
     }
 
@@ -1086,6 +1220,33 @@ export async function handleOpenAIEdits(
       req.signal.removeEventListener("abort", onReqAbort);
     }
 
+    let finalWidth = width;
+    let finalHeight = height;
+    if (srScale && runUpscale) {
+      for (const it of batchRun.items) {
+        const srRes = await runUpscale({
+          imageBuffer: it.image.data,
+          scale: srScale,
+          creativity: srCreativity ?? 4,
+          outputFormat,
+          jobId: `${jobId}:sr`,
+          signal: req.signal,
+        });
+        it.image = {
+          ...it.image,
+          data: srRes.data,
+          width: srRes.width || width * srScale,
+          height: srRes.height || height * srScale,
+        };
+        finalWidth = it.image.width;
+        finalHeight = it.image.height;
+        it.timings = { ...it.timings, totalMs: it.timings.totalMs + srRes.timings.totalMs };
+        batchRun.accTimings.totalMs += srRes.timings.totalMs;
+        it.backend = `${it.backend}+ksr_x${srScale}`;
+      }
+      batchRun.backend = `${batchRun.backend}+ksr_x${srScale}`;
+    }
+
     const savedUrls = batchRun.items.map((it) =>
       saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat)
     );
@@ -1098,7 +1259,14 @@ export async function handleOpenAIEdits(
       backend: it.backend,
     }));
     const workerIdFromBackend = extractWorkerIdFromBackend(batchRun.backend);
-    history.completeJob(jobId, savedFileNames, batchRun.accTimings, workerIdFromBackend, savedItems);
+    history.completeJob(
+      jobId,
+      savedFileNames,
+      batchRun.accTimings,
+      workerIdFromBackend,
+      savedItems,
+      srScale ? { width: finalWidth, height: finalHeight, backend: batchRun.backend } : undefined
+    );
     if (cfg.maxStorageMb > 0) {
       history.enforceStorageQuota(cfg.maxStorageMb);
     }

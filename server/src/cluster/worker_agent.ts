@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ServerConfig } from "../config";
 import type { EngineDriver } from "../engines/driver";
 import type { H3VideoRunner } from "../engines/h3video_driver";
+import type { KandinskySrRunner } from "../engines/kandinsky_sr_driver";
 import type { Qwen3TtsRunner } from "../engines/tts_driver";
 import type { EngineRegistry } from "../engines/registry";
 import { GpuScheduler } from "../gpu_scheduler";
@@ -31,6 +32,11 @@ import {
   type JobErrorHeader,
   type JobImageHeader,
   type JobRefHeader,
+  type UpscaleCancelHeader,
+  type UpscaleDispatchHeader,
+  type UpscaleErrorHeader,
+  type UpscaleProgressHeader,
+  type UpscaleResultHeader,
   type VideoCancelHeader,
   type VideoDispatchHeader,
   type VideoErrorHeader,
@@ -65,11 +71,13 @@ export class WorkerAgent {
   private readonly cfg: ServerConfig;
   private readonly registry: EngineRegistry;
   private readonly cutoutEngine: NativeCutoutEngine | null;
+  private readonly upscaleRunner: KandinskySrRunner | null;
   private readonly h3VideoRunner: H3VideoRunner | null;
   private readonly ttsRunner: Qwen3TtsRunner | null;
   private readonly stagedVideoFrames = new Map<string, { first?: Buffer; last?: Buffer; refs: Buffer[]; audio?: Buffer }>();
   private readonly stagedTtsInputs = new Map<string, { refAudio?: Buffer; refAudioExt?: string; embedding?: Buffer }>();
   private readonly activeVideoAborts = new Map<string, AbortController>();
+  private readonly activeUpscaleAborts = new Map<string, AbortController>();
   private readonly history: HistoryStore;
   private readonly logger: RotatingLogger;
   private readonly sessionId = crypto.randomUUID();
@@ -233,6 +241,7 @@ export class WorkerAgent {
     cfg: ServerConfig;
     registry: EngineRegistry;
     cutoutEngine?: NativeCutoutEngine | null;
+    upscaleRunner?: KandinskySrRunner | null;
     h3VideoRunner?: H3VideoRunner | null;
     ttsRunner?: Qwen3TtsRunner | null;
     history: HistoryStore;
@@ -241,6 +250,7 @@ export class WorkerAgent {
     this.cfg = opts.cfg;
     this.registry = opts.registry;
     this.cutoutEngine = opts.cutoutEngine ?? null;
+    this.upscaleRunner = opts.upscaleRunner ?? null;
     this.h3VideoRunner = opts.h3VideoRunner ?? null;
     this.ttsRunner = opts.ttsRunner ?? null;
     this.history = opts.history;
@@ -256,6 +266,16 @@ export class WorkerAgent {
           this.registry.unloadActive();
           this.cutoutEngine?.unload();
           this.ttsRunner?.unload();
+        } else if (nextKind === "upscale" && prevKind !== "upscale") {
+          this.logger.info("worker", "GPU VRAM handoff: unloading resident engines before Kandinsky-SR", {
+            prevKind,
+            nextKind,
+          });
+          this.registry.unloadActive();
+          this.cutoutEngine?.unload();
+          this.h3VideoRunner?.unload();
+          this.ttsRunner?.unload();
+          Bun.gc(true);
         } else if (nextKind === "tts" && prevKind !== "tts") {
           this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout/video engines before Qwen3-TTS", {
             prevKind,
@@ -334,6 +354,7 @@ export class WorkerAgent {
           outboxSize: this.outbox.size,
           controlnetAvailable: extras.controlnetAvailable,
           cutoutAvailable: Boolean(this.cutoutEngine),
+          upscaleAvailable: Boolean(this.upscaleRunner?.available),
           ttsAvailable: Boolean(this.ttsRunner?.available),
           ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
           availableLoras: extras.availableLoras,
@@ -569,6 +590,7 @@ export class WorkerAgent {
         activeJobId: this.gpuScheduler.activeJobId,
         controlnetAvailable: extras.controlnetAvailable,
         cutoutAvailable: Boolean(this.cutoutEngine),
+        upscaleAvailable: Boolean(this.upscaleRunner?.available),
         ttsAvailable: Boolean(this.ttsRunner?.available),
         ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
         availableLoras: extras.availableLoras,
@@ -810,6 +832,41 @@ export class WorkerAgent {
       void this.gpuScheduler
         .schedule({ id: reqHdr.jobId, kind: "cutout" }, () => this.executeCutout(reqHdr, imgCopy))
         .catch(() => {});
+      return;
+    }
+
+    if (header.type === "upscale.dispatch") {
+      const reqHdr = header as UpscaleDispatchHeader;
+      const imgCopy = Buffer.from(payload);
+      const ac = new AbortController();
+      this.activeUpscaleAborts.set(reqHdr.jobId, ac);
+      void this.gpuScheduler
+        .schedule(
+          {
+            id: reqHdr.jobId,
+            kind: "upscale",
+            signal: ac.signal,
+            onCancelQueued: () => {
+              this.activeUpscaleAborts.delete(reqHdr.jobId);
+              this.sendReliable({
+                type: "upscale.error",
+                jobId: reqHdr.jobId,
+                message: "cancelled",
+                cancelled: true,
+              } as UpscaleErrorHeader);
+            },
+          },
+          () => this.executeUpscale(reqHdr, imgCopy, ac)
+        )
+        .catch(() => {});
+      return;
+    }
+
+    if (header.type === "upscale.cancel") {
+      const ch = header as UpscaleCancelHeader;
+      this.cancelledJobs.add(ch.jobId);
+      const ac = this.activeUpscaleAborts.get(ch.jobId);
+      if (ac) ac.abort();
       return;
     }
 
@@ -1354,6 +1411,92 @@ export class WorkerAgent {
         jobId: job.jobId,
         message: msg,
       } as CutoutErrorHeader);
+    }
+  }
+
+  private async executeUpscale(
+    job: UpscaleDispatchHeader,
+    imagePayload: Buffer,
+    ac: AbortController
+  ): Promise<void> {
+    if (!this.upscaleRunner?.available) {
+      this.activeUpscaleAborts.delete(job.jobId);
+      this.sendReliable({
+        type: "upscale.error",
+        jobId: job.jobId,
+        message: "Kandinsky-SR upscale engine is not available on this worker",
+      } as UpscaleErrorHeader);
+      return;
+    }
+    if (this.cancelledJobs.has(job.jobId) || ac.signal.aborted) {
+      this.cancelledJobs.delete(job.jobId);
+      this.activeUpscaleAborts.delete(job.jobId);
+      this.sendReliable({
+        type: "upscale.error",
+        jobId: job.jobId,
+        message: "cancelled",
+        cancelled: true,
+      } as UpscaleErrorHeader);
+      return;
+    }
+
+    const t0 = performance.now();
+    try {
+      const result = await this.upscaleRunner.upscale({
+        imageBuffer: imagePayload,
+        scale: job.scale,
+        creativity: job.creativity,
+        outputFormat: job.outputFormat,
+        jobId: job.jobId,
+        signal: ac.signal,
+        onProgress: (ev) => {
+          this.sendRaw({
+            type: "upscale.progress",
+            jobId: job.jobId,
+            stage: ev.stage,
+            pct: ev.pct,
+            message: ev.message,
+          } as UpscaleProgressHeader);
+        },
+      });
+
+      const resHdr: UpscaleResultHeader = {
+        type: "upscale.result",
+        jobId: job.jobId,
+        contentType: result.contentType,
+        width: result.width,
+        height: result.height,
+        sourceWidth: result.sourceWidth,
+        sourceHeight: result.sourceHeight,
+        scale: result.scale,
+        creativity: result.creativity,
+        timings: result.timings,
+        model: result.model,
+      };
+      this.sendReliable(resHdr, undefined, result.data);
+      this.logger.info("worker", "remote upscale completed", {
+        jobId: job.jobId,
+        scale: result.scale,
+        creativity: result.creativity,
+        size: `${result.sourceWidth}x${result.sourceHeight}->${result.width}x${result.height}`,
+        totalMs: Math.round(result.timings.totalMs),
+        wallMs: Math.round(performance.now() - t0),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isCancelled = msg === "cancelled" || ac.signal.aborted;
+      if (!isCancelled) {
+        this.logger.error("worker", "remote upscale failed", { jobId: job.jobId, error: msg });
+      }
+      this.sendReliable({
+        type: "upscale.error",
+        jobId: job.jobId,
+        message: isCancelled ? "cancelled" : msg,
+        cancelled: isCancelled,
+      } as UpscaleErrorHeader);
+    } finally {
+      this.activeUpscaleAborts.delete(job.jobId);
+      this.cancelledJobs.delete(job.jobId);
     }
   }
 

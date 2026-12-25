@@ -16,6 +16,7 @@ node_modules/
 **/node_modules/
 target/
 **/target/
+kandinsky-sr-ncnn-vulkan/build/
 *.node
 *.old
 *.dll
@@ -29,3 +30,4 @@ target/
 *.sqlite-wal
 *.sqlite-shm
 *.log
+.gstack/

@@ -32,7 +32,7 @@ export type HistoryChangeListener = (event: HistoryChangeEvent) => void;
 
 export interface HistoryRecord {
   id: string;
-  source: "openai_gen" | "openai_edit" | "studio" | "video" | "cutout" | "tts";
+  source: "openai_gen" | "openai_edit" | "studio" | "video" | "cutout" | "upscale" | "tts";
   model: string;
   backend: string;
   workerId: string | null;
