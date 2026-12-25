@@ -158,7 +158,15 @@ describe("HistoryStore v2 (Recipes, Boards, Lineage)", () => {
 
     expect(store.listStudioAssets().length).toBe(2);
     expect(store.listStudioAssets("character").map((a) => a.name)).toEqual(["林清霜"]);
-    expect(charAsset.voiceId).toBe("vivian");
+    expect(store.listStudioAssets(undefined, "汉服").map((a) => a.name)).toEqual(["林清霜"]);
+    expect(store.getStudioAsset(charAsset.id)?.voiceId).toBe("vivian");
+
+    // Partial upsert preserves existing name/imageUrl/tags while updating voiceId
+    const patchedAsset = store.saveStudioAsset({ id: charAsset.id, voiceId: "serena" });
+    expect(patchedAsset.name).toBe("林清霜");
+    expect(patchedAsset.imageUrl).toBe("/files/refs/ref-char.png");
+    expect(patchedAsset.voiceId).toBe("serena");
+    expect(patchedAsset.tags).toEqual(["女主", "汉服"]);
 
     const proj = store.saveProject({
       name: "江南烟雨 60s 短剧",
@@ -179,6 +187,9 @@ describe("HistoryStore v2 (Recipes, Boards, Lineage)", () => {
     });
     expect(proj.shots.length).toBe(1);
     expect(proj.series).toBe("江南古风第一季");
+    expect(store.getProject(proj.id)?.name).toBe("江南烟雨 60s 短剧");
+    expect(store.listProjects("江南古风第一季").map((p) => p.id)).toEqual([proj.id]);
+    expect(store.listProjects("不存在的剧集").length).toBe(0);
     expect(store.listProjects()[0].id).toBe(proj.id);
 
     expect(store.deleteStudioAsset(sceneAsset.id)).toBe(true);

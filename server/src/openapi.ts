@@ -207,6 +207,13 @@ export function buildOpenApiSpec(
                       type: "string",
                       description: "Optional single reference image alias (same formats as 'images').",
                     },
+                    asset_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      maxItems: 10,
+                      description:
+                        "Optional Studio Asset IDs from `GET /api/studio-assets`. The server automatically injects each asset's `imageUrl` as a reference image (1..N) and expands `@<asset.name>` mentions in `prompt` into the model-appropriate reference tag (`<imageN>` / `<ref_image_N-1>` / `<Picture N>`) + `promptSnippet`, enabling zero-copy cross-shot character/scene consistency for AI Agents.",
+                    },
                     control_image: {
                       type: "string",
                       description:
@@ -1425,6 +1432,325 @@ export function buildOpenApiSpec(
             "401": { description: "Unauthorized" },
             "503": { description: "No local BiRefNet model or online cutout-capable GPU worker" },
           },
+        },
+      },
+      "/api/studio-assets": {
+        get: {
+          tags: ["Studio Assets"],
+          summary: "List or search reusable Studio Asset cards (Characters / Scenes / Props / Styles)",
+          description: [
+            "Query the persistent Studio Asset Hub so AI Agents can discover and reuse existing character anchors, scene plates, props, styles, and bound TTS `voiceId`s before generating new shots.",
+            "",
+            "### Recommended Autonomous Agent Workflow",
+            "1. **Check before creating**: Call `GET /api/studio-assets?kind=character&q=<name>` to avoid duplicating an existing character.",
+            "2. **Create / register anchor**: After generating a hero character/scene image via `POST /v1/images/generations` (`response_format='url'`), register it via `POST /api/studio-assets` with `imageUrl`, concise `promptSnippet`, optional cloned `voiceId`, and `tags`.",
+            "3. **Reuse across shots**: Pass `asset_ids: [asset.id]` to `POST /v1/images/generations` and mention `@<asset.name>` in `prompt` (or pass `imageUrl` into `images[]` / `first_frame_url` / `ref_image_urls`), and pass `asset.voiceId` to `POST /v1/audio/speech` for locked voice consistency.",
+          ].join("\n"),
+          parameters: [
+            {
+              name: "kind",
+              in: "query",
+              schema: { type: "string", enum: ["character", "scene", "prop", "style"] },
+              description: "Filter assets by category",
+            },
+            {
+              name: "q",
+              in: "query",
+              schema: { type: "string" },
+              description: "Case-insensitive substring search across name, description, promptSnippet, and tags",
+            },
+          ],
+          responses: {
+            "200": {
+              description: "List of StudioAssetRecord items",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      items: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: {
+                            id: { type: "string" },
+                            name: { type: "string", example: "林清霜" },
+                            kind: { type: "string", enum: ["character", "scene", "prop", "style"] },
+                            description: { type: "string" },
+                            imageUrl: { type: "string", example: "/files/gen-xxx.png" },
+                            extraImages: { type: "array", items: { type: "string" } },
+                            voiceId: { type: ["string", "null"], example: "vivian" },
+                            promptSnippet: { type: "string", example: "黑长直发、淡雅青色宋制汉服少女" },
+                            tags: { type: "array", items: { type: "string" } },
+                            createdAt: { type: "integer" },
+                            updatedAt: { type: "integer" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            "401": { description: "Unauthorized" },
+          },
+        },
+        post: {
+          tags: ["Studio Assets"],
+          summary: "Create or update (upsert) a Studio Asset card for @mention & cross-shot consistency",
+          description:
+            "Creates a new Studio Asset when `id` is omitted, or performs a partial upsert when an existing `id` is provided (omitted optional fields preserve their stored values, making it safe for Agents to attach a `voiceId`, `tags`, or `extraImages` incrementally).",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string", description: "Omit to create a new asset; provide existing ID to partially update" },
+                    name: { type: "string", maxLength: 60, description: "Display name used in `@name` mentions (required on create)" },
+                    kind: { type: "string", enum: ["character", "scene", "prop", "style"], default: "character" },
+                    description: { type: "string", maxLength: 400 },
+                    imageUrl: { type: "string", description: "Primary anchor image URL (`/files/<name>` or `/files/refs/<name>`, required on create)" },
+                    extraImages: { type: "array", items: { type: "string" }, maxItems: 8, description: "Optional multi-angle reference images" },
+                    voiceId: { type: ["string", "null"], description: "Optional Qwen3-TTS preset speaker or cloned voice ID from `GET /v1/audio/voices`" },
+                    promptSnippet: { type: "string", maxLength: 1000, description: "Appearance/style anchor phrase automatically expanded on `@name` or `asset_ids`" },
+                    tags: { type: "array", items: { type: "string" }, maxItems: 12 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Created or updated `{ ok: true, item }` envelope" },
+            "400": { description: "Missing required name/imageUrl or invalid JSON" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/api/studio-assets/{id}": {
+        get: {
+          tags: ["Studio Assets"],
+          summary: "Get a single Studio Asset card by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "`{ item: StudioAssetRecord }`" },
+            "404": { description: "Asset not found" },
+          },
+        },
+        delete: {
+          tags: ["Studio Assets"],
+          summary: "Delete a Studio Asset card by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "`{ ok: true, id }`" },
+            "404": { description: "Asset not found" },
+          },
+        },
+      },
+      "/api/projects": {
+        get: {
+          tags: ["Projects & Storyboards"],
+          summary: "List storyboard projects (optionally filtered by Series name)",
+          parameters: [
+            { name: "series", in: "query", schema: { type: "string" }, description: "Optional exact series name filter" },
+          ],
+          responses: {
+            "200": { description: "List of ProjectRecord items including `series` and `shots[]`" },
+          },
+        },
+        post: {
+          tags: ["Projects & Storyboards"],
+          summary: "Create or update a storyboard project and its shot list",
+          description:
+            "Persists multi-shot short-drama storyboards (keyframes, H3 videos, Qwen3-TTS audio, dialogue, and bound `assetIds[]`) shared across Card View, Node Flow Canvas, and Backlot Living Board.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name"],
+                  properties: {
+                    id: { type: "string" },
+                    name: { type: "string", maxLength: 80 },
+                    series: { type: "string", maxLength: 60, description: "Optional series/season grouping label" },
+                    description: { type: "string", maxLength: 400 },
+                    aspectRatio: { type: "string", default: "16:9" },
+                    defaultModel: { type: "string", default: "qwen-image-2.1-turbo" },
+                    shots: {
+                      type: "array",
+                      maxItems: 60,
+                      items: {
+                        type: "object",
+                        properties: {
+                          id: { type: "string" },
+                          title: { type: "string" },
+                          prompt: { type: "string" },
+                          durationSec: { type: "number", default: 5.2 },
+                          assetIds: { type: "array", items: { type: "string" } },
+                          voiceId: { type: ["string", "null"] },
+                          dialogue: { type: "string" },
+                          firstFrameUrl: { type: ["string", "null"] },
+                          videoUrl: { type: ["string", "null"] },
+                          audioUrl: { type: ["string", "null"] },
+                          status: { type: "string", enum: ["draft", "keyframe", "rendered"] },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "`{ ok: true, item }`" },
+            "400": { description: "Invalid payload" },
+          },
+        },
+      },
+      "/api/projects/{id}": {
+        get: {
+          tags: ["Projects & Storyboards"],
+          summary: "Get a single storyboard project by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "`{ item: ProjectRecord }`" },
+            "404": { description: "Project not found" },
+          },
+        },
+        delete: {
+          tags: ["Projects & Storyboards"],
+          summary: "Delete a storyboard project by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "`{ ok: true, id }`" },
+            "404": { description: "Project not found" },
+          },
+        },
+      },
+      "/api/recipes": {
+        get: {
+          tags: ["Studio Workspace"],
+          summary: "List saved generation parameter recipes",
+          responses: { "200": { description: "`{ items: RecipeRecord[] }`" } },
+        },
+        post: {
+          tags: ["Studio Workspace"],
+          summary: "Save or update a reusable generation recipe (model, LoRA, KSR, prompt, size)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name", "model"],
+                  properties: {
+                    id: { type: "string" },
+                    name: { type: "string" },
+                    description: { type: "string" },
+                    model: { type: "string" },
+                    prompt: { type: "string" },
+                    negativePrompt: { type: "string" },
+                    size: { type: "string", default: "1024x1024" },
+                    steps: { type: ["integer", "null"] },
+                    cfg: { type: ["number", "null"] },
+                    loraPath: { type: ["string", "null"] },
+                    loraScale: { type: ["number", "null"] },
+                    srScale: { type: "integer", default: 0 },
+                    srCreativity: { type: "integer", default: 4 },
+                    transparent: { type: "boolean", default: false },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "`{ ok: true, item }`" } },
+        },
+      },
+      "/api/recipes/{id}": {
+        delete: {
+          tags: ["Studio Workspace"],
+          summary: "Delete a saved recipe by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "`{ ok: true, id }`" }, "404": { description: "Not found" } },
+        },
+      },
+      "/api/boards": {
+        get: {
+          tags: ["Studio Workspace"],
+          summary: "List Gallery collection boards",
+          responses: { "200": { description: "`{ items: BoardRecord[] }`" } },
+        },
+        post: {
+          tags: ["Studio Workspace"],
+          summary: "Create a Gallery board",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name"],
+                  properties: {
+                    name: { type: "string" },
+                    color: { type: "string", default: "#4F6EF7" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "`{ ok: true, item }`" } },
+        },
+      },
+      "/api/boards/{boardId}/items": {
+        post: {
+          tags: ["Studio Workspace"],
+          summary: "Add a generation history record to a Gallery board",
+          parameters: [{ name: "boardId", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["generationId"],
+                  properties: { generationId: { type: "string" } },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "`{ ok: true }`" } },
+        },
+      },
+      "/api/lora-overrides": {
+        get: {
+          tags: ["Studio Workspace"],
+          summary: "List user/Agent custom LoRA covers, default scales, notes, and trigger words",
+          responses: { "200": { description: "`{ items: LoraOverrideRecord[] }`" } },
+        },
+        post: {
+          tags: ["Studio Workspace"],
+          summary: "Upsert custom cover URL, preferred scale, notes, or trigger words for a LoRA file",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["loraId"],
+                  properties: {
+                    loraId: { type: "string", example: "lenovo.safetensors" },
+                    coverUrl: { type: ["string", "null"], example: "/files/sample.png" },
+                    customScale: { type: ["number", "null"], example: 0.85 },
+                    notes: { type: "string" },
+                    triggerWords: { type: "array", items: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "`{ ok: true, item }`" } },
         },
       },
     },

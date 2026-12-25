@@ -1039,24 +1039,40 @@ export class HistoryStore {
     };
   }
 
-  listStudioAssets(kind?: string): StudioAssetRecord[] {
+  getStudioAsset(id: string): StudioAssetRecord | null {
+    const cleanId = id.trim();
+    if (!cleanId) return null;
+    const row = this.db.query(`SELECT * FROM studio_assets WHERE id = ?`).get(cleanId) as Record<string, unknown> | null;
+    return row ? mapStudioAssetRow(row) : null;
+  }
+
+  listStudioAssets(kind?: string, q?: string): StudioAssetRecord[] {
     const cleanKind = kind?.trim();
-    const rows = cleanKind
-      ? (this.db
-          .query(`SELECT * FROM studio_assets WHERE kind = ? ORDER BY updated_at DESC LIMIT 300`)
-          .all(cleanKind) as Record<string, unknown>[])
-      : (this.db
-          .query(`SELECT * FROM studio_assets ORDER BY updated_at DESC LIMIT 300`)
-          .all() as Record<string, unknown>[]);
+    const cleanQ = q?.trim();
+    const where: string[] = [];
+    const params: string[] = [];
+    if (cleanKind) {
+      where.push(`kind = ?`);
+      params.push(cleanKind);
+    }
+    if (cleanQ) {
+      const like = `%${cleanQ}%`;
+      where.push(`(name LIKE ? OR description LIKE ? OR prompt_snippet LIKE ? OR tags_json LIKE ?)`);
+      params.push(like, like, like, like);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.db
+      .query(`SELECT * FROM studio_assets ${clause} ORDER BY updated_at DESC LIMIT 300`)
+      .all(...params) as Record<string, unknown>[];
     return rows.map(mapStudioAssetRow);
   }
 
   saveStudioAsset(input: {
     id?: string;
-    name: string;
+    name?: string;
     kind?: StudioAssetKind;
     description?: string;
-    imageUrl: string;
+    imageUrl?: string;
     extraImages?: string[];
     voiceId?: string | null;
     promptSnippet?: string;
@@ -1064,21 +1080,32 @@ export class HistoryStore {
   }): StudioAssetRecord {
     const now = Date.now();
     const id = input.id?.trim() || crypto.randomUUID();
-    const existing = this.db
-      .query(`SELECT created_at FROM studio_assets WHERE id = ?`)
-      .get(id) as { created_at?: number } | null;
-    const name = input.name.trim().slice(0, 60);
+    const existing = this.getStudioAsset(id);
+    const name = (input.name !== undefined ? input.name : (existing?.name ?? "")).trim().slice(0, 60);
     if (!name) throw new Error("Asset name is required");
-    const imageUrl = input.imageUrl.trim();
+    const imageUrl = (input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? "")).trim();
     if (!imageUrl) throw new Error("Asset imageUrl is required");
     const validKinds = new Set<StudioAssetKind>(["character", "scene", "prop", "style"]);
-    const kind: StudioAssetKind = input.kind && validKinds.has(input.kind) ? input.kind : "character";
-    const extraImages = Array.isArray(input.extraImages)
-      ? input.extraImages.filter((s) => typeof s === "string" && s.trim()).slice(0, 8)
-      : [];
-    const tags = Array.isArray(input.tags)
-      ? input.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
-      : [];
+    const kind: StudioAssetKind =
+      input.kind !== undefined
+        ? (validKinds.has(input.kind) ? input.kind : "character")
+        : (existing?.kind ?? "character");
+    const description =
+      input.description !== undefined ? input.description.trim().slice(0, 400) : (existing?.description ?? "");
+    const extraImages =
+      input.extraImages !== undefined
+        ? input.extraImages.filter((s) => typeof s === "string" && s.trim()).slice(0, 8)
+        : (existing?.extraImages ?? []);
+    const voiceId =
+      input.voiceId !== undefined ? (input.voiceId?.trim() || null) : (existing?.voiceId ?? null);
+    const promptSnippet =
+      input.promptSnippet !== undefined
+        ? input.promptSnippet.trim().slice(0, 1000)
+        : (existing?.promptSnippet ?? "");
+    const tags =
+      input.tags !== undefined
+        ? input.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+        : (existing?.tags ?? []);
     this.db
       .query(
         `INSERT OR REPLACE INTO studio_assets
@@ -1089,13 +1116,13 @@ export class HistoryStore {
         id,
         name,
         kind,
-        (input.description ?? "").trim().slice(0, 400),
+        description,
         imageUrl,
         JSON.stringify(extraImages),
-        input.voiceId?.trim() || null,
-        (input.promptSnippet ?? "").trim().slice(0, 1000),
+        voiceId,
+        promptSnippet,
         JSON.stringify(tags),
-        existing?.created_at ?? now,
+        existing?.createdAt ?? now,
         now
       );
     const row = this.db.query(`SELECT * FROM studio_assets WHERE id = ?`).get(id) as Record<string, unknown>;
@@ -1107,10 +1134,22 @@ export class HistoryStore {
     return res.changes > 0;
   }
 
-  listProjects(): ProjectRecord[] {
-    const rows = this.db
-      .query(`SELECT * FROM studio_projects ORDER BY updated_at DESC LIMIT 100`)
-      .all() as Record<string, unknown>[];
+  getProject(id: string): ProjectRecord | null {
+    const cleanId = id.trim();
+    if (!cleanId) return null;
+    const row = this.db.query(`SELECT * FROM studio_projects WHERE id = ?`).get(cleanId) as Record<string, unknown> | null;
+    return row ? mapProjectRow(row) : null;
+  }
+
+  listProjects(series?: string): ProjectRecord[] {
+    const cleanSeries = series?.trim();
+    const rows = cleanSeries
+      ? (this.db
+          .query(`SELECT * FROM studio_projects WHERE series = ? ORDER BY updated_at DESC LIMIT 100`)
+          .all(cleanSeries) as Record<string, unknown>[])
+      : (this.db
+          .query(`SELECT * FROM studio_projects ORDER BY updated_at DESC LIMIT 100`)
+          .all() as Record<string, unknown>[]);
     return rows.map(mapProjectRow);
   }
 

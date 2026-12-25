@@ -585,6 +585,8 @@ interface OpenAIGenerateBody {
   images?: string[];
   /** Optional single reference image alias */
   image?: string;
+  /** Optional Studio Asset IDs from GET /api/studio-assets; auto-injects each asset's imageUrl and expands @Name mentions */
+  asset_ids?: string[];
   /** Optional Kandinsky-SR post-refinement scale (1 = native detail refine, 2 = 2x upscale) */
   sr_scale?: number;
   /** Optional Kandinsky-SR creativity (0..8, default 4) */
@@ -621,6 +623,31 @@ export async function handleOpenAIGenerations(
   }
 
   const rawRefInputs: string[] = [];
+  let promptWithAssets = body.prompt;
+  if (Array.isArray(body.asset_ids) && body.asset_ids.length > 0) {
+    const tagFor = (oneBasedIndex: number): string => {
+      if (preset.family === "flux3") return `<ref_image_${oneBasedIndex - 1}>`;
+      if (preset.family === "h3image") return `<Picture ${oneBasedIndex}>`;
+      return `<image${oneBasedIndex}>`;
+    };
+    for (const rawId of body.asset_ids) {
+      const id = typeof rawId === "string" ? rawId.trim() : "";
+      if (!id) continue;
+      const asset = history.getStudioAsset(id);
+      if (!asset) {
+        return errorResponse(`Studio asset not found: '${id}'`, 400, "invalid_request_error");
+      }
+      rawRefInputs.push(asset.imageUrl);
+      const tag = tagFor(rawRefInputs.length);
+      const mention = `@${asset.name}`;
+      const replacement = asset.promptSnippet ? `${tag}（${asset.promptSnippet}）` : tag;
+      if (promptWithAssets.includes(mention)) {
+        promptWithAssets = promptWithAssets.split(mention).join(replacement);
+      } else if (!promptWithAssets.includes(tag)) {
+        promptWithAssets = `${replacement}，${promptWithAssets}`;
+      }
+    }
+  }
   if (Array.isArray(body.images)) {
     for (const item of body.images) {
       if (typeof item === "string" && item.trim()) rawRefInputs.push(item);
@@ -715,10 +742,10 @@ export async function handleOpenAIGenerations(
 
     const effectivePrompt =
       body.background === "transparent"
-        ? /transparent|透明/i.test(body.prompt)
-          ? `${body.prompt.trim()}, no backdrop, no floor reflection, no checkerboard pattern`
-          : `${body.prompt.trim()}, on a transparent background, no backdrop, no floor reflection, no checkerboard pattern`
-        : body.prompt;
+        ? /transparent|透明/i.test(promptWithAssets)
+          ? `${promptWithAssets.trim()}, no backdrop, no floor reflection, no checkerboard pattern`
+          : `${promptWithAssets.trim()}, on a transparent background, no backdrop, no floor reflection, no checkerboard pattern`
+        : promptWithAssets;
 
     const source = req.headers.get("x-client-source") === "studio" ? "studio" : isEdit ? "openai_edit" : "openai_gen";
     const refFiles = isEdit ? history.saveRefBuffers(refBuffers) : [];

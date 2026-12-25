@@ -111,6 +111,18 @@ describe("lora_catalog", () => {
       spec.paths["/api/optimize-prompt"].post.requestBody.content["application/json"].schema.properties;
     expect(optProps.model).toBeDefined();
     expect(optProps.model_family).toBeDefined();
+
+    // Agent-accessible Studio Assets, Projects, Recipes, Boards & LoRA Overrides OpenAPI coverage
+    expect(genProps.asset_ids).toBeDefined();
+    expect(spec.paths["/api/studio-assets"]?.get).toBeDefined();
+    expect(spec.paths["/api/studio-assets"]?.post).toBeDefined();
+    expect(spec.paths["/api/studio-assets/{id}"]?.get).toBeDefined();
+    expect(spec.paths["/api/studio-assets/{id}"]?.delete).toBeDefined();
+    expect(spec.paths["/api/projects"]?.get).toBeDefined();
+    expect(spec.paths["/api/projects/{id}"]?.get).toBeDefined();
+    expect(spec.paths["/api/recipes"]?.post).toBeDefined();
+    expect(spec.paths["/api/boards"]?.post).toBeDefined();
+    expect(spec.paths["/api/lora-overrides"]?.post).toBeDefined();
   });
 
   test("resolveRequestLora validates compatibility, defaults recommended_scale, and supports off/none", () => {

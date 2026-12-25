@@ -1468,7 +1468,16 @@ if (cfg.role === "worker") {
         // Studio v2 Unified Asset Hub API (Characters / Scenes / Props / Styles with @mentions & voiceId)
         if (req.method === "GET" && url.pathname === "/api/studio-assets") {
           const kind = url.searchParams.get("kind") ?? undefined;
-          return jsonResponse({ items: history.listStudioAssets(kind) });
+          const q = url.searchParams.get("q") ?? undefined;
+          return jsonResponse({ items: history.listStudioAssets(kind, q) });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/api/studio-assets/")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/studio-assets/".length));
+          const item = history.getStudioAsset(id);
+          return item
+            ? jsonResponse({ item })
+            : errorResponse("Asset not found", 404, "not_found_error");
         }
 
         if (req.method === "POST" && url.pathname === "/api/studio-assets") {
@@ -1481,12 +1490,15 @@ if (cfg.role === "worker") {
           try {
             const item = history.saveStudioAsset({
               id: typeof body.id === "string" ? body.id : undefined,
-              name: String(body.name ?? ""),
-              kind: typeof body.kind === "string" ? (body.kind as "character" | "scene" | "prop" | "style") : "character",
+              name: typeof body.name === "string" ? body.name : undefined,
+              kind: typeof body.kind === "string" ? (body.kind as "character" | "scene" | "prop" | "style") : undefined,
               description: typeof body.description === "string" ? body.description : undefined,
-              imageUrl: String(body.imageUrl ?? ""),
+              imageUrl: typeof body.imageUrl === "string" ? body.imageUrl : undefined,
               extraImages: Array.isArray(body.extraImages) ? body.extraImages.map(String) : undefined,
-              voiceId: typeof body.voiceId === "string" ? body.voiceId : null,
+              voiceId:
+                body.voiceId === undefined
+                  ? undefined
+                  : (typeof body.voiceId === "string" ? body.voiceId : null),
               promptSnippet: typeof body.promptSnippet === "string" ? body.promptSnippet : undefined,
               tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
             });
@@ -1506,7 +1518,16 @@ if (cfg.role === "worker") {
 
         // Studio v2 Projects & Storyboards API
         if (req.method === "GET" && url.pathname === "/api/projects") {
-          return jsonResponse({ items: history.listProjects() });
+          const series = url.searchParams.get("series") ?? undefined;
+          return jsonResponse({ items: history.listProjects(series) });
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/api/projects/")) {
+          const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
+          const item = history.getProject(id);
+          return item
+            ? jsonResponse({ item })
+            : errorResponse("Project not found", 404, "not_found_error");
         }
 
         if (req.method === "POST" && url.pathname === "/api/projects") {
