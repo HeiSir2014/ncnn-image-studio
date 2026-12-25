@@ -7203,6 +7203,7 @@
               <button type="button" class="docs-toc-link" data-target="doc-edits">🖼️ 多图编辑 (Edits)</button>
               <button type="button" class="docs-toc-link" data-target="doc-controlnet">🧱 ControlNet 白模 &amp; 透明图</button>
               <button type="button" class="docs-toc-link" data-target="doc-loras">🎨 LoRA 风格增强 &amp; Agent 选型</button>
+              <button type="button" class="docs-toc-link" data-target="doc-upscale">✦ 超分与细节精修 (Upscale)</button>
               <button type="button" class="docs-toc-link" data-target="doc-cutout">✂️ 智能抠图 (Cutout)</button>
               <button type="button" class="docs-toc-link" data-target="doc-video">🎬 音画视频 &amp; 拼接 (Videos)</button>
               <button type="button" class="docs-toc-link" data-target="doc-tts">🎙️ 语音合成 / 克隆 / 捏声 (TTS)</button>
@@ -7368,6 +7369,40 @@
                 <div class="doc-code-box">
                   <div class="doc-code-head"><span>查询 LoRA 清单 &amp; 启用/关闭 LoRA 调用示例</span><button type="button" class="doc-copy-btn" data-copy-id="code-loras">复制</button></div>
                   <pre class="doc-code-pre" id="code-loras"></pre>
+                </div>
+              </article>
+
+              <!-- 5.75 Kandinsky-ImageSR-2.0-Flash 2B Upscale -->
+              <article class="doc-section" id="doc-upscale">
+                <div class="doc-sec-head">
+                  <span class="http-badge post">POST</span>
+                  <code class="doc-path">/v1/images/upscale</code>
+                  <h2>超分放大与光学细节精修（Kandinsky-ImageSR-2.0-Flash 2B）</h2>
+                </div>
+                <p class="doc-desc">
+                  基于零 Python 原生 Vulkan <strong>Kandinsky-ImageSR-2.0-Flash（2B <code>Q8_SQ</code> · 47 层 Flash DiT + <code>31×31</code> 滑窗 Neighborhood FlashAttention + 边界感知 Hann Tiled FLUX.1 VAE + 5 层小波色彩校正）</strong>的单步免提示词超分引擎。<strong>完全模型无关</strong>，可无缝衔接 <code>Qwen-Image-2.1</code>、<code>FLUX.3 Klein</code>、<code>Z-Image</code>、<code>MiniMax H3-Image</code> 任意生图结果或外部上传图片；同时支持在 <code>/v1/images/generations</code> 与 <code>/v1/images/edits</code> 中直接传 <code>sr_scale</code> / <code>sr_creativity</code> 一步自动精修。
+                </p>
+                <table class="doc-table">
+                  <thead><tr><th>参数</th><th>类型</th><th>默认值</th><th>说明</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>image_url</code> / <code>image</code></td><td>string / file (必填)</td><td>-</td><td>支持零重复上传服务端路径（<code>/files/&lt;name&gt;</code>、<code>/files/refs/&lt;name&gt;</code>）、Data URL、HTTP(S) URL 或 Multipart 文件上传</td></tr>
+                    <tr><td><code>scale</code></td><td>integer</td><td><code>2</code></td><td><code>1</code>（原分辨率细节精修，去塑料感/提发丝与皮肤微纹理）、<code>2</code>（推荐 2× 高清放大）、<code>4</code>（4× 放大，仅建议小图 <code>≤ 512px</code> 使用）</td></tr>
+                    <tr><td><code>creativity</code></td><td>integer (0..8)</td><td><code>4</code></td><td>纹理重建强度：<code>0–2</code> 保守忠实（海报文字/Logo）、<code>3–4</code> 均衡人像与写实默认、<code>5–6</code> 强织物/发丝/自然纹理、<code>7–8</code> 极致重绘</td></tr>
+                    <tr><td><code>output_format</code></td><td>string</td><td><code>png</code></td><td>输出格式：<code>png</code>（默认无损） / <code>jpeg</code> / <code>webp</code></td></tr>
+                    <tr><td><code>response_format</code></td><td>string</td><td><code>url</code></td><td><code>url</code>（返回 URL + <code>ref_file</code> + 耗时）、<code>b64_json</code>（附带 Base64）或 <code>binary</code>（直出图片二进制流）</td></tr>
+                    <tr><td><code>parent_id</code></td><td>string (可选)</td><td>-</td><td>关联原历史作品 ID，自动继承提示词并在作品库关联原图，开箱即支持前后拉帘对比</td></tr>
+                    <tr><td><code>sr_scale</code> / <code>sr_creativity</code></td><td>生图/编辑内联参数</td><td>关闭</td><td>直接附带在 <code>POST /v1/images/generations</code> 或 <code>/v1/images/edits</code> 中，生图完成后自动接管 Kandinsky-SR 精修</td></tr>
+                  </tbody>
+                </table>
+                <div class="doc-callout">
+                  💡 <strong>Agent &amp; 创作者最佳实践</strong>：<br>
+                  ① <strong>两步零重复上传（推荐）</strong>：先正常抽卡生成 <code>~1MP</code> 图（如 <code>736×1280</code> / <code>896×1184</code>），挑中满意成图后直接用 <code>image_url: "/files/&lt;file&gt;"</code> 调用 <code>POST /v1/images/upscale</code>（<code>scale: 2, creativity: 4</code>），省时且自动留存原图供拉帘对比。<br>
+                  ② <strong>按输入尺寸选倍率</strong>：<code>≤ 512px</code> 小图用 <code>scale: 4</code>；标准 <code>1MP</code> 成图用 <code>scale: 2</code>（出 2K–4MP 极清图）；已是 <code>2MP / 2K</code>（如 <code>1152×1728</code>）的成图优先用 <code>scale: 1</code> 去磨皮提毛孔发丝质感，避免盲目 <code>×2</code> 产生 8–16MP 巨图拉长解码耗时。<br>
+                  ③ <strong>保留焦外虚化 &amp; 零偏色</strong>：5 层小波色彩校正锁死原图影调，不会把浅景深背景拉硬，适合人像、古装剧照与商业产品图。
+                </div>
+                <div class="doc-code-box">
+                  <div class="doc-code-head"><span>超分精修调用示例（独立零上传 / 生图内联自动超分 / Multipart 上传）</span><button type="button" class="doc-copy-btn" data-copy-id="code-upscale">复制</button></div>
+                  <pre class="doc-code-pre" id="code-upscale"></pre>
                 </div>
               </article>
 
@@ -12197,6 +12232,40 @@ curl -s ${origin}/v1/images/generations \\
   }'
 
 # 3) 关闭 LoRA：直接省略 lora_path（或传 "lora_path": "none"）`,
+          upscale:
+`# 1) 零重复上传：对历史成图原地 ×2 超清放大（推荐 · 自动关联原图拉帘对比）
+curl -s ${origin}/v1/images/upscale \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "image_url": "/files/your_generated_image.png",
+    "scale": 2,
+    "creativity": 4,
+    "output_format": "png",
+    "response_format": "url"
+  }'
+
+# 2) 原分辨率 ×1 细节精修（去 AI 磨皮感、锐化发丝/睫毛/织物，不改尺寸）
+curl -s ${origin}/v1/images/upscale \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -F "image=@portrait.png" \\
+  -F "scale=1" \\
+  -F "creativity=4" \\
+  -F "response_format=binary" \\
+  -o portrait_refined.png
+
+# 3) 生图一步自动超分（适配 Qwen / FLUX.3 / Z-Image / H3-Image 全模型）
+curl -s ${origin}/v1/images/generations \\
+  -H "Authorization: Bearer $AGI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "flux3-klein",
+    "prompt": "柔和窗边自然光东亚年轻女性近景肖像，胶片实拍",
+    "size": "896x1184",
+    "sr_scale": 2,
+    "sr_creativity": 4,
+    "response_format": "url"
+  }'`,
           cutout:
 `# 1) 白底 JPEG 二进制直出（默认 binary）
 curl -s ${origin}/v1/images/cutout \\
@@ -12377,6 +12446,35 @@ resp = client.images.generate(
     extra_body={"lora_path": "lenovo_qwen21.safetensors", "lora_scale": 0.9},
     response_format="url",
 )`,
+          upscale:
+`import httpx, os
+from openai import OpenAI
+
+# 1) 零重复上传：对历史作品执行 ×2 超清精修
+r = httpx.post(
+    "${origin}/v1/images/upscale",
+    headers={"Authorization": f"Bearer {os.environ['AGI_API_KEY']}"},
+    json={
+        "image_url": "/files/your_generated_image.png",
+        "scale": 2,          # 1=原尺寸去磨皮精修 | 2=2x超清 | 4=4x(小图)
+        "creativity": 4,     # 2=保守文字 | 4=均衡默认 | 6=强纹理
+        "response_format": "url",
+    },
+    timeout=180,
+)
+r.raise_for_status()
+print(r.json()["data"][0]["url"])
+
+# 2) 全模型生图内联自动超分（通过 extra_body 传 sr_scale / sr_creativity）
+client = OpenAI(base_url="${origin}/v1", api_key=os.environ["AGI_API_KEY"])
+img = client.images.generate(
+    model="qwen-image-2.1-turbo",
+    prompt="阳光河畔少女自然写实人像，胶片实拍",
+    size="736x1280",
+    extra_body={"sr_scale": 2, "sr_creativity": 4},
+    response_format="url",
+)
+print(img.data[0].url)`,
           cutout:
 `import base64, httpx, os
 
@@ -12571,6 +12669,40 @@ const res = await fetch("${origin}/v1/images/generations", {
     response_format: "url",
   }),
 });`,
+          upscale:
+`// 1) 零重复上传：对历史作品原地 ×2 超清放大
+const srRes = await fetch("${origin}/v1/images/upscale", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    image_url: "/files/your_generated_image.png",
+    scale: 2,       // 1=原分辨率细节精修 | 2=2x超清 | 4=小图4x
+    creativity: 4,  // 2=保守 | 4=均衡 | 6=强纹理
+    response_format: "url",
+  }),
+});
+const srData = await srRes.json();
+console.log(srData.data[0].url, srData.data[0].timings);
+
+// 2) 全模型生图内联自动超分
+const genRes = await fetch("${origin}/v1/images/generations", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.AGI_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "flux3-klein",
+    prompt: "柔和窗边自然光东亚年轻女性近景肖像，胶片实拍",
+    size: "896x1184",
+    sr_scale: 2,
+    sr_creativity: 4,
+    response_format: "url",
+  }),
+});`,
           cutout:
 `// 1) 二进制直出（透明 PNG）
 const form1 = new FormData();
@@ -12672,6 +12804,7 @@ console.log(speech.url, speech.duration_ms);`,
       $("code-edit").textContent = s.edit;
       $("code-controlnet").textContent = s.controlnet;
       if ($("code-loras")) $("code-loras").textContent = s.loras;
+      if ($("code-upscale")) $("code-upscale").textContent = s.upscale;
       $("code-cutout").textContent = s.cutout;
       $("code-video").textContent = s.video;
       if ($("code-tts")) $("code-tts").textContent = s.tts;

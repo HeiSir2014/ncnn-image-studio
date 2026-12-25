@@ -30,7 +30,7 @@ export function buildOpenApiSpec(
       title: "Yt.AGI Studio API",
       version: "3.0.0",
       description:
-        "Multi-Model AI Image Generation (Qwen-Image-2.1 / FLUX.3 Klein 16-Step Q8_SQ / Z-Image-Turbo / MiniMax H3-Image), Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
+        "Multi-Model AI Image Generation (Qwen-Image-2.1 / FLUX.3 Klein 16-Step Q8_SQ / Z-Image-Turbo / MiniMax H3-Image), Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ) 1-Step Super-Resolution & Micro-Detail Refinement, Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
     },
     servers: [{ url: baseUrl.replace(/\/+$/, "") }],
     components: {
@@ -129,6 +129,11 @@ export function buildOpenApiSpec(
             "   - `flux3-klein*`: **0-based** `<ref_image_0>`, `<ref_image_1>`, ... AND **MUST write a complete, self-contained full-scene caption** of the target output (never a bare short instruction like 'change background to beach').",
             "   - `minimax-h3-image`: 1-based `<Picture 1>`, `<Picture 2>`, ...",
             "5. **Steps & Resolution**: Omit `steps` to use optimal defaults (`16` for `flux3-klein`, `8` for `qwen-image-2.1-turbo`, `4` for `qwen-image-2.1-4step`). Avoid passing `steps < 16` on `flux3-klein` for final outputs. Optionally call `POST /api/optimize-prompt` with `model` & `model_family` to auto-apply all rules above.",
+            "6. **Kandinsky-ImageSR-2.0-Flash (2B) Detail Refinement & Super-Resolution (Model-Agnostic)**:",
+            "   - Works on outputs from **every** model (`qwen-image-2.1-*`, `flux3-klein*`, `z-image-turbo`, `minimax-h3-image`) or any uploaded photo.",
+            "   - **Inline post-SR**: pass `sr_scale: 1` (native-resolution anti-plastic micro-texture refinement) or `sr_scale: 2` (2× HD upscale) with `sr_creativity` (`0..8`, default `4`) directly on `/v1/images/generations` or `/v1/images/edits`.",
+            "   - **Two-stage zero-reupload workflow (recommended for Agents)**: generate first, inspect or pick the best candidate, then call `POST /v1/images/upscale` with `image_url: '/files/<filename>'` and `parent_id: '<history_id>'` — zero re-upload and automatically preserves Before/After split-curtain comparison.",
+            "   - **Scale & Creativity Best Practices**: use `scale=1` for already high-res (`>= 1080p / 2MP`) images to sharpen eyes/eyelashes/hair/skin/linen without blowing up pixel count; use `scale=2` for `~1MP` (`736×1280` / `896×1184` / `1024×1024`) images to reach crisp `2K–3.8MP`; reserve `scale=4` strictly for small inputs (`<= 512px`). Creativity: `2` conservative (logos/text), `4` balanced studio default (portraits/scenes), `6` richer organic texture (fabric/hair/nature).",
           ].join("\n"),
           "x-image-agent-guide": {
             model_defaults: {
@@ -142,6 +147,7 @@ export function buildOpenApiSpec(
               "FLUX.3 Chinese/East-Asian beauty & anti-Western-drift rule: explicitly anchor delicate small East-Asian oval face, clear dark-brown almond eyes, slender nose bridge, silky jet-black hair (never omit hair color), and fair clear natural matte skin; never inject Europeanized tokens like 法租界/法国梧桐/欧式老洋房 into Chinese scenes.",
               "FLUX.3 editing rule: use 0-based <ref_image_0>, <ref_image_1> and write a full self-contained scene caption (not a short edit command).",
               "Keep default steps=16 on flux3-klein for crisp eyes and film texture; use qwen-image-2.1-turbo when rendering dense Chinese signage or calligraphy.",
+              "Upscale/SR rule: prefer two-stage generation -> POST /v1/images/upscale (zero-reupload via '/files/<name>') or inline sr_scale=1|2. Use scale=1 on >=2MP images, scale=2 on ~1MP images, scale=4 only on <=512px thumbnails; keep creativity at 2 (text/logos), 4 (balanced default), or 6 (rich organic textures).",
             ],
           },
           requestBody: {
@@ -1224,8 +1230,52 @@ export function buildOpenApiSpec(
           tags: ["Images"],
           summary:
             "Upscale or refine micro-details of any image with Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ, model-agnostic, prompt-free 1-step)",
-          description:
-            "Prompt-free 1-step optical detail refinement & super-resolution using Kandinsky-ImageSR-2.0-Flash (2B). Works on outputs from any generator (Qwen-Image-2.1, FLUX.3 Klein, Z-Image, H3-Image) or any uploaded photo. Use scale=1 to remove AI smoothness and sharpen eyes/hair/skin/fabric at native resolution, or scale=2/4 for crisp upscaling with 5-level wavelet color preservation. Pass image_url='/files/<filename>' to refine existing Studio works with zero re-upload.",
+          description: [
+            "Prompt-free 1-step optical detail refinement & super-resolution powered by **Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ)** (47-block Flash DiT + 31×31 sliding Neighborhood FlashAttention + boundary-aware Hann Tiled FLUX.1 16ch VAE + 5-level wavelet color preservation).",
+            "",
+            "### Best Practices & Agent Selection Guide",
+            "- **Model-Agnostic**: Works identically on outputs from `qwen-image-2.1-*`, `flux3-klein*`, `z-image-turbo`, `minimax-h3-image`, or any external photo.",
+            "- **Choose `scale` by input size**:",
+            "  - `scale: 1` (Native Detail Refinement): Best for already crisp `1MP–2MP` images (`1024×1024`, `1152×1728`). Removes residual AI skin smoothness and sharpens eyelashes, hair strands, and fabric weave without multiplying output size.",
+            "  - `scale: 2` (Recommended HD Upscale): Best for standard `~1MP` outputs (`736×1280` → `1472×2560`, `896×1184` → `1792×2368`, `1024×1024` → `2048×2048`). Avoid `scale: 2` on already `>= 2K` (`>= 2048px`) images unless you explicitly need 8–16MP print assets.",
+            "  - `scale: 4`: Reserve for small sources (`<= 512px`, e.g., `512×512` → `2048×2048`).",
+            "- **Choose `creativity` (`0..8`, default `4`)**:",
+            "  - `0–2` (Conservative): Posters with dense small text, logos, architecture lines where strict fidelity matters.",
+            "  - `3–4` (Balanced Studio Default): Portraits, film photography, historical scenes — crisp pores/hair/fabric with zero identity drift and natural bokeh preservation.",
+            "  - `5–6` (Rich Texture): Heavy linen/wool fabrics, foliage, weathered wood/stone, or slightly soft inputs.",
+            "  - `7–8` (Max Synthesis): Heavily compressed/blurry inputs (may slightly alter tiny lettering).",
+            "- **Zero-Reupload Reuse**: Pass `image_url: '/files/<filename>'` (from any prior `/v1/images/generations` or `/api/history` response) plus `parent_id: '<history_id>'`. The server automatically saves the original in `refFiles` so Studio displays interactive Before/After split-curtain comparison.",
+          ].join("\n"),
+          "x-upscale-agent-guide": {
+            model: "kandinsky-sr-2b",
+            quantization: "Q8_SQ (avg_cos=0.99994)",
+            scales: {
+              "1": {
+                role: "native_detail_refine",
+                best_for: "1MP-2MP images needing anti-plastic skin/hair/eye sharpness at original resolution",
+                recommended_max_input_px: 2048,
+              },
+              "2": {
+                role: "hd_upscale_recommended",
+                best_for: "~1MP images (736x1280, 896x1184, 1024x1024) -> crisp 2K-4MP outputs",
+                recommended_max_input_px: 1536,
+              },
+              "4": {
+                role: "thumbnail_upscale",
+                best_for: "Small <=512px images/crops -> 2K outputs (avoid on >=1024px inputs)",
+                recommended_max_input_px: 640,
+              },
+            },
+            creativity_presets: {
+              conservative: { value: 2, use_when: "Dense small text, logos, strict pixel fidelity" },
+              balanced: { value: 4, use_when: "Default for portraits, candid photography, cinema frames" },
+              rich_texture: { value: 6, use_when: "Linen/wool/hair/nature or soft inputs needing richer micro-detail" },
+            },
+            workflows: [
+              "Inline post-SR: pass sr_scale (1 or 2) and sr_creativity (0..8) directly to POST /v1/images/generations or POST /v1/images/edits.",
+              "Two-stage zero-reupload (recommended): generate first, pick best seed, then POST /v1/images/upscale with image_url='/files/<file>' and parent_id='<history_id>'.",
+            ],
+          },
           requestBody: {
             required: true,
             content: {

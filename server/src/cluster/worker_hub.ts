@@ -2018,11 +2018,15 @@ export class WorkerHub {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
     const wallMs = Math.max(100, Date.now() - pending.createdAt);
-    const normalizedMs = header.scale === 1 ? wallMs : Math.round(wallMs / (header.scale * header.scale));
+    const outMp =
+      header.width > 0 && header.height > 0
+        ? Math.max(0.25, (header.width * header.height) / 1_000_000)
+        : header.scale * header.scale;
+    const msPerMp = Math.round(wallMs / outMp);
     session.ewmaUpscaleMs =
       session.ewmaUpscaleMs === null
-        ? normalizedMs
-        : Math.round(session.ewmaUpscaleMs * 0.65 + normalizedMs * 0.35);
+        ? msPerMp
+        : Math.round(session.ewmaUpscaleMs * 0.65 + msPerMp * 0.35);
     session.upscaleFailCooldownUntil = 0;
     pending.resolve({
       data: Buffer.from(payload),
@@ -2054,13 +2058,15 @@ export class WorkerHub {
 
   private estimateUpscaleEtaMs(s: WorkerSession, scale: number): number {
     const gpu = (s.gpuName || "").toLowerCase();
-    const defaultBaseMs = /apple\s+m[1-9]|moltenvk/.test(gpu)
-      ? 22_000
+    // Default cold-start ms per output megapixel (MP)
+    const defaultMsPerMp = /apple\s+m[1-9]|moltenvk/.test(gpu) || s.platform === "darwin"
+      ? 23_000
       : /rtx|geforce|a100|h100|l40|radeon\s+rx/.test(gpu)
-        ? 6_000
-        : 18_000;
-    const baseMs = s.ewmaUpscaleMs ?? defaultBaseMs;
-    const estThisMs = baseMs * (scale === 1 ? 1 : scale === 2 ? 3.8 : 14);
+        ? 15_000
+        : 20_000;
+    const baseMsPerMp = s.ewmaUpscaleMs ?? defaultMsPerMp;
+    const estOutMp = scale === 1 ? 1.2 : scale === 2 ? 4.0 : 12.0;
+    const estThisMs = baseMsPerMp * estOutMp;
     const queueWaitMs =
       s.pendingUpscales.size * estThisMs +
       s.pendingJobs.size * 20_000 +
