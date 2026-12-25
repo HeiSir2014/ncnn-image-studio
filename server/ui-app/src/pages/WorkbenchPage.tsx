@@ -12,10 +12,13 @@ import {
   Copy,
   Dices,
   FileSearch,
+  Globe,
   Heart,
   ImagePlus,
   Info,
   Layers,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   Plus,
@@ -54,6 +57,28 @@ interface WorkbenchPageProps {
 const ASPECT_RATIOS = ["1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
 const RESOLUTIONS: Array<"512" | "1K" | "2K"> = ["512", "1K", "2K"];
 
+const RESOLUTION_TABLE: Record<string, Record<"512" | "1K" | "2K", [number, number]>> = {
+  "1:1": { "512": [512, 512], "1K": [1024, 1024], "2K": [1536, 1536] },
+  "3:4": { "512": [448, 576], "1K": [864, 1152], "2K": [1248, 1664] },
+  "4:3": { "512": [576, 448], "1K": [1152, 864], "2K": [1664, 1248] },
+  "2:3": { "512": [416, 608], "1K": [832, 1248], "2K": [1216, 1824] },
+  "3:2": { "512": [608, 416], "1K": [1248, 832], "2K": [1824, 1216] },
+  "9:16": { "512": [384, 672], "1K": [736, 1280], "2K": [1088, 1920] },
+  "16:9": { "512": [672, 384], "1K": [1280, 736], "2K": [1920, 1088] },
+  "21:9": { "512": [768, 320], "1K": [1536, 640], "2K": [2048, 896] },
+};
+
+function resolveOutputPixels(
+  useCustom: boolean,
+  customW: number,
+  customH: number,
+  aspect: string,
+  tier: "512" | "1K" | "2K"
+): [number, number] {
+  if (useCustom) return [customW || 1024, customH || 1024];
+  return RESOLUTION_TABLE[aspect]?.[tier] ?? [1024, 1024];
+}
+
 export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
@@ -78,6 +103,13 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [draggingPng, setDraggingPng] = useState(false);
   const [showDiffDetail, setShowDiffDetail] = useState(true);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [webSearch, setWebSearch] = useState(true);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+
+  const [outW, outH] = useMemo(
+    () => resolveOutputPixels(wb.useCustomSize, wb.customWidth, wb.customHeight, wb.aspectRatio, wb.resolution),
+    [wb.useCustomSize, wb.customWidth, wb.customHeight, wb.aspectRatio, wb.resolution]
+  );
 
   const promptMetrics = useMemo(() => estimatePromptMetrics(wb.prompt), [wb.prompt]);
   const promptLintIssues = useMemo(
@@ -272,6 +304,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         language: "zh",
         transparent: wb.transparent,
         has_control_image: Boolean(wb.controlImageUrl),
+        web_search: webSearch,
         images: wb.refImages.map((r) => r.url),
       });
       wb.patch({
@@ -282,6 +315,8 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           before: beforeText,
           after: res.optimized_prompt || beforeText,
           negativeAfter: res.negative_prompt,
+          reasoning: res.reasoning,
+          searchUsed: res.search_used,
           costCny: res.usage?.costCny,
           durationMs: res.usage?.durationMs,
         },
@@ -300,12 +335,36 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     try {
       for (const file of list) {
         const uploaded = await api.uploadRefFile(file);
-        wb.addRefImage({ id: crypto.randomUUID(), url: uploaded.url, name: file.name });
+        wb.addRefImage({ id: crypto.randomUUID(), url: uploaded.url, name: file.name || "pasted-image.png" });
       }
     } finally {
       setUploadingRef(false);
     }
   };
+
+  // Global clipboard paste (Cmd+V / Ctrl+V) to add image directly as reference slot (Legacy parity!)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (const it of Array.from(items)) {
+        if (it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        void handleUploadRefs(imageFiles).then(() => {
+          setPasteNotice(`已从剪贴板粘贴 ${imageFiles.length} 张参考图`);
+          window.setTimeout(() => setPasteNotice(null), 2400);
+        });
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
 
   const handleUploadControl = async (file: File) => {
     const uploaded = await api.uploadRefFile(file);
@@ -661,12 +720,18 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
 
           {/* Aspect Ratio & Resolution */}
           <section className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--ink-primary)]">画幅与分辨率</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-[var(--ink-primary)]">画幅与分辨率</span>
+                <span className="font-mono-num rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  {outW}×{outH}
+                  {wb.srScale > 1 ? ` → ${outW * wb.srScale}×${outH * wb.srScale}` : ""}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => wb.patch({ useCustomSize: !wb.useCustomSize })}
-                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                className="shrink-0 text-[11px] font-medium text-[var(--accent)] hover:underline"
               >
                 {wb.useCustomSize ? "切回预设比例" : "自定义像素"}
               </button>
@@ -882,7 +947,16 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       key={slot.id}
                       className="group relative overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
                     >
-                      <img src={slot.url} alt={slot.name} className="aspect-square w-full object-cover" />
+                      <img
+                        src={slot.url}
+                        alt={slot.name}
+                        onClick={() => {
+                          setCanvasEditorUrl(slot.url);
+                          setCanvasEditorOpen(true);
+                        }}
+                        title="点击打开图层画布标注此参考图"
+                        className="aspect-square w-full cursor-pointer object-cover"
+                      />
                       <button
                         type="button"
                         onClick={() => insertAtCursor(tag)}
@@ -891,7 +965,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       >
                         {tag}
                       </button>
-                      <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="absolute right-1 top-1 flex gap-0.5 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
                         {idx > 0 && (
                           <button
                             type="button"
@@ -1124,18 +1198,30 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
 
       {/* CENTER PANE: Hero Optical Stage + Enhanced Prompt Composer */}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto md:overflow-hidden">
-        {/* Mobile & iPad Quick-Control Strip (< xl) */}
-        <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 xl:hidden">
+        {/* Mobile & iPad Quick-Control Strip (< xl) + Desktop Right-Pane Expand Button */}
+        <div className={`no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 ${wb.rightPaneCollapsed ? "" : "xl:hidden"}`}>
           <button
             type="button"
             onClick={() => setMobileInspectorOpen(true)}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] lg:hidden"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="max-w-[120px] truncate">{activePreset?.label ?? wb.model}</span>
-            <span className="font-mono-num rounded bg-[var(--bg-panel)] px-1 text-[11px] text-[var(--ink-secondary)]">
-              {wb.useCustomSize ? `${wb.customWidth}×${wb.customHeight}` : wb.aspectRatio}
-            </span>
+            <span className="max-w-[110px] truncate">{activePreset?.label ?? wb.model}</span>
+          </button>
+
+          {/* 1-tap Mobile Aspect Ratio cycle chip (Legacy parity) */}
+          <button
+            type="button"
+            onClick={() => {
+              const quickRatios = ["1:1", "3:4", "9:16", "16:9", "4:3"];
+              const idx = quickRatios.indexOf(wb.aspectRatio);
+              wb.patch({ useCustomSize: false, aspectRatio: quickRatios[(idx + 1) % quickRatios.length] });
+            }}
+            title="点击快捷切换画幅比例"
+            className="font-mono-num inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs font-medium text-[var(--ink-primary)] lg:hidden"
+          >
+            <span>{wb.resolution}</span>
+            <span className="text-[var(--accent)]">{wb.useCustomSize ? `${outW}×${outH}` : wb.aspectRatio}</span>
           </button>
 
           <button
@@ -1165,7 +1251,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           <button
             type="button"
             onClick={() => setMobileFilmstripOpen(true)}
-            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] xl:hidden"
           >
             <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>最近 / 队列</span>
@@ -1173,6 +1259,17 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               {recentImages.length}
             </span>
           </button>
+
+          {wb.rightPaneCollapsed && (
+            <button
+              type="button"
+              onClick={() => wb.patch({ rightPaneCollapsed: false })}
+              className="ml-auto hidden shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] xl:inline-flex"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+              展开最近生成 ({recentImages.length})
+            </button>
+          )}
         </div>
 
         {draggingPng && (
@@ -1209,6 +1306,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   <Wand2 className="h-3.5 w-3.5 text-[var(--accent)]" />
                   <span>
                     DeepSeek 已按 <strong>{activePreset?.label ?? wb.model}</strong> 规范润色
+                    {wb.lastOptimizeDiff.searchUsed ? " · 已联网核实" : ""}
                     {wb.lastOptimizeDiff.durationMs
                       ? ` (${(wb.lastOptimizeDiff.durationMs / 1000).toFixed(1)}s)`
                       : ""}
@@ -1245,6 +1343,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   </button>
                 </div>
               </div>
+              {wb.lastOptimizeDiff.reasoning && (
+                <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                  {wb.lastOptimizeDiff.reasoning}
+                </p>
+              )}
               {showDiffDetail && optimizeDiffSegments.length > 0 && (
                 <div className="max-h-24 overflow-y-auto rounded-lg bg-[var(--bg-panel)]/90 p-2 text-xs leading-relaxed">
                   {optimizeDiffSegments.map((seg, idx) => (
@@ -1272,6 +1375,12 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               {promptLintIssues.map((iss, i) => (
                 <span key={i}>{iss.message}</span>
               ))}
+            </div>
+          )}
+
+          {pasteNotice && (
+            <div className="mb-2 rounded-lg border border-[var(--ok)]/40 bg-[var(--ok-soft)] px-3 py-1.5 text-xs text-[var(--ok)]">
+              {pasteNotice}
             </div>
           )}
 
@@ -1399,6 +1508,19 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
 
             <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+              <label
+                className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                title="允许 DeepSeek 在遇到特定角色、地标或服饰时自动联网核实视觉细节"
+              >
+                <input
+                  type="checkbox"
+                  checked={webSearch}
+                  onChange={(e) => setWebSearch(e.target.checked)}
+                  className="h-3 w-3 accent-[var(--accent)]"
+                />
+                <Globe className="h-3 w-3 text-[var(--accent)]" />
+                <span>联网常识</span>
+              </label>
               <span
                 className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] ${
                   promptMetrics.zone === "sweet"
@@ -1411,13 +1533,14 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               >
                 {promptMetrics.chars} 字 · ~{promptMetrics.estTokens} tok
               </span>
-              {wb.prompt && (
+              {(wb.prompt || wb.refImages.length > 0 || wb.controlImageUrl) && (
                 <button
                   type="button"
-                  onClick={() => wb.patch({ prompt: "" })}
+                  onClick={() => wb.clearDraft()}
+                  title="清空提示词、参考图与控图草稿"
                   className="hover:text-[var(--ink-primary)]"
                 >
-                  清空
+                  清空草稿
                 </button>
               )}
             </div>
@@ -1493,13 +1616,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       </main>
 
       {/* Right Pane Resizer */}
-      <div
-        className="pane-resizer hidden xl:block"
-        data-dragging={draggingPane === "right"}
-        onPointerDown={(e) => startPaneResize("right", e.clientX)}
-      />
+      {!wb.rightPaneCollapsed && (
+        <div
+          className="pane-resizer hidden xl:block"
+          data-dragging={draggingPane === "right"}
+          onPointerDown={(e) => startPaneResize("right", e.clientX)}
+        />
+      )}
 
-      {/* RIGHT PANE: Live Queue + Recent Filmstrip (Slide-over Drawer < xl, Docked Sidebar >= xl) */}
+      {/* RIGHT PANE: Live Queue + Recent Filmstrip (Slide-over Drawer < xl, Collapsible Sidebar >= xl) */}
       {mobileFilmstripOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] xl:hidden"
@@ -1511,8 +1636,10 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
         className={`${
           mobileFilmstripOpen
             ? "fixed inset-y-0 right-0 z-50 flex w-[min(86dvw,340px)] shadow-2xl"
-            : "hidden"
-        } h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:static xl:z-auto xl:flex xl:shadow-none`}
+            : wb.rightPaneCollapsed
+              ? "hidden"
+              : "hidden xl:flex"
+        } h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:static xl:z-auto xl:shadow-none`}
       >
         {/* Compact Queue Header */}
         <div className="safe-top flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2.5">
@@ -1532,6 +1659,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             >
               {queue.paused ? <Play className="h-3 w-3 text-[var(--ok)]" /> : <Pause className="h-3 w-3" />}
               {queue.paused ? "继续" : "暂停"}
+            </button>
+            <button
+              type="button"
+              onClick={() => wb.patch({ rightPaneCollapsed: true })}
+              aria-label="收起最近生成面板"
+              title="收起最近生成面板以扩大舞台"
+              className="hidden h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] xl:inline-flex"
+            >
+              <PanelRightClose className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
@@ -1656,7 +1792,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       )}
                     </div>
                     {thumbUrl && (
-                      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
                         <button
                           type="button"
                           onClick={(e) => {

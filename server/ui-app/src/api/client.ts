@@ -262,6 +262,7 @@ export const api = {
     language?: "zh" | "en";
     transparent?: boolean;
     has_control_image?: boolean;
+    web_search?: boolean;
     images?: string[];
   }): Promise<OptimizePromptResult> {
     return requestJson("/api/optimize-prompt", {

@@ -1,8 +1,17 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Mic, Plus, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
+import { Download, Mic, Plus, Sparkles, Square, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
+
+const TELEPROMPTER_SCRIPTS = [
+  { label: "日常对话", text: "大家好，我是一个热爱科技的人。今天天气真不错，我们一起去公园散步吧，顺便聊聊最近的新鲜事。" },
+  { label: "新闻播报", text: "在这个充满机遇的时代，人工智能正以前所未有的速度改变着我们的生活方式和工作模式。" },
+  { label: "情感表达", text: "说实话，当我第一次看到这个结果的时候，真的特别开心，忍不住想和所有人分享这份喜悦。" },
+  { label: "技术介绍", text: "语音合成技术通过深度学习模型，将文本转换为自然流畅的语音，广泛应用于智能助手和有声读物等领域。" },
+  { label: "故事叙述", text: "从前有一座山，山里有一座庙，庙里住着一位老和尚。有一天，老和尚对小和尚说：我给你讲个故事吧。" },
+  { label: "English", text: "Hi there! The weather looks amazing today. Shall we take a walk in the park and catch up on what has been happening?" },
+];
 
 interface TtsPageProps {
   recentHistory: HistoryRecord[];
@@ -24,8 +33,73 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
   const [cloneVoiceId, setCloneVoiceId] = useState("");
   const [cloneName, setCloneName] = useState("");
   const [refAudioUrl, setRefAudioUrl] = useState("");
-  const [refText, setRefText] = useState("");
+  const [refText, setRefText] = useState(TELEPROMPTER_SCRIPTS[0].text);
   const [mobileVoicesOpen, setMobileVoicesOpen] = useState(false);
+
+  // Live Browser Mic Recorder + Teleprompter state (Legacy parity!)
+  const [recording, setRecording] = useState(false);
+  const [recSeconds, setRecSeconds] = useState(0);
+  const [recPreviewUrl, setRecPreviewUrl] = useState<string | null>(null);
+  const [recUploading, setRecUploading] = useState(false);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const recChunksRef = useRef<Blob[]>([]);
+  const recTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recTimerRef.current) window.clearInterval(recTimerRef.current);
+      if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+        mediaRecRef.current.stop();
+      }
+    };
+  }, []);
+
+  const toggleRecording = async () => {
+    if (recording) {
+      mediaRecRef.current?.stop();
+      setRecording(false);
+      if (recTimerRef.current) {
+        window.clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+      return;
+    }
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(recChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        const localUrl = URL.createObjectURL(blob);
+        setRecPreviewUrl(localUrl);
+        const ext = blob.type.includes("mp4") ? "m4a" : "webm";
+        const file = new File([blob], `mic-clone-${Date.now()}.${ext}`, { type: blob.type });
+        setRecUploading(true);
+        void api
+          .uploadRefFile(file)
+          .then((res) => setRefAudioUrl(res.url))
+          .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+          .finally(() => setRecUploading(false));
+      };
+      mediaRecRef.current = recorder;
+      recorder.start();
+      setRecSeconds(0);
+      setRecording(true);
+      recTimerRef.current = window.setInterval(() => setRecSeconds((s) => s + 1), 1000);
+    } catch (err) {
+      setError(`麦克风录音不可用：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -366,6 +440,53 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
                     }}
                   />
                 </div>
+                {/* Live Microphone Recording + 6 Teleprompter Scripts (Legacy parity!) */}
+                <div className="space-y-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      现场麦克风录音与提词器（推荐朗读 6–10 秒）
+                    </span>
+                    <span className={`font-mono-num text-xs font-semibold ${recording ? "text-[var(--danger)]" : "text-[var(--ink-muted)]"}`}>
+                      {String(Math.floor(recSeconds / 60)).padStart(2, "0")}:{String(recSeconds % 60).padStart(2, "0")}
+                    </span>
+                  </div>
+                  <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {TELEPROMPTER_SCRIPTS.map((sc) => (
+                      <button
+                        key={sc.label}
+                        type="button"
+                        onClick={() => setRefText(sc.text)}
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] ${
+                          refText === sc.text
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-xs leading-relaxed text-[var(--ink-primary)]">
+                    {refText || TELEPROMPTER_SCRIPTS[0].text}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void toggleRecording()}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white ${
+                        recording ? "bg-[var(--danger)]" : "bg-[var(--accent)] hover:bg-[var(--accent-hover)]"
+                      }`}
+                    >
+                      {recording ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-3.5 w-3.5" />}
+                      {recording ? "停止录音并自动上传" : "开始朗读录音"}
+                    </button>
+                    {recUploading && <span className="text-xs text-[var(--accent)]">正在上传录音…</span>}
+                    {recPreviewUrl && !recording && (
+                      <audio src={recPreviewUrl} controls className="h-8 max-w-full flex-1" />
+                    )}
+                  </div>
+                </div>
+
                 <input
                   type="text"
                   value={refAudioUrl}

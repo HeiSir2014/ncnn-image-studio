@@ -28,6 +28,8 @@ export interface OptimizeDiffState {
   before: string;
   after: string;
   negativeAfter?: string;
+  reasoning?: string;
+  searchUsed?: boolean;
   costCny?: number;
   durationMs?: number;
 }
@@ -72,12 +74,14 @@ interface WorkbenchStoreState {
   stage: StageState;
   leftPaneWidth: number;
   rightPaneWidth: number;
+  rightPaneCollapsed: boolean;
   videoDraftFirstFrame: string | null;
   videoDraftPrompt: string;
   cutoutDraftImage: string | null;
 
   setRoute: (route: StudioRoute) => void;
   patch: (partial: Partial<WorkbenchStoreState>) => void;
+  clearDraft: () => void;
   setStage: (partial: Partial<StageState>) => void;
   addRefImage: (slot: RefImageSlot) => void;
   removeRefImage: (id: string) => void;
@@ -149,6 +153,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
       },
       leftPaneWidth: 320,
       rightPaneWidth: 288,
+      rightPaneCollapsed: false,
       videoDraftFirstFrame: null,
       videoDraftPrompt: "",
       cutoutDraftImage: null,
@@ -178,6 +183,16 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
       },
 
       patch: (partial) => set(partial),
+
+      clearDraft: () =>
+        set({
+          prompt: "",
+          negativePrompt: "",
+          refImages: [],
+          controlImageUrl: null,
+          parentId: null,
+          lastOptimizeDiff: null,
+        }),
 
       setStage: (partial) =>
         set((s) => ({

@@ -58,7 +58,19 @@ export function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [directorOpen, setDirectorOpen] = useState(false);
+  const [unloadingVram, setUnloadingVram] = useState(false);
   const [authNeeded, setAuthNeeded] = useState(false);
+
+  const handleUnloadVram = async () => {
+    if (unloadingVram) return;
+    setUnloadingVram(true);
+    try {
+      await api.unloadVram();
+      void qc.invalidateQueries({ queryKey: ["health"] });
+    } finally {
+      setUnloadingVram(false);
+    }
+  };
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -214,7 +226,7 @@ export function App() {
           >
             <img src="/assets/logo.png" alt="NCNN Studio" className="h-7 w-7 rounded-lg object-contain" />
             <span className="text-sm font-semibold tracking-tight text-[var(--ink-primary)]">
-              <span className="hidden lg:inline">NCNN Studio</span>
+              <span className="hidden xl:inline">NCNN Studio</span>
               <span className="lg:hidden">{activeRouteLabel}</span>
             </span>
           </button>
@@ -228,7 +240,7 @@ export function App() {
                   type="button"
                   aria-current={active ? "page" : undefined}
                   onClick={() => wb.setRoute(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors xl:px-3 ${
                     active
                       ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
                       : "border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -284,6 +296,18 @@ export function App() {
                       </button>
                     ))}
                     <div className="my-1 border-t border-[var(--border-hairline)]" />
+                    <button
+                      type="button"
+                      disabled={unloadingVram}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void handleUnloadVram();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                    >
+                      <Activity className="h-3.5 w-3.5 text-[var(--warn)]" />
+                      {unloadingVram ? "释放显存中…" : "释放显存 (VRAM)"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -511,10 +535,20 @@ export function App() {
                 );
               })}
             </div>
-            <div className="mt-3 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3 text-xs">
-              <a href="/legacy" className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
-                切回经典旧版 UI (/legacy)
-              </a>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-xs">
+              <div className="flex items-center gap-3">
+                <a href="/legacy" className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
+                  旧版 UI (/legacy)
+                </a>
+                <button
+                  type="button"
+                  disabled={unloadingVram}
+                  onClick={() => void handleUnloadVram()}
+                  className="text-[var(--warn)] hover:underline disabled:opacity-40"
+                >
+                  {unloadingVram ? "释放中…" : "释放显存"}
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {

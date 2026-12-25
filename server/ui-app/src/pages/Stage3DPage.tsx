@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Box, Camera, Check, Copy, ExternalLink, Sparkles, SunMedium } from "lucide-react";
+import { api } from "../api/client";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface Stage3DPageProps {
@@ -55,6 +56,40 @@ export function Stage3DPage({ theme }: Stage3DPageProps) {
 
   const combinedPrompt = `${selectedLight.prompt}，${selectedCam}，如附带 <image2> 人物锚点则保持人物面容、服饰与道具一致，严格真实光影融合。`;
   const iframeSrc = `/3dbox?embed=1&theme=${encodeURIComponent(theme)}`;
+
+  // Bridge direct exports from embedded /3dbox into Studio v2 Workbench (Legacy parity!)
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const data = ev.data as { type?: string; mode?: "control" | "ref"; dataUrl?: string; suggestedPrompt?: string } | null;
+      if (!data || data.type !== "studio:3dbox-export" || !data.dataUrl) return;
+      void (async () => {
+        try {
+          const blob = await (await fetch(data.dataUrl!)).blob();
+          const name = data.mode === "control" ? `3dbox-depth-${Date.now()}.png` : `3dbox-stage-${Date.now()}.png`;
+          const uploaded = await api.uploadRefFile(new File([blob], name, { type: "image/png" }));
+          if (data.mode === "control") {
+            wb.patch({
+              controlImageUrl: uploaded.url,
+              prompt: wb.prompt.trim() ? wb.prompt : data.suggestedPrompt || combinedPrompt,
+              route: "workbench",
+            });
+          } else {
+            wb.addRefImage({ id: crypto.randomUUID(), url: uploaded.url, name });
+            wb.patch({
+              prompt: wb.prompt.trim() ? wb.prompt : data.suggestedPrompt || combinedPrompt,
+              model: "qwen-image-2.1-turbo",
+              route: "workbench",
+            });
+          }
+        } catch {
+          // ignore export upload failure
+        }
+      })();
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [wb, combinedPrompt]);
 
   const handleCopyPrompt = () => {
     void navigator.clipboard.writeText(combinedPrompt);

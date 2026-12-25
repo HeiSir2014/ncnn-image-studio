@@ -37,6 +37,26 @@ export function CutoutPage({ health }: CutoutPageProps) {
     setResult(null);
   };
 
+  // Global clipboard paste (Cmd+V / Ctrl+V) to load image directly into Cutout (Legacy parity!)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of Array.from(items)) {
+        if (it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) {
+            e.preventDefault();
+            void handleUpload(f);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
   const runCutout = async () => {
     if (!sourceUrl || busy) return;
     setBusy(true);

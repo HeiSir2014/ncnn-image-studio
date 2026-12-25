@@ -10,6 +10,7 @@ import {
   ImagePlus,
   RotateCcw,
   Search,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -45,7 +46,31 @@ export function GalleryPage({ health }: GalleryPageProps) {
   const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [cardSrBusyIds, setCardSrBusyIds] = useState<Record<string, string>>({});
   const [cols, setCols] = useState(4);
+
+  const upscaleAvailable = Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable);
+
+  const runCardInPlaceUpscale = async (rec: HistoryRecord, thumbUrl: string) => {
+    if (cardSrBusyIds[rec.id] || !upscaleAvailable) return;
+    setCardSrBusyIds((m) => ({ ...m, [rec.id]: "超清 ×2 中…" }));
+    try {
+      await api.upscaleImage({
+        image_url: thumbUrl,
+        scale: 2,
+        creativity: 4,
+        parent_id: rec.id,
+        prompt: rec.prompt,
+      });
+      void qc.invalidateQueries({ queryKey: ["history"] });
+    } finally {
+      setCardSrBusyIds((m) => {
+        const next = { ...m };
+        delete next[rec.id];
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     const updateCols = () => {
@@ -395,16 +420,38 @@ export function GalleryPage({ health }: GalleryPageProps) {
                             className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity ${
                               picked
                                 ? "bg-[var(--accent)] text-white opacity-100"
-                                : "bg-black/65 text-white opacity-0 group-hover:opacity-100"
+                                : "bg-black/65 text-white opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                             }`}
                           >
                             {picked ? <CheckSquare className="h-3 w-3" /> : <Square className="h-3 w-3" />}
                             {picked ? `#${pickedIdx + 1}` : "选择"}
                           </button>
 
-                          {/* Hover Quick Action Bar */}
-                          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                          {cardSrBusyIds[rec.id] && (
+                            <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-center gap-1.5 rounded-lg bg-black/80 px-2.5 py-1.5 text-xs font-medium text-[var(--ok)] backdrop-blur">
+                              <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                              {cardSrBusyIds[rec.id]}
+                            </div>
+                          )}
+
+                          {/* Quick Action Bar (Always accessible on touch, hover-reveal on desktop; includes 1-click in-place SR) */}
+                          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
                             <div className="flex items-center gap-1">
+                              {upscaleAvailable && rec.source !== "upscale" && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(cardSrBusyIds[rec.id])}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void runCardInPlaceUpscale(rec, thumbUrl);
+                                  }}
+                                  title="原地后台 Kandinsky-SR ×2 超分（不跳出画廊）"
+                                  className="inline-flex items-center gap-1 rounded bg-[var(--ok)]/90 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur hover:bg-[var(--ok)] disabled:opacity-50"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  超分
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -424,7 +471,7 @@ export function GalleryPage({ health }: GalleryPageProps) {
                                   wb.sendToEdit(thumbUrl, rec.id);
                                 }}
                                 title="送去编辑"
-                                className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
+                                className="hidden items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)] sm:inline-flex"
                               >
                                 <ImagePlus className="h-3 w-3" />
                                 编辑

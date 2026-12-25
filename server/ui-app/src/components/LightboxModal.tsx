@@ -12,7 +12,10 @@ import {
   Heart,
   Image as ImageIcon,
   ImagePlus,
+  Maximize2,
+  Minimize2,
   RotateCcw,
+  Scissors,
   Sparkles,
   Trash2,
   ZoomIn,
@@ -56,6 +59,9 @@ export function LightboxModal({
   const [srResultUrl, setSrResultUrl] = useState<string | null>(null);
   const [splitPct, setSplitPct] = useState(50);
   const [copiedSeed, setCopiedSeed] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const [compareRefIdx, setCompareRefIdx] = useState<number | null>(null);
   const [activeFileIdx, setActiveFileIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -70,6 +76,7 @@ export function LightboxModal({
     setPan({ x: 0, y: 0 });
     setActiveFileIdx(0);
     setSrResultUrl(null);
+    setCompareRefIdx(null);
     setCoverSaved(false);
   }, [record?.id]);
 
@@ -103,6 +110,12 @@ export function LightboxModal({
   const safeIdx = activeFileIdx < record.files.length ? activeFileIdx : 0;
   const baseUrl = record.files[safeIdx] ? `/files/${record.files[safeIdx]}` : "";
   const activeUrl = srResultUrl || baseUrl;
+  const compareBeforeUrl =
+    srResultUrl
+      ? baseUrl
+      : compareRefIdx != null && record.refFiles[compareRefIdx]
+        ? `/files/refs/${record.refFiles[compareRefIdx]}`
+        : null;
   const activeSeed = record.items[safeIdx]?.seed ?? record.seed;
 
   const handleInPlaceUpscale = async (scale: 1 | 2) => {
@@ -184,12 +197,12 @@ export function LightboxModal({
         </div>
       }
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px]">
+      <div className={immersive ? "grid grid-cols-1" : "grid grid-cols-1 lg:grid-cols-[1fr_340px]"}>
         {/* Left: Optical Stage with wheel zoom, drag pan, backdrop tones & zero-jump in-place SR */}
         <div className={`flex flex-col ${BACKDROP_STYLES[backdrop]}`}>
           {/* Optical Controls Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur">
-            <div className="flex items-center gap-1">
+          <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur">
+            <div className="flex shrink-0 items-center gap-1">
               {(
                 [
                   { id: "dark", label: "深黑" },
@@ -211,8 +224,22 @@ export function LightboxModal({
                   {t.label}
                 </button>
               ))}
+              {record.refFiles.length > 0 && !srResultUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCompareRefIdx((cur) => (cur === null ? 0 : null))}
+                  className={`ml-1 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
+                    compareRefIdx !== null
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  {compareRefIdx !== null ? "退出原图对比" : "对比原图"}
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
@@ -260,6 +287,16 @@ export function LightboxModal({
                   </button>
                 </>
               )}
+              <div className="mx-1 hidden h-3.5 w-px bg-[var(--border-hairline)] lg:block" />
+              <button
+                type="button"
+                onClick={() => setImmersive((v) => !v)}
+                title={immersive ? "显示作品详情栏" : "沉浸看图（隐藏右侧详情栏）"}
+                className="hidden items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] lg:inline-flex"
+              >
+                {immersive ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                {immersive ? "显示详情" : "沉浸看图"}
+              </button>
             </div>
           </div>
 
@@ -275,7 +312,7 @@ export function LightboxModal({
               });
             }}
             onPointerDown={(e) => {
-              if (zoom <= 1 || srResultUrl) return;
+              if (zoom <= 1 || compareBeforeUrl) return;
               setDragging(true);
               setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
             }}
@@ -286,31 +323,35 @@ export function LightboxModal({
             onPointerUp={() => setDragging(false)}
             onPointerLeave={() => setDragging(false)}
           >
-            {srResultUrl && baseUrl ? (
-              <div className="relative inline-block max-h-[64vh] overflow-hidden rounded-lg select-none shadow-2xl">
-                <img src={resolveMediaUrl(srResultUrl)} alt="Upscaled" className="block max-h-[62vh] max-w-full object-contain" />
+            {compareBeforeUrl && activeUrl ? (
+              <div className="relative inline-block max-h-[64dvh] overflow-hidden rounded-lg select-none shadow-2xl">
+                <img
+                  src={resolveMediaUrl(activeUrl)}
+                  alt={srResultUrl ? "超分结果" : "成品"}
+                  className="block max-h-[62dvh] max-w-full object-contain"
+                />
                 <div
                   className="pointer-events-none absolute inset-0 overflow-hidden"
                   style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
                 >
-                  <img src={resolveMediaUrl(baseUrl)} alt="Original" className="block h-full w-full object-contain" />
+                  <img src={resolveMediaUrl(compareBeforeUrl)} alt="原图" className="block h-full w-full object-contain" />
                 </div>
                 <div
                   className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow"
                   style={{ left: `${splitPct}%` }}
                 />
                 <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[11px] text-white">
-                  原图
+                  原图 Before
                 </span>
                 <span className="pointer-events-none absolute right-2 top-2 rounded bg-[var(--accent)] px-2 py-0.5 text-[11px] text-white">
-                  超分结果
+                  {srResultUrl ? "超分结果" : "成品 After"}
                 </span>
                 <input
                   type="range"
                   min={0}
                   max={100}
                   value={splitPct}
-                  aria-label="原图与超分结果对比"
+                  aria-label="原图与成品对比"
                   onChange={(e) => setSplitPct(Number(e.target.value))}
                   className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
                 />
@@ -412,16 +453,56 @@ export function LightboxModal({
           )}
         </div>
 
-        {/* Right: Metadata, Boards, Lineage Tree & Actions */}
+        {/* Right: Metadata, Boards, Lineage Tree & Actions (Hidden when Immersive mode is active) */}
+        {!immersive && (
         <div className="flex flex-col justify-between gap-4 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:border-l lg:border-t-0">
           <div className="space-y-4">
-            {/* Prompt */}
+            {/* Prompt + 1-click Copy (Legacy parity) */}
             <div className="space-y-1">
-              <div className="text-[11px] font-semibold text-[var(--ink-secondary)]">提示词</div>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">提示词</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(record.prompt);
+                    setCopiedPrompt(true);
+                    setTimeout(() => setCopiedPrompt(false), 1200);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
+                >
+                  {copiedPrompt ? <Check className="h-3 w-3 text-[var(--ok)]" /> : <Copy className="h-3 w-3" />}
+                  {copiedPrompt ? "已复制" : "复制"}
+                </button>
+              </div>
               <p className="max-h-36 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-xs leading-relaxed text-[var(--ink-primary)]">
                 {record.prompt}
               </p>
             </div>
+
+            {/* Reference Source Thumbnails (Click to compare before/after) */}
+            {record.refFiles.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                  参考原图 ({record.refFiles.length} · 点击拉帘对比)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {record.refFiles.map((rf, idx) => (
+                    <button
+                      key={rf}
+                      type="button"
+                      onClick={() => setCompareRefIdx((cur) => (cur === idx ? null : idx))}
+                      className={`h-12 w-12 overflow-hidden rounded-md border ${
+                        compareRefIdx === idx
+                          ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
+                          : "border-[var(--border-hairline)]"
+                      }`}
+                    >
+                      <img src={`/files/refs/${rf}`} alt={`参考图 ${idx + 1}`} className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Structured Params */}
             <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -531,6 +612,20 @@ export function LightboxModal({
                 })}
               </div>
             </div>
+            {/* Stage Timings Breakdown (Legacy parity) */}
+            {record.timings && (
+              <details className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
+                <summary className="cursor-pointer font-medium text-[var(--ink-secondary)]">
+                  推理耗时拆解（总计 {(record.timings.totalMs / 1000).toFixed(2)}s）
+                </summary>
+                <div className="font-mono-num mt-1.5 grid grid-cols-2 gap-1 text-[11px] text-[var(--ink-muted)]">
+                  <span>TE: {Math.round(record.timings.textEncoderMs)}ms</span>
+                  <span>DiT: {Math.round(record.timings.transformerMs)}ms</span>
+                  <span>VAE Enc: {Math.round(record.timings.vaeEncoderMs)}ms</span>
+                  <span>VAE Dec: {Math.round(record.timings.vaeDecoderMs)}ms</span>
+                </div>
+              </details>
+            )}
           </div>
 
           {/* Bottom Actions */}
@@ -578,22 +673,36 @@ export function LightboxModal({
                 送去编辑
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (!confirm("确认永久删除该作品记录及其文件？")) return;
-                void api.deleteHistory(record.id).then(() => {
-                  void qc.invalidateQueries({ queryKey: ["history"] });
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  wb.sendToCutout(activeUrl);
                   onClose();
-                });
-              }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] py-1.5 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              删除作品
-            </button>
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] py-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                智能抠图
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirm("确认永久删除该作品记录及其文件？")) return;
+                  void api.deleteHistory(record.id).then(() => {
+                    void qc.invalidateQueries({ queryKey: ["history"] });
+                    onClose();
+                  });
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] py-1.5 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                删除作品
+              </button>
+            </div>
           </div>
         </div>
+        )}
       </div>
     </ModalDialog>
   );

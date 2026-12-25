@@ -15037,6 +15037,14 @@ console.log(speech.url, speech.duration_ms);`,
       $("box3d-send-control-btn").onclick = async () => {
         await ensure3DBoxInitialized();
         const url = box3dEngine.exportPngDataUrl("depth");
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(
+            { type: "studio:3dbox-export", mode: "control", dataUrl: url, suggestedPrompt: box3dSuggestedPrompt || "" },
+            window.location.origin
+          );
+          toast("🧱 已将 3D 深度图送入工作台 ControlNet 控图槽！");
+          return;
+        }
         const file = await dataUrlToPngFile(url, "3dbox-depth.png");
         state.controlFile = file;
         renderControlSlot();
@@ -15052,6 +15060,14 @@ console.log(speech.url, speech.duration_ms);`,
       $("box3d-send-ref-btn").onclick = async () => {
         await ensure3DBoxInitialized();
         const url = box3dEngine.exportPngDataUrl(box3dEngine.renderMode);
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(
+            { type: "studio:3dbox-export", mode: "ref", dataUrl: url, suggestedPrompt: box3dSuggestedPrompt || "" },
+            window.location.origin
+          );
+          toast("🖼️ 已将 3D 舞台视图送入工作台参考图！");
+          return;
+        }
         const file = await dataUrlToPngFile(url, "3dbox-stage.png");
         await addRefFiles([file]);
         if (box3dSuggestedPrompt && $("prompt") && !$("prompt").value.trim()) {
