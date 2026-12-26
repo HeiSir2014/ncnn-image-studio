@@ -96,39 +96,55 @@ export class MotionRenderer {
     return totalFrames;
   }
 
-  async renderStandalone(sceneId: string, outMp4: string, durationSec: number, fps = 30): Promise<void> {
+  async renderStandalone(
+    sceneId: string,
+    outMp4: string,
+    durationSec: number,
+    fps = 30,
+    fadeInSec = 0,
+    fadeOutSec = 0
+  ): Promise<void> {
     const tmpDir = path.join(path.dirname(outMp4), `cm_${sceneId}`);
     await this.renderSequenceToDir(sceneId, tmpDir, durationSec, fps);
-    const proc = Bun.spawnSync(
-      [
-        "ffmpeg",
-        "-y",
-        "-framerate",
-        String(fps),
-        "-i",
-        path.join(tmpDir, "f_%04d.png"),
-        "-vf",
-        `fade=t=in:st=0:d=0.35,fade=t=out:st=${Math.max(0, durationSec - 0.35).toFixed(3)}:d=0.35`,
-        "-an",
-        "-c:v",
-        "libx264",
-        "-crf",
-        "16",
-        "-pix_fmt",
-        "yuv420p",
-        outMp4,
-      ],
-      { stdout: "pipe", stderr: "pipe" }
-    );
+    const vfParts: string[] = [];
+    if (fadeInSec > 0) vfParts.push(`fade=t=in:st=0:d=${fadeInSec.toFixed(3)}`);
+    if (fadeOutSec > 0) vfParts.push(`fade=t=out:st=${Math.max(0, durationSec - fadeOutSec).toFixed(3)}:d=${fadeOutSec.toFixed(3)}`);
+    const args = [
+      "ffmpeg",
+      "-y",
+      "-framerate",
+      String(fps),
+      "-i",
+      path.join(tmpDir, "f_%04d.png"),
+    ];
+    if (vfParts.length > 0) args.push("-vf", vfParts.join(","));
+    args.push("-an", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", outMp4);
+    const proc = Bun.spawnSync(args, { stdout: "pipe", stderr: "pipe" });
     fs.rmSync(tmpDir, { recursive: true, force: true });
     if (proc.exitCode !== 0) {
       throw new Error(`Standalone encode failed for ${sceneId}:\n${new TextDecoder().decode(proc.stderr).slice(-1200)}`);
     }
   }
 
-  async renderOverlay(sceneId: string, bgMp4: string, outMp4: string, durationSec: number, fps = 30): Promise<void> {
+  async renderOverlay(
+    sceneId: string,
+    bgMp4: string,
+    outMp4: string,
+    durationSec: number,
+    fps = 30,
+    bgPostFilter = "",
+    bgPreFilter = "",
+    fadeInSec = 0,
+    fadeOutSec = 0
+  ): Promise<void> {
     const tmpDir = path.join(path.dirname(outMp4), `cm_${sceneId}`);
     await this.renderSequenceToDir(sceneId, tmpDir, durationSec, fps);
+    const pre = bgPreFilter ? `${bgPreFilter},` : "";
+    const post = bgPostFilter ? `,${bgPostFilter}` : "";
+    const fades: string[] = [];
+    if (fadeInSec > 0) fades.push(`fade=t=in:st=0:d=${fadeInSec.toFixed(3)}`);
+    if (fadeOutSec > 0) fades.push(`fade=t=out:st=${Math.max(0, durationSec - fadeOutSec).toFixed(3)}:d=${fadeOutSec.toFixed(3)}`);
+    const fadeStr = fades.length > 0 ? `,${fades.join(",")}` : "";
     const proc = Bun.spawnSync(
       [
         "ffmpeg",
@@ -140,8 +156,9 @@ export class MotionRenderer {
         "-i",
         path.join(tmpDir, "f_%04d.png"),
         "-filter_complex",
-        `[0:v]fps=${fps},scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,setsar=1,trim=0:${durationSec.toFixed(3)},setpts=PTS-STARTPTS[bg];` +
-          `[bg][1:v]overlay=0:0:shortest=1,fade=t=in:st=0:d=0.35,fade=t=out:st=${Math.max(0, durationSec - 0.35).toFixed(3)}:d=0.35[vout]`,
+        `[0:v]fps=${fps},${pre}scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,setsar=1${post},trim=0:${durationSec.toFixed(3)},setpts=PTS-STARTPTS[bg];` +
+          `[1:v]format=rgba[ov];` +
+          `[bg][ov]overlay=0:0:shortest=1${fadeStr}[vout]`,
         "-map",
         "[vout]",
         "-an",

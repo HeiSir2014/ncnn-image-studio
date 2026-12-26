@@ -23,21 +23,25 @@ const W = 1920, H = 1080;
 
 const C = {
   bg: "#050914",
-  glass: "rgba(8, 14, 28, 0.80)",
-  glassStrong: "rgba(7, 12, 24, 0.90)",
-  border: "rgba(148, 163, 184, 0.20)",
+  surface: "rgba(9, 15, 29, 0.90)",
+  surfaceSoft: "rgba(9, 15, 29, 0.78)",
+  border: "rgba(148, 163, 184, 0.22)",
   cyan: "#22D3EE",
   amber: "#F59E0B",
   emerald: "#10B981",
   rose: "#F43F5E",
   violet: "#A855F7",
-  sky: "#38BDF8",
   muted: "#94A3B8",
   text: "#F8FAFC",
 };
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const easeOut = (x) => { x = clamp(x); return 1 - Math.pow(1 - x, 3); };
+const easeOutBack = (x) => {
+  x = clamp(x);
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
 const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
 function rr(x, y, w, h, r) {
@@ -50,574 +54,825 @@ function rr(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function glassCard(x, y, w, h, accent = C.cyan, alpha = 1, r = 16) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.shadowColor = "rgba(0,0,0,0.55)";
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 10;
-  rr(x, y, w, h, r);
-  ctx.fillStyle = C.glassStrong;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  const g = ctx.createLinearGradient(x, y, x + w, y + h);
-  g.addColorStop(0, accent);
-  g.addColorStop(0.35, "rgba(148,163,184,0.22)");
-  g.addColorStop(1, "rgba(148,163,184,0.08)");
-  ctx.strokeStyle = g;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  rr(x + 1, y + 14, 4, Math.min(48, h - 28), 2);
-  ctx.fillStyle = accent;
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawTopBar(badge, title, subtitle, accent, t, dur) {
-  const e = easeOut(t / 0.55);
-  const dy = (1 - e) * 20;
-  ctx.save();
-  ctx.globalAlpha = e;
-  const scrim = ctx.createLinearGradient(0, 0, 0, 210);
-  scrim.addColorStop(0, "rgba(4, 8, 18, 0.90)");
-  scrim.addColorStop(1, "rgba(4, 8, 18, 0.0)");
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, W, 210);
-
-  rr(56, 36 + dy, 330, 34, 8);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.fillStyle = accent;
-  ctx.font = "700 17px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText(badge, 74, 59 + dy);
-
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 40px 'Microsoft YaHei', sans-serif";
-  ctx.fillText(title, 56, 120 + dy);
-
-  ctx.fillStyle = C.muted;
-  ctx.font = "500 18px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText(subtitle, 56, 152 + dy);
-
-  // Subtle chapter progress bar top-right
-  const px = W - 260, py = 48 + dy;
-  ctx.fillStyle = "rgba(148,163,184,0.22)";
-  rr(px, py, 200, 6, 3);
-  ctx.fill();
-  ctx.fillStyle = accent;
-  rr(px, py, 200 * clamp(t / Math.max(0.1, dur)), 6, 3);
-  ctx.fill();
-  ctx.fillStyle = C.muted;
-  ctx.font = "600 14px Consolas, monospace";
-  ctx.fillText("DESKTOP LAB · ZERO-PYTHON VULKAN", px - 74, py + 26);
-  ctx.restore();
-}
-
-function drawLabGridBg(t) {
+function drawStageBg(t, glowColor = "rgba(34, 211, 238, 0.11)") {
   const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, "#050914");
-  g.addColorStop(0.5, "#0A1328");
-  g.addColorStop(1, "#060B18");
+  g.addColorStop(0, "#040812");
+  g.addColorStop(0.5, "#091224");
+  g.addColorStop(1, "#050A16");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle animated technical grid
   ctx.save();
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.055)";
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.045)";
   ctx.lineWidth = 1;
-  const shift = (t * 14) % 64;
-  for (let x = -64 + shift; x < W; x += 64) {
+  const shift = (t * 16) % 72;
+  for (let x = -72 + shift; x < W; x += 72) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
   }
-  for (let y = 0; y < H; y += 64) {
+  for (let y = 0; y < H; y += 72) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
-  // Ambient soft glows
-  const r1 = ctx.createRadialGradient(340, 260, 20, 340, 260, 520);
-  r1.addColorStop(0, "rgba(34, 211, 238, 0.10)");
-  r1.addColorStop(1, "rgba(34, 211, 238, 0)");
-  ctx.fillStyle = r1; ctx.fillRect(0, 0, W, H);
-
-  const r2 = ctx.createRadialGradient(1560, 740, 20, 1560, 740, 560);
-  r2.addColorStop(0, "rgba(245, 158, 11, 0.08)");
-  r2.addColorStop(1, "rgba(245, 158, 11, 0)");
-  ctx.fillStyle = r2; ctx.fillRect(0, 0, W, H);
+  const rad = ctx.createRadialGradient(W * 0.5, H * 0.44, 40, W * 0.5, H * 0.44, 680);
+  rad.addColorStop(0, glowColor);
+  rad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, W, H);
   ctx.restore();
 }
 
-// CH1A (0..11.5s): Clean broadcast HUD over razor-sharp full-screen live-action host 林微
-function renderCh1IntroHud(t, dur) {
-  const e0 = easeOut(t / 0.6);
+function drawPill(x, y, text, color, bg = "rgba(7, 13, 26, 0.88)", fontSize = 18) {
   ctx.save();
-  ctx.globalAlpha = e0;
-  rr(52, 42, 420, 44, 10);
-  ctx.fillStyle = "rgba(6, 12, 24, 0.76)";
+  ctx.textAlign = "left";
+  ctx.font = `700 ${fontSize}px Consolas, 'Microsoft YaHei', sans-serif`;
+  const tw = ctx.measureText(text).width;
+  const padX = 20, h = fontSize + 20;
+  rr(x, y, tw + padX * 2, h, 10);
+  ctx.fillStyle = bg;
   ctx.fill();
-  ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
-  ctx.fillStyle = C.cyan;
-  ctx.font = "700 18px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("DESKTOP LAB · 林微 工程复盘笔记", 72, 70);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + padX, y + fontSize + 8);
+  ctx.restore();
+  return tw + padX * 2;
+}
+
+function drawCenteredText(text, y, font, color, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.fillText(text, W / 2, y);
   ctx.restore();
 }
 
-// CH1B (11.5s..27.7s): Full-screen Obsidian Glass Engineering Overview Card (clean cut from host cold-open!)
-function renderCh1OverviewCard(t, dur) {
-  drawLabGridBg(t);
-  drawTopBar(
-    "CHAPTER 01 · 工程自省与目标",
-    "读完 sfumato-ai/tela 后，一次老老实实的自我审视",
-    "RTX 4070 Ti SUPER 16GB · 896×512 → 1792×1024 (73f Pika 6-Step + RelayVSR 2×)",
-    C.cyan, t, dur
-  );
-
-  // Left card: Full benchmark comparison bars
-  const e1 = easeOut(t / 0.6);
-  glassCard(56, 200, 960, 645, C.cyan, e1);
+function drawGlassBox(x, y, w, h, accent = C.cyan, alpha = 1, r = 16) {
   ctx.save();
-  ctx.globalAlpha = e1;
-  ctx.fillStyle = C.cyan;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("1080P 73-FRAME TIMING EVOLUTION (LOWER IS BETTER)", 86, 244);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("从「快两成」到「纯 GPU 2.20× / 全链路 2.05×」", 86, 290);
-
-  const rows = [
-    { label: "ComfyUI --sage (PyTorch + CUDA 基线)", val: "103.46 s", pct: 1.0, col: C.muted, note: "~15.2 GiB + PCIe 卸载" },
-    { label: "旧版 h3-ncnn-vulkan (上月里程碑)", val: "81.92 s", pct: 0.79, col: C.amber, note: "纯 GPU 68.05 s" },
-    { label: "新版 h3-ncnn-vulkan (全链路 E2E)", val: "~50.5 s", pct: 0.49, col: C.cyan, note: "含加载编码 · 2.05× ComfyUI" },
-    { label: "新版 h3-ncnn-vulkan (纯 GPU 推理)", val: "31.0 s", pct: 0.30, col: C.emerald, note: "11.0 GiB 0 换页 · 2.20× 提速" },
-  ];
-  rows.forEach((r, i) => {
-    const ry = 350 + i * 114;
-    const be = easeOut((t - 0.35 - i * 0.4) / 0.75);
-    ctx.fillStyle = i >= 2 ? "#FFFFFF" : "#CBD5E1";
-    ctx.font = i >= 2 ? "700 20px 'Microsoft YaHei', sans-serif" : "600 19px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(r.label, 86, ry);
-    ctx.fillStyle = r.col;
-    ctx.font = "700 24px Consolas, monospace";
-    ctx.fillText(r.val, 875, ry);
-
-    rr(86, ry + 16, 898, 22, 9);
-    ctx.fillStyle = "rgba(148,163,184,0.14)"; ctx.fill();
-    rr(86, ry + 16, 898 * r.pct * be, 22, 9);
-    ctx.fillStyle = r.col; ctx.fill();
-
-    ctx.fillStyle = C.muted;
-    ctx.font = "500 15px Consolas, 'Microsoft YaHei', sans-serif";
-    ctx.fillText(r.note, 86, ry + 62);
-  });
-  ctx.restore();
-
-  // Right card: Today's 3-Part Honest Engineering Agenda
-  const e2 = easeOut((t - 1.2) / 0.7);
-  glassCard(1056, 200, 808, 645, C.amber, e2);
-  ctx.save();
-  ctx.globalAlpha = e2;
-  ctx.fillStyle = C.amber;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("TODAY'S HONEST RETROSPECTIVE AGENDA", 1086, 244);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("本期摊开聊透三件事", 1086, 290);
-
-  const pillars = [
-    ["01 · DiT 主干 2.43×", "H3QuantFFN 5 合 1 + BM128 大瓦片 + 借鉴 Tela 的 Spark/DCT", C.cyan],
-    ["02 · RelayVSR 3.70×", "GPU im2col + SMEM 量化 + 异步 DMA，五轮二分严守 PSNR=inf", C.emerald],
-    ["03 · 排雷与克制", "直面 SIMT 半精度溢出 NaN 缺陷，修复跨厂商兼容与代码分层", C.amber],
-  ];
-  pillars.forEach((p, i) => {
-    const py = 344 + i * 150;
-    const pe = easeOut((t - 1.8 - i * 0.6) / 0.65);
-    ctx.save();
-    ctx.globalAlpha = e2 * pe;
-    rr(1086, py, 748, 126, 12);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)"; ctx.fill();
-    ctx.strokeStyle = p[2] + "66"; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = p[2]; ctx.font = "700 22px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(p[0], 1110, py + 44);
-    ctx.fillStyle = "#E2E8F0"; ctx.font = "500 18px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(p[1], 1110, py + 88);
-    ctx.restore();
-  });
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  rr(x, y, w, h, r);
+  ctx.fillStyle = C.surface;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = accent + "88";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
   ctx.restore();
 }
 
-// CH2: DiT optimization waterfall + 720p Spark wipe overlay
-function renderCh2DitHud(t, dur) {
-  drawTopBar(
-    "CHAPTER 02 · DiT 提速拆解",
-    "内核融合 + 动态稀疏路由：DiT 40.79s → 16.76s (2.43×)",
-    "H3QuantFFN 5-in-1 · QuantGemm BM128/SWAR · Spark Top-20% (720p 1.81×) · Optional 2D-DCT",
-    C.cyan, t, dur
-  );
-
-  // Left translucent engineering card (compact so real 720p moving-wipe stays hero!)
-  const e = easeOut((t - 0.3) / 0.6);
-  const x = 56, y = 205, w = 560, h = 640;
-  glassCard(x, y, w, h, C.cyan, e);
+// =========================================================================
+// S01 HOOK: Full-bleed true 16:9 side-by-side live stopwatch race
+// Left panel: (12, 235, 944x531) | Right panel: (964, 235, 944x531)
+// Zero HUD covering video panels! Clean cinema telemetry above & below.
+// =========================================================================
+function renderS01Hook(t, dur) {
+  const e = easeOut(t / 0.35);
   ctx.save();
   ctx.globalAlpha = e;
-  ctx.fillStyle = C.cyan;
-  ctx.font = "700 17px Consolas, monospace";
-  ctx.fillText("DIT KERNEL & ROUTING BREAKDOWN", x + 26, y + 40);
 
-  const items = [
-    { tag: "无损内核", name: "H3QuantFFN 5合1 + SageAttention exp2", desc: "消除中间 BF16 显存回写与量化往返", col: C.emerald },
-    { tag: "无损内核", name: "QuantGemm 128×128 8-warp + SWAR", desc: "8-wide L2 Swizzle + 2×16b 解包 (PSNR=inf)", col: C.emerald },
-    { tag: "可选加速", name: "Spark 动态 Top-20% 内容稀疏路由", desc: "720p 单步 13.44s → 7.38s (1.81×) · 默认关", col: C.amber },
-    { tag: "可选加速", name: "正交 2D-DCT 光谱追踪 (--spectral)", desc: "粗细两阶段去噪，6 步 DiT 压至 16.76s", col: C.violet },
-  ];
-  items.forEach((it, i) => {
-    const iy = y + 72 + i * 114;
-    const ie = easeOut((t - 0.8 - i * 0.8) / 0.6);
-    ctx.save();
-    ctx.globalAlpha = e * ie;
-    rr(x + 24, iy, w - 48, 96, 12);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(148,163,184,0.18)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+  // Top minimalist cinema title
+  drawPill(56, 48, "RTX 4070 Ti SUPER 16GB · 1080P 73 帧同卡实机对比", C.cyan, "rgba(7,13,26,0.9)", 18);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "800 48px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("同一段有声视频，快 2 倍是什么体验？", 56, 152);
 
-    rr(x + 38, iy + 14, 92, 24, 6);
-    ctx.fillStyle = it.col + "28";
-    ctx.fill();
-    ctx.fillStyle = it.col;
-    ctx.font = "700 13px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(it.tag, x + 50, iy + 31);
+  // Subtle crisp frame borders around both 16:9 panels + center divider
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
+  ctx.lineWidth = 2;
+  rr(12, 235, 944, 531, 10);
+  ctx.stroke();
 
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 20px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(it.name, x + 142, iy + 33);
+  const rightFinishT = 9.0; // Synced right on "五十秒出片"!
+  const doneRight = t >= rightFinishT;
+  ctx.strokeStyle = doneRight ? C.emerald : "rgba(34, 211, 238, 0.55)";
+  ctx.lineWidth = doneRight ? 3 : 2;
+  rr(964, 235, 944, 531, 10);
+  ctx.stroke();
 
-    ctx.fillStyle = C.muted;
-    ctx.font = "500 16px 'Microsoft YaHei', Consolas, sans-serif";
-    ctx.fillText(it.desc, x + 38, iy + 72);
-    ctx.restore();
-  });
+  // Bottom race telemetry bars (y = 790..935, cleanly above y=960 ASS subtitle safe area!)
+  const raceFrac = clamp((t - 0.5) / (rightFinishT - 0.5));
+  // ComfyUI climbs proportionally (50.5/103.46 = 48.8% when H3 finishes, then finishes toward 103.46)
+  const comfyCur = t < rightFinishT
+    ? 50.5 * raceFrac
+    : Math.min(103.46, 50.5 + (103.46 - 50.5) * clamp((t - rightFinishT) / Math.max(1.5, dur - rightFinishT - 0.4)));
+  const h3Cur = Math.min(50.5, 50.5 * raceFrac);
+  const comfyPct = comfyCur / 103.46;
+  const h3Pct = h3Cur / 50.5;
 
-  // Bottom mini Spark 12x4 live routing grid animation
-  const gx = x + 26, gy = y + 542;
+  // Left track: ComfyUI
+  drawGlassBox(12, 790, 944, 134, C.amber, 0.94, 12);
+  ctx.fillStyle = C.amber;
+  ctx.font = "700 20px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("ComfyUI --sage (PyTorch + CUDA)", 36, 826);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "800 32px Consolas, monospace";
+  ctx.textAlign = "right";
+  ctx.fillText(`${comfyCur.toFixed(1)} s`, 930, 830);
+  ctx.textAlign = "left";
+
+  rr(36, 850, 894, 18, 9);
+  ctx.fillStyle = "rgba(148,163,184,0.16)"; ctx.fill();
+  rr(36, 850, 894 * comfyPct, 18, 9);
+  ctx.fillStyle = C.amber; ctx.fill();
   ctx.fillStyle = C.muted;
-  ctx.font = "600 14px Consolas, monospace";
-  ctx.fillText("SPARK TOP-20% CONTENT ROUTER (LIVE TILE MASK)", gx, gy - 8);
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 16; col++) {
-      const hash = Math.sin((col * 12.9898 + row * 78.233 + Math.floor(t * 2) * 3.1)) * 43758.5453;
-      const active = (hash - Math.floor(hash)) < 0.23 || col === row * 5;
-      rr(gx + col * 32, gy + 4 + row * 22, 26, 16, 3);
-      ctx.fillStyle = active ? C.cyan : "rgba(148,163,184,0.14)";
-      ctx.fill();
-    }
+  ctx.font = "500 16px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText(comfyPct < 0.99 ? "生成中… ~15.2 GiB VRAM (PCIe 卸载)" : "总耗时 103.46 s · ~15.2 GiB VRAM (PCIe 卸载)", 36, 902);
+
+  // Right track: h3-ncnn-vulkan
+  drawGlassBox(964, 790, 944, 134, doneRight ? C.emerald : C.cyan, 0.94, 12);
+  ctx.fillStyle = doneRight ? C.emerald : C.cyan;
+  ctx.font = "700 20px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("h3-ncnn-vulkan (零 Python · Vulkan)", 988, 826);
+  ctx.fillStyle = doneRight ? C.emerald : "#FFFFFF";
+  ctx.font = "800 32px Consolas, monospace";
+  ctx.textAlign = "right";
+  ctx.fillText(doneRight ? "50.5 s  ✓ 2.05×" : `${h3Cur.toFixed(1)} s`, 1882, 830);
+  ctx.textAlign = "left";
+
+  rr(988, 850, 894, 18, 9);
+  ctx.fillStyle = "rgba(148,163,184,0.16)"; ctx.fill();
+  rr(988, 850, 894 * h3Pct, 18, 9);
+  ctx.fillStyle = doneRight ? C.emerald : C.cyan; ctx.fill();
+  ctx.fillStyle = doneRight ? "#D1FAE5" : C.muted;
+  ctx.font = "600 16px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText(doneRight ? "已出片！纯 GPU 31.0 s · 11.0 GiB 零换页" : "纯 GPU 推理加速中 · 11.0 GiB 零换页", 988, 902);
+
+  // Flash celebratory badge pop on right panel when finished
+  if (doneRight) {
+    const pop = easeOutBack((t - rightFinishT) / 0.35);
+    ctx.save();
+    ctx.translate(1870, 275);
+    ctx.scale(pop, pop);
+    rr(-220, -24, 220, 48, 12);
+    ctx.fillStyle = "rgba(6, 78, 59, 0.92)"; ctx.fill();
+    ctx.strokeStyle = C.emerald; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#ECFDF5";
+    ctx.font = "800 22px Consolas, 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✓ 2.05× 已出片", -110, 8);
+    ctx.restore();
   }
   ctx.restore();
+}
 
-  // Right-side moving wipe badge (matches real 720p wipe in compositor!)
-  const rx = 650, ry = 205, rw = 1214, rh = 640;
+// =========================================================================
+// S02 HOST OPEN: Ultra-clean minimal badge over real matte documentary host
+// =========================================================================
+function renderS02HostOpen(t, dur) {
+  const e = easeOut(t / 0.35);
   ctx.save();
   ctx.globalAlpha = e;
-  rr(rx, ry, rw, rh, 16);
-  ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
+  drawPill(52, 44, "DESKTOP LAB · 工程复盘", C.cyan, "rgba(6, 12, 24, 0.72)", 18);
+  ctx.restore();
+}
+
+// =========================================================================
+// S03 ROADMAP: 3 giant bold minimalist pillars popping in (1 beat per item)
+// =========================================================================
+function renderS03Roadmap(t, dur) {
+  drawStageBg(t, "rgba(34, 211, 238, 0.09)");
+  drawCenteredText("本期摊开聊透三件事", 185, "800 54px 'Microsoft YaHei', sans-serif", "#FFFFFF", easeOut(t / 0.3));
+
+  const items = [
+    { num: "01", title: "主干算子减负", sub: "5 步显存读写焊进 1 条内核 · 动态稀疏路由 Spark", col: C.cyan, at: 2.3 },
+    { num: "02", title: "超分提速 3.7× 零误差", sub: "双槽异步并行 · 5 轮二分守住 PSNR = ∞", col: C.emerald, at: 3.9 },
+    { num: "03", title: "跨卡稳健排雷", sub: "修掉老卡 FP16 爆 NaN · 补齐 AMD / Apple 兼容", col: C.amber, at: 5.3 },
+  ];
+
+  items.forEach((it, idx) => {
+    const p = easeOutBack((t - it.at) / 0.42);
+    if (p <= 0.01) return;
+    const y = 285 + idx * 195;
+    const dy = (1 - Math.min(1, p)) * 36;
+    ctx.save();
+    ctx.globalAlpha = clamp((t - it.at) / 0.25);
+    drawGlassBox(280, y + dy, 1360, 152, it.col, 1, 20);
+
+    // Big number accent
+    rr(312, y + dy + 28, 108, 96, 14);
+    ctx.fillStyle = it.col + "22"; ctx.fill();
+    ctx.strokeStyle = it.col; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = it.col;
+    ctx.font = "800 44px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(it.num, 366, y + dy + 92);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "800 38px 'Microsoft YaHei', sans-serif";
+    ctx.fillText(it.title, 456, y + dy + 68);
+
+    ctx.fillStyle = "#CBD5E1";
+    ctx.font = "500 24px 'Microsoft YaHei', Consolas, sans-serif";
+    ctx.fillText(it.sub, 456, y + dy + 116);
+    ctx.restore();
+  });
+}
+
+// =========================================================================
+// S04 DIT FUSE (2 micro-cuts):
+// Beat A (0..3.6s): Giant hero stat 40.79s -> 16.76s (2.43x)
+// Beat B (3.6s..end): Magnetic 5->1 VRAM Kernel Fusion animation
+// =========================================================================
+function renderS04DitFuse(t, dur) {
+  const split = 2.6; // Beat A: 0..2.6s ("先看最吃时间的主干网络") -> Beat B: 2.6s..end (5->1 fusion at t=6.0s!)
+  if (t < split) {
+    drawStageBg(t, "rgba(34, 211, 238, 0.14)");
+    drawPill(56, 52, "01 · 主干网络提速", C.cyan, "rgba(7,13,26,0.9)", 18);
+    drawPill(280, 52, "默认全开 · 逐比特无损底层优化", C.emerald, "rgba(6,78,59,0.45)", 18);
+
+    const e = easeOut(t / 0.35);
+    drawCenteredText("DiT 主干 6 步总耗时", 280, "700 34px 'Microsoft YaHei', sans-serif", C.muted, e);
+
+    ctx.save();
+    ctx.globalAlpha = e;
+    ctx.font = "800 108px Consolas, monospace";
+    ctx.fillStyle = "#64748B";
+    ctx.textAlign = "right";
+    ctx.fillText("40.79s", W / 2 - 90, 440);
+
+    ctx.fillStyle = C.cyan;
+    ctx.textAlign = "center";
+    ctx.fillText("→", W / 2, 434);
+
+    const numProg = easeOut((t - 0.25) / 0.9);
+    const dispVal = 40.79 - (40.79 - 16.76) * numProg;
+    ctx.fillStyle = C.cyan;
+    ctx.textAlign = "left";
+    ctx.fillText(`${dispVal.toFixed(2)}s`, W / 2 + 90, 440);
+    ctx.restore();
+
+    const bx = 320, bw = 1280, by = 540;
+    rr(bx, by, bw, 42, 16);
+    ctx.fillStyle = "rgba(148,163,184,0.14)"; ctx.fill();
+    const curW = bw * (1.0 - (1.0 - 16.76 / 40.79) * easeInOut((t - 0.3) / 1.0));
+    rr(bx, by, curW, 42, 16);
+    const grad = ctx.createLinearGradient(bx, 0, bx + curW, 0);
+    grad.addColorStop(0, C.cyan); grad.addColorStop(1, C.emerald);
+    ctx.fillStyle = grad; ctx.fill();
+
+    const badgeP = easeOutBack((t - 1.1) / 0.35);
+    if (badgeP > 0.01) {
+      ctx.save();
+      ctx.translate(W / 2, 690);
+      ctx.scale(badgeP, badgeP);
+      rr(-190, -40, 380, 80, 18);
+      ctx.fillStyle = "rgba(34, 211, 238, 0.14)"; ctx.fill();
+      ctx.strokeStyle = C.cyan; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 42px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("2.43× 提速", 0, 15);
+      ctx.restore();
+    }
+  } else {
+    // Beat B: 5 separate VRAM round-trip blocks magnetically snap into 1 fused pipeline at t = 6.0s (bt = 3.4s)!
+    const bt = t - split;
+    drawStageBg(t, "rgba(16, 185, 129, 0.12)");
+    drawPill(56, 52, "01 · 算子融合原理", C.cyan, "rgba(7,13,26,0.9)", 18);
+    drawPill(276, 52, "默认全开 · 逐比特无损", C.emerald, "rgba(6,78,59,0.45)", 18);
+
+    const fuseT = easeInOut((bt - 3.1) / 0.85);
+    const headline = fuseT < 0.5 ? "优化前：一步前向，显存来回折腾 5 趟" : "优化后：5 步焊进 1 条融合内核，零中间写回";
+    drawCenteredText(headline, 210, "800 48px 'Microsoft YaHei', sans-serif", fuseT < 0.5 ? "#F8FAFC" : C.emerald, 1);
+
+    const blocks = ["Norm", "Up-Proj", "GELU", "Quant", "Down-Proj"];
+    const spreadGap = 290 * (1 - fuseT) + 196 * fuseT;
+    const totalW = spreadGap * 4 + 190;
+    const startX = (W - totalW) / 2;
+    const cy = 460;
+
+    // Fused outer chassis glowing in when fused
+    if (fuseT > 0.35) {
+      const fa = clamp((fuseT - 0.35) / 0.5);
+      ctx.save();
+      ctx.globalAlpha = fa;
+      rr(startX - 28, cy - 86, totalW + 56, 172, 24);
+      ctx.fillStyle = "rgba(16, 185, 129, 0.12)"; ctx.fill();
+      ctx.strokeStyle = C.emerald; ctx.lineWidth = 3; ctx.stroke();
+      ctx.restore();
+    }
+
+    blocks.forEach((name, i) => {
+      const bx = startX + i * spreadGap;
+      const bw = 190, bh = 112;
+      rr(bx, cy - bh / 2, bw, bh, 14);
+      ctx.fillStyle = fuseT > 0.65 ? "rgba(6, 78, 59, 0.72)" : "rgba(15, 23, 42, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = fuseT > 0.65 ? C.emerald : C.amber;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 26px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(name, bx + bw / 2, cy + 9);
+
+      // Red VRAM round-trip bounce arrows BEFORE fusion
+      if (fuseT < 0.6 && i < 4) {
+        const ra = 1 - fuseT / 0.6;
+        const ax = bx + bw + (spreadGap - bw) / 2;
+        ctx.save();
+        ctx.globalAlpha = ra;
+        ctx.strokeStyle = C.rose;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ax, cy + 68);
+        ctx.lineTo(ax, cy + 165);
+        ctx.stroke();
+        ctx.fillStyle = C.rose;
+        ctx.font = "700 16px Consolas, 'Microsoft YaHei', sans-serif";
+        ctx.fillText("↕ 写回显存", ax, cy + 194);
+        ctx.restore();
+      }
+    });
+
+    // Bottom status bar
+    if (fuseT > 0.65) {
+      const sa = easeOut((bt - 2.3) / 0.4);
+      drawCenteredText("✓ 寄存器内单通直出 + INT8 矩阵重排  ·  PSNR = ∞", 720, "800 34px Consolas, 'Microsoft YaHei', sans-serif", C.emerald, sa);
+    } else {
+      rr(380, 690, 1160, 62, 14);
+      ctx.fillStyle = "rgba(244, 63, 94, 0.14)"; ctx.fill();
+      ctx.strokeStyle = "rgba(244, 63, 94, 0.5)"; ctx.lineWidth = 1.6; ctx.stroke();
+      drawCenteredText("VRAM 显存总线（每步反复搬运 BF16 中间张量）", 730, "700 24px 'Microsoft YaHei', sans-serif", "#FDA4AF", 1);
+    }
+  }
+}
+
+// =========================================================================
+// S05 SPARK WIPE (2 micro-cuts):
+// Beat A (0..4.8s): Opaque dark stage showing 16x8 Spark Top-20% Token Grid
+// Beat B (4.8s..end): Transparent center exposing NEAR-FULLSCREEN 720p wipe!
+// =========================================================================
+function renderS05SparkWipe(t, dur) {
+  const split = 9.2; // Exact hard-cut right on "看这段 720P 实机划像"!
+  if (t < split) {
+    drawStageBg(t, "rgba(34, 211, 238, 0.13)");
+    drawPill(56, 52, "01 · 动态稀疏路由 Spark", C.cyan, "rgba(7,13,26,0.9)", 18);
+    drawPill(340, 52, "可选提速 · 默认关闭", C.amber, "rgba(120,53,15,0.45)", 18);
+
+    drawCenteredText("80% 背景无关计算跳过，只算最关键的前 20%", 195, "800 48px 'Microsoft YaHei', sans-serif", "#FFFFFF", easeOut(t / 0.35));
+
+    // Crisp 16x7 Attention Token Grid (dims 80% right at t=4.6s on "其实八成像素彼此无关"!)
+    const cols = 16, rows = 7;
+    const cellW = 86, cellH = 62, gap = 12;
+    const gridW = cols * (cellW + gap) - gap;
+    const gx = (W - gridW) / 2, gy = 270;
+    const sparseP = easeInOut((t - 4.4) / 1.1);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        // Deterministic realistic hero cluster around center-subject + diagonal
+        const dx = (c - 7.5) / 4.2, dy = (r - 3.2) / 2.2;
+        const dist = dx * dx + dy * dy;
+        const hash = Math.sin(c * 12.9898 + r * 78.233) * 43758.5453;
+        const frac = hash - Math.floor(hash);
+        const keep = dist < 0.72 || frac < 0.08;
+
+        const x = gx + c * (cellW + gap);
+        const y = gy + r * (cellH + gap);
+        rr(x, y, cellW, cellH, 8);
+        if (keep) {
+          ctx.fillStyle = `rgba(34, 211, 238, ${0.35 + 0.55 * sparseP})`;
+          ctx.fill();
+          ctx.strokeStyle = C.cyan;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = `rgba(56, 189, 248, ${0.28 * (1 - sparseP) + 0.05})`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(148, 163, 184, ${0.25 * (1 - sparseP) + 0.06})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    drawCenteredText(
+      sparseP > 0.5 ? "高亮青块：动态保留 Top-20% 关键注意力块" : "全密度注意力：100% 像素两两计算",
+      850,
+      "700 28px 'Microsoft YaHei', sans-serif",
+      sparseP > 0.5 ? C.cyan : C.muted,
+      1
+    );
+    // Keep 1px transparent corner so Chromium consistently emits 32-bit RGBA PNG across Beat A -> Beat B!
+    ctx.clearRect(0, 0, 1, 1);
+  } else {
+    // Beat B: Near-fullscreen 720p moving wipe (1760x920 placed at x=80, y=64 by compositor)
+    const bt = t - split;
+    const rx = 80, ry = 56, rw = 1760, rh = 890;
+
+    // Crisp outer border
+    ctx.save();
+    rr(rx, ry, rw, rh, 14);
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Synced vertical wipe line (matches FFmpeg geq expression!)
+    const wipeFrac = 0.5 + 0.34 * Math.sin(bt * 0.85);
+    const wx = rx + rw * wipeFrac;
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(wx, ry); ctx.lineTo(wx, ry + rh); ctx.stroke();
+
+    // Center drag handle dot
+    ctx.beginPath();
+    ctx.arc(wx, ry + rh / 2, 16, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF"; ctx.fill();
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "800 16px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("↔", wx, ry + rh / 2 + 6);
+    ctx.textAlign = "left";
+
+    // Clean top floating pills
+    drawPill(rx + 24, ry + 24, "全密度 Dense · 13.44 s/step", "#E2E8F0", "rgba(5,9,20,0.86)", 20);
+    const rightTxt = "Spark Top-20% · 7.38 s/step (1.81×)";
+    ctx.font = "700 20px Consolas, 'Microsoft YaHei', sans-serif";
+    const rwPill = ctx.measureText(rightTxt).width + 40;
+    drawPill(rx + rw - rwPill - 24, ry + 24, rightTxt, C.cyan, "rgba(5,9,20,0.88)", 20);
+    drawPill(rx + rw - 320, ry + 80, "默认关闭 · 按需开启 (720P 实机)", C.amber, "rgba(5,9,20,0.84)", 16);
+    ctx.restore();
+  }
+}
+
+// =========================================================================
+// S06 VSR PIPE (2 micro-cuts synced to exact speech!):
+// Beat A (0..8.0s): Serial vs 2-Slot Async DMA Overlap ("把图像展平搬上显卡、双槽并行")
+// Beat B (8.0s..end): BOOM! Giant hero stat 9.91s -> 2.66s (3.70x) right on "单步从近十秒掉到两秒六六!"
+// =========================================================================
+function renderS06VsrPipe(t, dur) {
+  const split = 8.0;
+  if (t >= split) {
+    const bt = t - split;
+    drawStageBg(t, "rgba(16, 185, 129, 0.14)");
+    drawPill(56, 52, "02 · RelayVSR 2× 超分提速", C.emerald, "rgba(7,13,26,0.9)", 18);
+    drawPill(358, 52, "默认全开 · 逐比特无损", C.emerald, "rgba(6,78,59,0.45)", 18);
+
+    const e = easeOut(bt / 0.35);
+    drawCenteredText("2× 超分单步耗时（896×512 → 1792×1024）", 275, "700 34px 'Microsoft YaHei', sans-serif", C.muted, e);
+
+    ctx.save();
+    ctx.globalAlpha = e;
+    ctx.font = "800 112px Consolas, monospace";
+    ctx.fillStyle = "#64748B";
+    ctx.textAlign = "right";
+    ctx.fillText("9.91s", W / 2 - 90, 440);
+
+    ctx.fillStyle = C.emerald;
+    ctx.textAlign = "center";
+    ctx.fillText("→", W / 2, 434);
+
+    const p = easeOut((bt - 0.25) / 1.1);
+    const val = 9.91 - (9.91 - 2.66) * p;
+    ctx.textAlign = "left";
+    ctx.fillText(`${val.toFixed(2)}s`, W / 2 + 90, 440);
+    ctx.restore();
+
+    const pop = easeOutBack((bt - 1.2) / 0.4);
+    if (pop > 0.01) {
+      ctx.save();
+      ctx.translate(W / 2, 595);
+      ctx.scale(pop, pop);
+      rr(-220, -44, 440, 88, 20);
+      ctx.fillStyle = "rgba(16, 185, 129, 0.16)"; ctx.fill();
+      ctx.strokeStyle = C.emerald; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.fillStyle = "#ECFDF5";
+      ctx.font = "800 46px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("快了 3.70×", 0, 16);
+      ctx.restore();
+    }
+
+    drawCenteredText("Flash 2× 解码同步提速：9.17s → 3.79s (2.38×)", 740, "600 28px Consolas, 'Microsoft YaHei', sans-serif", C.cyan, easeOut((bt - 1.6) / 0.45));
+  } else {
+    // Beat A (0..8.0s): Serial vs 2-Slot Async DMA Overlap
+    const bt = t;
+    drawStageBg(t, "rgba(34, 211, 238, 0.11)");
+    drawPill(56, 52, "02 · RelayVSR 2× 双槽异步流水线", C.emerald, "rgba(7,13,26,0.9)", 18);
+    drawCenteredText("把展平搬上显卡 + 数据搬运与计算双槽重叠", 190, "800 46px 'Microsoft YaHei', sans-serif", "#FFFFFF", 1);
+
+    // Top row: Before (serial)
+    const x0 = 180;
+    ctx.fillStyle = C.muted;
+    ctx.font = "700 24px 'Microsoft YaHei', sans-serif";
+    ctx.fillText("优化前 · 串行等待 (9.91 s)", x0, 300);
+
+    const serialBlocks = [
+      { w: 230, label: "CPU 展平", col: "#64748B" },
+      { w: 180, label: "PCIe 搬运", col: C.amber },
+      { w: 240, label: "GPU 计算", col: C.cyan },
+      { w: 230, label: "CPU 展平", col: "#64748B" },
+      { w: 180, label: "PCIe 搬运", col: C.amber },
+      { w: 240, label: "GPU 计算", col: C.cyan },
+    ];
+    let cx = x0;
+    const rev1 = easeOut((bt - 0.5) / 1.4);
+    serialBlocks.forEach((b) => {
+      const bw = b.w * rev1;
+      rr(cx, 326, Math.max(4, bw - 8), 72, 10);
+      ctx.fillStyle = b.col + "33"; ctx.fill();
+      ctx.strokeStyle = b.col; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = "#E2E8F0";
+      ctx.font = "700 18px 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      if (bw > 70) ctx.fillText(b.label, cx + (bw - 8) / 2, 369);
+      cx += bw;
+    });
+    ctx.textAlign = "left";
+
+    // Bottom row: After (2-slot overlapped, appearing right at t=3.6s on "把图像展平搬上显卡"!)
+    const rev2 = easeOut((bt - 3.6) / 1.4);
+    if (rev2 > 0.01) {
+      ctx.fillStyle = C.emerald;
+      ctx.font = "800 26px 'Microsoft YaHei', sans-serif";
+      ctx.fillText("优化后 · 双槽异步重叠 (2.66 s · 3.70×)", x0, 520);
+
+      for (let i = 0; i < 3; i++) {
+        const bx = x0 + i * 165 * rev2;
+        rr(bx, 550, 155 * rev2, 62, 10);
+        ctx.fillStyle = "rgba(34, 211, 238, 0.25)"; ctx.fill();
+        ctx.strokeStyle = C.cyan; ctx.lineWidth = 1.8; ctx.stroke();
+        ctx.fillStyle = C.cyan; ctx.font = "700 17px Consolas, 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "center";
+        if (rev2 > 0.5) ctx.fillText(`DMA 槽${(i % 2) + 1}`, bx + 77 * rev2, 588);
+      }
+      for (let i = 0; i < 3; i++) {
+        const bx = x0 + 60 + i * 165 * rev2;
+        rr(bx, 628, 155 * rev2, 68, 10);
+        ctx.fillStyle = "rgba(16, 185, 129, 0.30)"; ctx.fill();
+        ctx.strokeStyle = C.emerald; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#ECFDF5"; ctx.font = "700 18px Consolas, 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "center";
+        if (rev2 > 0.5) ctx.fillText(`GPU 融合 #${i + 1}`, bx + 77 * rev2, 669);
+      }
+      ctx.textAlign = "left";
+    }
+
+    if (bt > 5.0) {
+      const sa = easeOut((bt - 5.0) / 0.5);
+      drawGlassBox(880, 546, 820, 154, C.emerald, sa, 16);
+      ctx.save();
+      ctx.globalAlpha = sa;
+      ctx.fillStyle = C.emerald; ctx.font = "800 32px 'Microsoft YaHei', sans-serif";
+      ctx.fillText("彻底消灭 CPU 往返与 GPU 空等", 920, 610);
+      ctx.fillStyle = "#CBD5E1"; ctx.font = "500 22px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.fillText("GPU im2col + 单 Pass SMEM 旋转量化 + 异步双缓冲", 920, 662);
+      ctx.restore();
+    }
+  }
+}
+
+// =========================================================================
+// S07 VSR ZOOM: Real 200% Magnifier Loupe bezel + Bit-Exact Stamp
+// Compositor places real 200% zoomed crop inside box (960, 150, 860x660)
+// =========================================================================
+function renderS07VsrZoom(t, dur) {
+  ctx.save();
+  drawPill(56, 48, "02 · 画质红线：1080P 实机 200% 局部检视", C.emerald, "rgba(5,9,20,0.88)", 18);
+
+  // Left source-region callout bracket showing where crisp zoom crop is taken ("天下兴亡" complete!)
+  ctx.strokeStyle = C.emerald;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([10, 6]);
+  rr(25, 175, 540, 414, 10);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Connector lines from source box to right magnifier window
+  ctx.strokeStyle = "rgba(16, 185, 129, 0.75)";
   ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(565, 175); ctx.lineTo(960, 150); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(565, 589); ctx.lineTo(960, 810); ctx.stroke();
+
+  // Right magnifier frame border (actual magnified video composited underneath!)
+  rr(960, 150, 860, 660, 16);
+  ctx.strokeStyle = C.emerald;
+  ctx.lineWidth = 4;
   ctx.stroke();
 
-  // Wipe line position synced with compositor (cycles across 0.2..0.8)
-  const wipeFrac = 0.5 + 0.34 * Math.sin(t * 0.75);
-  const wx = rx + rw * wipeFrac;
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(wx, ry); ctx.lineTo(wx, ry + rh); ctx.stroke();
+  drawPill(984, 174, "1080P 原始像素放大 · 粉笔字细节无损", C.emerald, "rgba(5,9,20,0.88)", 18);
 
-  // Left/Right wipe pills
-  rr(rx + 18, ry + 18, 290, 38, 8);
-  ctx.fillStyle = "rgba(6, 12, 24, 0.84)"; ctx.fill();
-  ctx.fillStyle = "#E2E8F0"; ctx.font = "700 17px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("全密度 Dense · 13.44 s/step", rx + 34, ry + 43);
-
-  rr(rx + rw - 386, ry + 18, 368, 38, 8);
-  ctx.fillStyle = "rgba(6, 12, 24, 0.84)"; ctx.fill();
-  ctx.fillStyle = C.cyan; ctx.font = "700 17px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("Spark Top-20% · 7.38 s/step (1.81×)", rx + rw - 372, ry + 43);
+  // Animated stamp slamming down on left lower area right at t = 5.4s ("逐比特零误差" + Thud SFX!)
+  const stampT = t - 5.4;
+  if (stampT > 0) {
+    const s = 1.35 - 0.35 * easeOutBack(stampT / 0.32);
+    const a = clamp(stampT / 0.15);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(450, 740);
+    ctx.scale(s, s);
+    drawGlassBox(-390, -108, 780, 216, C.emerald, 1, 20);
+    ctx.fillStyle = C.emerald;
+    ctx.font = "800 44px Consolas, 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✓ 5 轮二分 · PSNR = ∞", 0, -14);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
+    ctx.fillText("max_diff = 0 · 逐比特零误差", 0, 42);
+    ctx.fillStyle = "#A7F3D0";
+    ctx.font = "500 20px 'Microsoft YaHei', sans-serif";
+    ctx.fillText("快，但绝不靠糊画质换速度", 0, 84);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
-// CH3: RelayVSR 2x lossless deep-dive + 5-round PSNR=inf bisect ledger
-function renderCh3RelayVsr(t, dur) {
-  drawLabGridBg(t);
-  drawTopBar(
-    "CHAPTER 03 · RelayVSR 2× 无损深挖",
-    "Wan 3.70× + Flash 2.38×：五轮二分严守 PSNR = inf",
-    "GPU im2col · SMEM ConvRot256 · 2-Slot Async VkTransfer DMA · NVMe Prefetch · max_diff = 0",
-    C.emerald, t, dur
-  );
+// =========================================================================
+// S08 NAN FIX (3 snappy visual beats):
+// Beat A (0..4.5s): Red terminal error catch
+// Beat B (4.5..10.2s): FP16 65,504 ceiling overflow -> FP32 green headroom
+// Beat C (10.2..end): Cross-vendor green compatibility badges
+// =========================================================================
+function renderS08NanFix(t, dur) {
+  const s1 = 7.4, s2 = 16.4; // Synced to exact speech: 0..7.4s error, 7.4..16.4s FP16->FP32, 16.4s..end 4 vendors!
+  if (t < s1) {
+    drawStageBg(t, "rgba(244, 63, 94, 0.16)");
+    drawPill(56, 52, "03 · 排雷现场：关掉张量核测老卡", C.rose, "rgba(7,13,26,0.92)", 18);
 
-  // Top-left: Wan & Flash speedup comparison cards
-  const e1 = easeOut((t - 0.3) / 0.6);
-  glassCard(56, 200, 860, 330, C.emerald, e1);
-  ctx.save();
-  ctx.globalAlpha = e1;
-  ctx.fillStyle = C.emerald;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("RELAYVSR 2X STAGE TIMINGS (896×512 → 1792×1024 · 73 FRAMES)", 84, 242);
+    const e = easeOut(t / 0.35);
+    drawGlassBox(200, 220, 1520, 520, C.rose, e, 20);
+    ctx.save();
+    ctx.globalAlpha = e;
+    [C.rose, C.amber, C.emerald].forEach((c, i) => {
+      ctx.beginPath(); ctx.arc(248 + i * 28, 260, 8, 0, Math.PI * 2);
+      ctx.fillStyle = c; ctx.fill();
+    });
+    ctx.fillStyle = C.muted; ctx.font = "600 18px Consolas, monospace";
+    ctx.fillText("vulkan-simt-fallback-test.log", 340, 266);
 
-  const bars = [
-    { label: "Wan 1-step (优化前)", sec: 9.91, max: 10.5, col: C.muted },
-    { label: "Wan 1-step (优化后 · 3.70×)", sec: 2.66, max: 10.5, col: C.emerald },
-    { label: "Flash 2x 解码 (优化前)", sec: 9.17, max: 10.5, col: C.muted },
-    { label: "Flash 2x 解码 (优化后 · 2.38×)", sec: 3.79, max: 10.5, col: C.cyan },
-  ];
-  bars.forEach((b, i) => {
-    const by = 286 + i * 56;
-    const be = easeOut((t - 0.6 - i * 0.35) / 0.7);
-    ctx.fillStyle = i % 2 === 1 ? "#FFFFFF" : "#94A3B8";
-    ctx.font = i % 2 === 1 ? "700 19px 'Microsoft YaHei', sans-serif" : "500 18px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(b.label, 84, by);
-    const bx = 390, bw = 400;
-    rr(bx, by - 16, bw, 20, 8);
-    ctx.fillStyle = "rgba(148,163,184,0.14)"; ctx.fill();
-    rr(bx, by - 16, bw * (b.sec / b.max) * be, 20, 8);
-    ctx.fillStyle = b.col; ctx.fill();
-    ctx.fillStyle = b.col;
-    ctx.font = "700 20px Consolas, monospace";
-    ctx.fillText(`${b.sec.toFixed(2)} s`, bx + bw + 18, by);
-  });
-  ctx.restore();
+    ctx.fillStyle = "#E2E8F0"; ctx.font = "600 28px Consolas, monospace";
+    ctx.fillText("$ H3_QUANT_GEMM_NO_COOPMAT=1 ./h3-ncnn-vulkan ...", 252, 360);
 
-  // Bottom-left: Pipeline diagram (NVMe Prefetch -> 2-Slot DMA -> GPU im2col -> SMEM ConvRot256)
-  const e2 = easeOut((t - 2.2) / 0.7);
-  glassCard(56, 560, 860, 290, C.cyan, e2);
-  ctx.save();
-  ctx.globalAlpha = e2;
-  ctx.fillStyle = C.cyan;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("ZERO-COPY ASYNC PIPELINE ARCHITECTURE", 84, 602);
-  const stages = [
-    { t1: "NVMe 异步预热", t2: "与 Video VAE 并行", col: C.amber },
-    { t1: "2-Slot VkTransfer", t2: "双缓冲 DMA 重叠计算", col: C.cyan },
-    { t1: "GPU im2col", t2: "消除 CPU 展平往返", col: C.emerald },
-    { t1: "SMEM ConvRot256", t2: "单 Pass 量化零写回", col: C.violet },
-  ];
-  stages.forEach((s, i) => {
-    const sx = 84 + i * 206, sy = 640, sw = 188, sh = 160;
-    rr(sx, sy, sw, sh, 12);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.80)"; ctx.fill();
-    ctx.strokeStyle = s.col; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = s.col; ctx.font = "700 16px Consolas, 'Microsoft YaHei', sans-serif";
-    ctx.fillText(s.t1, sx + 12, sy + 64);
-    ctx.fillStyle = C.muted; ctx.font = "500 14px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(s.t2, sx + 12, sy + 104);
-    if (i < 3) {
-      ctx.fillStyle = C.cyan; ctx.font = "700 22px Consolas, monospace";
-      ctx.fillText("→", sx + sw + 3, sy + 88);
+    ctx.fillStyle = C.amber; ctx.font = "600 26px Consolas, monospace";
+    ctx.fillText("[QuantGemm] Fallback: Q4_SQ SIMT FP16-FMA (max = 65504)", 252, 430);
+
+    // Flashing red error line right on "解码器直接爆红报错" (t >= 5.2s)!
+    if (t >= 5.2) {
+      const pulse = 0.72 + 0.28 * Math.sin((t - 5.2) * 10);
+      rr(248, 488, 1424, 118, 14);
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.18 * pulse})`; ctx.fill();
+      ctx.strokeStyle = C.rose; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.fillStyle = "#FDA4AF";
+      ctx.font = "800 34px Consolas, monospace";
+      ctx.fillText("ERROR: non-finite video decoder output (NaN!)", 280, 560);
     }
-  });
-  ctx.restore();
-
-  // Right: 5-Round Bit-Exact Bisect Ledger
-  const e3 = easeOut((t - 4.0) / 0.7);
-  glassCard(956, 200, 908, 650, C.emerald, e3);
-  ctx.save();
-  ctx.globalAlpha = e3;
-  ctx.fillStyle = C.emerald;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("5-ROUND BIT-EXACT BISECT VERIFICATION", 988, 244);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("画质红线：每一项内核改动独立二分验证", 988, 290);
-
-  const rounds = [
-    ["Bisect #1", "GPU k_im2col_3x3_s2_hwc 替换 CPU 展平", "PSNR = inf · max_diff = 0"],
-    ["Bisect #2", "单 Pass SMEM ConvRot256 旋转量化", "PSNR = inf · max_diff = 0"],
-    ["Bisect #3", "2-Slot 异步 VkTransfer DMA 双缓冲", "PSNR = inf · max_diff = 0"],
-    ["Bisect #4", "Flash 2x CoopMat + 持久 KV 槽复用", "PSNR = inf · max_diff = 0"],
-    ["Bisect #5", "QuantGemm 2×16b SWAR + BM128 8-warp", "PSNR = inf · max_diff = 0"],
-  ];
-  rounds.forEach((r, i) => {
-    const ry = 336 + i * 94;
-    const re = easeOut((t - 4.5 - i * 0.7) / 0.55);
-    ctx.save();
-    ctx.globalAlpha = e3 * re;
-    rr(988, ry, 844, 76, 12);
-    ctx.fillStyle = "rgba(16, 185, 129, 0.09)"; ctx.fill();
-    ctx.strokeStyle = "rgba(16, 185, 129, 0.45)"; ctx.lineWidth = 1.3; ctx.stroke();
-
-    ctx.fillStyle = C.emerald; ctx.font = "700 18px Consolas, monospace";
-    ctx.fillText("✓ " + r[0], 1010, ry + 34);
-    ctx.fillStyle = "#FFFFFF"; ctx.font = "600 19px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(r[1], 1138, ry + 34);
-    ctx.fillStyle = C.emerald; ctx.font = "700 16px Consolas, monospace";
-    ctx.fillText(r[2], 1138, ry + 60);
     ctx.restore();
-  });
-  ctx.restore();
+  } else if (t < s2) {
+    const bt = t - s1;
+    const fixed = bt >= 4.6; // Switches green right at t=12.0s ("老老实实改成纯单精度乘加")!
+    drawStageBg(t, fixed ? "rgba(16, 185, 129, 0.14)" : "rgba(244, 63, 94, 0.14)");
+    drawPill(56, 52, "03 · 根因定位与修复", fixed ? C.emerald : C.rose, "rgba(7,13,26,0.92)", 18);
+
+    drawCenteredText(
+      fixed ? "改用纯 FP32 单精度乘加：彻底消除溢出" : "根因：半精度 FP16 累加撞穿 65,504 上限",
+      190,
+      "800 48px 'Microsoft YaHei', sans-serif",
+      fixed ? C.emerald : "#FFFFFF",
+      1
+    );
+
+    const gx = 240, gw = 1440, gy = 440, gh = 84;
+    rr(gx, gy, gw, gh, 16);
+    ctx.fillStyle = "rgba(148,163,184,0.14)"; ctx.fill();
+
+    if (!fixed) {
+      const climb = easeOut(bt / 2.2);
+      const val = 76800 * climb;
+      const limitX = gx + gw * 0.72;
+      const curX = gx + gw * Math.min(0.95, (val / 65504) * 0.72);
+      const over = val > 65504;
+
+      rr(gx, gy, curX - gx, gh, 16);
+      ctx.fillStyle = over ? C.rose : C.amber;
+      ctx.fill();
+
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath(); ctx.moveTo(limitX, gy - 60); ctx.lineTo(limitX, gy + gh + 60); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "800 24px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("FP16 最大上限 65,504", limitX, gy - 82);
+
+      ctx.fillStyle = over ? "#FDA4AF" : "#FDE68A";
+      ctx.font = "800 40px Consolas, monospace";
+      ctx.fillText(over ? `76,800 > 65,504  →  溢出爆 NaN!` : `${Math.round(val)}`, W / 2, gy + gh + 125);
+      ctx.textAlign = "left";
+    } else {
+      const fp = easeOut((bt - 4.6) / 0.7);
+      rr(gx, gy, gw * 0.18 * fp, gh, 16);
+      ctx.fillStyle = C.emerald; ctx.fill();
+
+      ctx.fillStyle = C.emerald; ctx.font = "800 32px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("76,800  ≪  3.4 × 10³⁸ (纯 GLSL 450 FP32-FMA)", W / 2, gy + gh + 115);
+      ctx.fillStyle = "#CBD5E1"; ctx.font = "600 24px 'Microsoft YaHei', sans-serif";
+      ctx.fillText("移除 fp16_arithmetic 硬依赖 · 新增 AMD RDNA3/4 Wave32 子群适配", W / 2, gy + gh + 168);
+      ctx.textAlign = "left";
+    }
+  } else {
+    const bt = t - s2;
+    drawStageBg(t, "rgba(16, 185, 129, 0.14)");
+    drawPill(56, 52, "03 · 跨厂商稳健性验收", C.emerald, "rgba(7,13,26,0.92)", 18);
+    drawCenteredText("单卡跑分快不算本事，跨厂商都不炸才算过关", 215, "800 48px 'Microsoft YaHei', sans-serif", "#FFFFFF", 1);
+
+    const vendors = [
+      { name: "NVIDIA RTX", sub: "W4A8 CoopMat + SageAttn", col: C.emerald, at: 0.2 },
+      { name: "AMD RDNA3/4", sub: "Wave32 Subgroup Control", col: C.cyan, at: 0.7 },
+      { name: "Apple / MoltenVK", sub: "无 fp16 扩展硬依赖", col: C.violet, at: 1.2 },
+      { name: "非张量核老卡", sub: "FP32-FMA 零 NaN 回退", col: C.amber, at: 1.7 },
+    ];
+
+    vendors.forEach((v, i) => {
+      const p = easeOutBack((bt - v.at) / 0.38);
+      if (p <= 0.01) return;
+      const vx = 144 + i * 420;
+      ctx.save();
+      ctx.translate(vx + 190, 480);
+      ctx.scale(p, p);
+      drawGlassBox(-190, -135, 380, 270, v.col, 1, 20);
+      ctx.fillStyle = v.col;
+      ctx.font = "800 54px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("✓", 0, -40);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 30px Consolas, 'Microsoft YaHei', sans-serif";
+      ctx.fillText(v.name, 0, 25);
+      ctx.fillStyle = "#CBD5E1";
+      ctx.font = "500 20px 'Microsoft YaHei', Consolas, sans-serif";
+      ctx.fillText(v.sub, 0, 76);
+      ctx.restore();
+    });
+
+    drawCenteredText("实测回退路径零 NaN · 与张量核路径 SSIM 0.9832", 770, "700 28px Consolas, 'Microsoft YaHei', sans-serif", C.emerald, easeOut((bt - 2.1) / 0.5));
+  }
 }
 
-// CH4: Cross-vendor pitfalls, FP32-FMA SIMT NaN fix & P0 vk_runtime cleanup
-function renderCh4Hardening(t, dur) {
-  drawLabGridBg(t);
-  drawTopBar(
-    "CHAPTER 04 · 排雷与克制",
-    "单卡跑分快不算本事，跨厂商稳得住才算过关",
-    "H3_QUANT_GEMM_NO_COOPMAT=1 NaN Catch → FP32-FMA SIMT · AMD Wave32 · vk_runtime P0 Refactor",
-    C.amber, t, dur
-  );
-
-  // Left Card: The Real NaN Bug We Caught & Fixed
-  const e1 = easeOut((t - 0.3) / 0.6);
-  glassCard(56, 200, 880, 645, C.rose, e1);
-  ctx.save();
-  ctx.globalAlpha = e1;
-  ctx.fillStyle = C.rose;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("REAL BUG CAUGHT ON SIMT FALLBACK TEST", 86, 244);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("强关张量核后，Video VAE 直接爆出非有限值", 86, 290);
-
-  // Terminal-style log box
-  rr(86, 318, 820, 140, 12);
-  ctx.fillStyle = "#04070F"; ctx.fill();
-  ctx.strokeStyle = "rgba(244, 63, 94, 0.45)"; ctx.lineWidth = 1.4; ctx.stroke();
-  ctx.fillStyle = C.muted; ctx.font = "500 16px Consolas, monospace";
-  ctx.fillText("$ H3_QUANT_GEMM_NO_COOPMAT=1 ./h3-ncnn-vulkan ...", 108, 354);
-  ctx.fillStyle = C.amber;
-  ctx.fillText("[QuantGemm] Q4_SQ SIMT FP16-FMA (f16vec4 kacc, max=65504)", 108, 386);
-  ctx.fillStyle = C.rose; ctx.font = "700 17px Consolas, monospace";
-  ctx.fillText("ERROR: non-finite video decoder output  (32 × 150 × 16 = 76800 > 65504!)", 108, 422);
-
-  // Fix box
-  const eFix = easeOut((t - 4.0) / 0.7);
-  ctx.save();
-  ctx.globalAlpha = e1 * eFix;
-  rr(86, 488, 820, 326, 12);
-  ctx.fillStyle = "rgba(16, 185, 129, 0.08)"; ctx.fill();
-  ctx.strokeStyle = "rgba(16, 185, 129, 0.55)"; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = C.emerald; ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("✓ FIX: PURE GLSL 450 FP32-FMA SIMT + CROSS-VENDOR GUARDS", 108, 526);
-  const fixes = [
-    "• 升级 Q4_SQ / Q8_SQ SIMT 为纯 FP32 SMEM (25.5 KB) + FP32 FMA，彻底消除 FP16 溢出",
-    "• 移除 fp16_arithmetic 扩展硬依赖，兼容 Apple Silicon / MoltenVK / Intel / 老卡",
-    "• 新增 VK_EXT_subgroup_size_control 支持 AMD RDNA3/4 Wave32",
-    "• H3QuantFFN 回退路径 1024 行分块 + 预分配复用，消灭单 VkCompute 竞态",
-    "• 实测回退路径零 NaN：与 CoopMat 路径 PSNR 38.71 dB / SSIM 0.9832",
-  ];
-  ctx.fillStyle = "#E2E8F0"; ctx.font = "500 18px 'Microsoft YaHei', sans-serif";
-  fixes.forEach((f, idx) => ctx.fillText(f, 108, 568 + idx * 46));
-  ctx.restore();
-  ctx.restore();
-
-  // Right Card: P0 Architecture Layering Cleanup
-  const e2 = easeOut((t - 6.0) / 0.7);
-  glassCard(976, 200, 888, 645, C.amber, e2);
-  ctx.save();
-  ctx.globalAlpha = e2;
-  ctx.fillStyle = C.amber;
-  ctx.font = "700 18px Consolas, monospace";
-  ctx.fillText("P0 ARCHITECTURE LAYERING CLEANUP", 1006, 244);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "700 28px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("代码跑快之后，更要停下来修内功", 1006, 290);
-
-  const refactors = [
-    {
-      title: "1. 统一 vk_runtime 设备能力与按设备管线缓存",
-      line1: "合并 5 处分散全局 static 缓存为单点按 VulkanDevice 清理，",
-      line2: "彻底修复 --serve 常驻模式下 HeadGroup 上下文累积问题。",
-      col: C.cyan,
-    },
-    {
-      title: "2. 解除 QuantGemm 对 H3 业务层的反向依赖",
-      line1: "引入业务无关的 QuantGemmRowPatchHook 抽象回调接口，",
-      line2: "让底层通用量化矩阵与上层 RefRowLoRA 实现彻底解耦。",
-      col: C.emerald,
-    },
-    {
-      title: "3. 拆分不可变设备管线与每步可变运行时配置",
-      line1: "清晰分离 AttentionKernels 与 AttentionRuntimeConfig，",
-      line2: "从类型层面杜绝推理循环误改已编译 Vulkan 管线对象。",
-      col: C.violet,
-    },
-  ];
-  refactors.forEach((rf, i) => {
-    const ry = 330 + i * 160;
-    const re = easeOut((t - 6.8 - i * 1.1) / 0.65);
-    ctx.save();
-    ctx.globalAlpha = e2 * re;
-    rr(1006, ry, 828, 136, 12);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)"; ctx.fill();
-    ctx.strokeStyle = rf.col + "66"; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = rf.col; ctx.font = "700 21px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(rf.title, 1028, ry + 42);
-    ctx.fillStyle = "#CBD5E1"; ctx.font = "500 17px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(rf.line1, 1028, ry + 82);
-    ctx.fillText(rf.line2, 1028, ry + 112);
-    ctx.restore();
-  });
-  ctx.restore();
-}
-
-// CH5A: Split-screen 1080P race HUD (ComfyUI --sage 103.46s vs New h3-ncnn-vulkan ~50.5s)
-function renderCh5RaceHud(t, dur) {
-  drawTopBar(
-    "CHAPTER 05 · 同卡同参 1080P 实机对比",
-    "RTX 4070 Ti SUPER 16GB · 73 帧 1792×1024 音画同步",
-    "Same First Frame · Same Voice Reference · Same Seed · Zero Python vs PyTorch + CUDA",
-    C.cyan, t, dur
-  );
-
-  // Center divider
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.65)";
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(W / 2, 185); ctx.lineTo(W / 2, 860); ctx.stroke();
-
-  // Left pill: ComfyUI
-  glassCard(48, 200, 440, 108, C.amber, 0.94, 12);
-  ctx.fillStyle = C.amber; ctx.font = "700 17px Consolas, monospace";
-  ctx.fillText("ComfyUI --sage (PyTorch + CUDA)", 72, 236);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = "700 32px Consolas, monospace";
-  ctx.fillText("103.46 s", 72, 282);
-  ctx.fillStyle = C.muted; ctx.font = "500 16px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("~15.2 GiB VRAM (PCIe 卸载)", 238, 280);
-
-  // Right pill: New h3-ncnn-vulkan
-  glassCard(W / 2 + 24, 200, 660, 108, C.emerald, 0.94, 12);
-  ctx.fillStyle = C.emerald; ctx.font = "700 17px Consolas, monospace";
-  ctx.fillText("h3-ncnn-vulkan (零 Python · Vulkan)", W / 2 + 48, 236);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = "700 32px Consolas, monospace";
-  ctx.fillText("~50.5 s E2E", W / 2 + 48, 282);
-  ctx.fillStyle = C.emerald; ctx.font = "700 17px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("31.0s GPU · 11.0 GiB (0 换页) · 2.05×", W / 2 + 276, 280);
-  ctx.restore();
-}
-
-// CH5B: Humble open-source credits glass strip over full-screen live-action host outro
-function renderCh5OutroHud(t, dur) {
-  const e = easeOut(t / 0.7);
+// =========================================================================
+// S09 FINAL PROOF: Clean true 16:9 side-by-side comparison + honest metrics
+// Left: (12, 235, 944x531) | Right: (964, 235, 944x531)
+// =========================================================================
+function renderS09FinalProof(t, dur) {
+  const e = easeOut(t / 0.35);
   ctx.save();
   ctx.globalAlpha = e;
-  rr(52, 42, 430, 44, 10);
-  ctx.fillStyle = "rgba(6, 12, 24, 0.72)"; ctx.fill();
-  ctx.strokeStyle = "rgba(16, 185, 129, 0.55)"; ctx.lineWidth = 1.4; ctx.stroke();
-  ctx.fillStyle = C.emerald; ctx.font = "700 18px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("STANDING ON OPEN-SOURCE SHOULDERS", 72, 70);
+  drawPill(56, 48, "1080P 同卡同首帧同声线实机定论", C.emerald, "rgba(7,13,26,0.9)", 18);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "800 44px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("RTX 4070 Ti SUPER 16GB · 1792×1024 音画同步", 56, 148);
 
-  // Right floating credits card (keeps host face clean!)
+  // Subtle borders around both true-16:9 panels (zero obstruction!)
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
+  ctx.lineWidth = 2;
+  rr(12, 235, 944, 531, 10); ctx.stroke();
+  ctx.strokeStyle = "rgba(16, 185, 129, 0.65)";
+  ctx.lineWidth = 2.5;
+  rr(964, 235, 944, 531, 10); ctx.stroke();
+
+  // Bottom minimalist cinema stat capsules (y = 792..924)
+  drawGlassBox(12, 792, 944, 128, C.amber, 0.94, 12);
+  ctx.fillStyle = C.amber; ctx.font = "700 19px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("ComfyUI --sage (PyTorch + CUDA)", 36, 830);
+  ctx.fillStyle = "#FFFFFF"; ctx.font = "800 38px Consolas, monospace";
+  ctx.fillText("103.46 s", 36, 888);
+  ctx.fillStyle = C.muted; ctx.font = "600 20px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("~15.2 GiB VRAM (触发 PCIe 卸载)", 260, 884);
+
+  drawGlassBox(964, 792, 944, 128, C.emerald, 0.94, 12);
+  ctx.fillStyle = C.emerald; ctx.font = "700 19px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("h3-ncnn-vulkan (零 Python · 含可选 Spark/Spectral 提速档)", 988, 830);
+  ctx.fillStyle = "#FFFFFF"; ctx.font = "800 38px Consolas, monospace";
+  ctx.fillText("~50.5 s E2E", 988, 888);
+  ctx.fillStyle = C.emerald; ctx.font = "700 21px Consolas, 'Microsoft YaHei', sans-serif";
+  ctx.fillText("31.0s GPU · 11.0 GiB 零换页 · 2.05×", 1255, 884);
+  ctx.restore();
+}
+
+// =========================================================================
+// S10 HOST OUTRO: Clean right-side Open-Source Credits over matte host
+// =========================================================================
+function renderS10HostOutro(t, dur) {
+  const e = easeOut(t / 0.45);
+  ctx.save();
+  ctx.globalAlpha = e;
+  drawPill(52, 44, "STANDING ON OPEN-SOURCE SHOULDERS", C.emerald, "rgba(6, 12, 24, 0.74)", 17);
+
   const x = 1350, y = 175, w = 514, h = 480;
-  glassCard(x, y, w, h, C.emerald, e);
+  drawGlassBox(x, y, w, h, C.emerald, 0.94, 16);
   ctx.fillStyle = C.emerald; ctx.font = "700 17px Consolas, monospace";
   ctx.fillText("OPEN-SOURCE CREDITS & THANKS", x + 26, y + 42);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = "700 26px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("致谢每一位开源同行", x + 26, y + 84);
+  ctx.fillStyle = "#FFFFFF"; ctx.font = "800 28px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("致谢每一位开源同行", x + 26, y + 86);
 
   const credits = [
     ["sfumato-ai/tela", "启发 Spark 稀疏路由与 2D-DCT 光谱追踪"],
@@ -626,7 +881,7 @@ function renderCh5OutroHud(t, dur) {
     ["ComfyUI & RelayVSR", "开放生态基准与 2× 超分权重"],
   ];
   credits.forEach((cr, i) => {
-    const cy = y + 132 + i * 76;
+    const cy = y + 136 + i * 76;
     ctx.fillStyle = C.cyan; ctx.font = "700 19px Consolas, sans-serif";
     ctx.fillText("• " + cr[0], x + 26, cy);
     ctx.fillStyle = "#CBD5E1"; ctx.font = "500 16px 'Microsoft YaHei', sans-serif";
@@ -638,65 +893,62 @@ function renderCh5OutroHud(t, dur) {
   ctx.restore();
 }
 
+// =========================================================================
+// COVER 16:9: Punchy Bilibili Tech Creator Thumbnail
+// =========================================================================
 function renderCoverOverlay() {
-  // Left dark gradient scrim for bold legible cover typography, keeping host on right/center razor-sharp!
   const g = ctx.createLinearGradient(0, 0, W * 0.62, 0);
-  g.addColorStop(0, "rgba(4, 8, 18, 0.92)");
-  g.addColorStop(0.65, "rgba(4, 8, 18, 0.52)");
+  g.addColorStop(0, "rgba(4, 8, 18, 0.94)");
+  g.addColorStop(0.65, "rgba(4, 8, 18, 0.50)");
   g.addColorStop(1, "rgba(4, 8, 18, 0.0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // Top badge
-  rr(64, 72, 410, 48, 10);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.90)"; ctx.fill();
-  ctx.strokeStyle = C.cyan; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = C.cyan; ctx.font = "700 22px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("DESKTOP LAB · 零 Python Vulkan", 86, 104);
+  drawPill(64, 72, "DESKTOP LAB · 零 Python Vulkan", C.cyan, "rgba(15, 23, 42, 0.92)", 22);
 
-  // Main cover headline (sized cleanly so right edge stays clear of host portrait)
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "800 74px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("读完 Tela 之后", 64, 232);
+  ctx.font = "800 72px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("单卡 16G 零换页", 64, 236);
   ctx.fillStyle = C.cyan;
-  ctx.font = "800 78px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("纯 GPU 提速 2.20×", 64, 338);
+  ctx.font = "800 76px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("反超 ComfyUI 2×", 64, 342);
 
-  // Sub-headline
   ctx.fillStyle = "#E2E8F0";
   ctx.font = "700 32px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("单卡 16GB · 1080P 反超 ComfyUI 2×", 64, 418);
+  ctx.fillText("1080P 有声视频 · 50s 出片 (31s GPU)", 64, 422);
 
-  // 3 clean metric badges
   const pills = [
-    ["68.05s → 31.0s", "纯 GPU 耗时", C.emerald],
-    ["PSNR = inf", "五轮二分零误差", C.cyan],
-    ["FP32-FMA", "跨厂商 SIMT 排雷", C.amber],
+    ["103s → 50.5s", "同卡实机提速 2.05×", C.emerald],
+    ["PSNR = ∞", "五轮二分逐像素零误差", C.cyan],
+    ["FP32-FMA", "跨厂商老卡防爆 NaN", C.amber],
   ];
   pills.forEach((p, i) => {
-    const py = 520 + i * 116;
-    glassCard(64, py, 440, 92, p[2], 0.94, 14);
+    const py = 516 + i * 116;
+    drawGlassBox(64, py, 445, 92, p[2], 0.94, 14);
     ctx.fillStyle = p[2]; ctx.font = "800 34px Consolas, monospace";
     ctx.fillText(p[0], 92, py + 48);
     ctx.fillStyle = "#CBD5E1"; ctx.font = "600 20px 'Microsoft YaHei', sans-serif";
     ctx.fillText(p[1], 92, py + 78);
   });
 
-  // Bottom humble note
   ctx.fillStyle = C.muted;
   ctx.font = "600 22px Consolas, 'Microsoft YaHei', sans-serif";
-  ctx.fillText("H3-Video + RelayVSR 2× · 工程复盘与开源致谢", 64, H - 56);
+  ctx.fillText("H3-Video + RelayVSR 2× · 参考开源方案后的诚实复盘", 64, H - 56);
 }
 
 window.renderFrame = function(sceneId, t, dur) {
+  ctx.textAlign = "left";
   ctx.clearRect(0, 0, W, H);
-  if (sceneId === "ch1_intro_hud") renderCh1IntroHud(t, dur);
-  else if (sceneId === "ch1_overview_card") renderCh1OverviewCard(t, dur);
-  else if (sceneId === "ch2_dit_hud") renderCh2DitHud(t, dur);
-  else if (sceneId === "ch3_relayvsr") renderCh3RelayVsr(t, dur);
-  else if (sceneId === "ch4_hardening") renderCh4Hardening(t, dur);
-  else if (sceneId === "ch5_race_hud") renderCh5RaceHud(t, dur);
-  else if (sceneId === "ch5_outro_hud") renderCh5OutroHud(t, dur);
+  if (sceneId === "s01_hook") renderS01Hook(t, dur);
+  else if (sceneId === "s02_host_open") renderS02HostOpen(t, dur);
+  else if (sceneId === "s03_roadmap") renderS03Roadmap(t, dur);
+  else if (sceneId === "s04_dit_fuse") renderS04DitFuse(t, dur);
+  else if (sceneId === "s05_spark_wipe") renderS05SparkWipe(t, dur);
+  else if (sceneId === "s06_vsr_pipe") renderS06VsrPipe(t, dur);
+  else if (sceneId === "s07_vsr_zoom") renderS07VsrZoom(t, dur);
+  else if (sceneId === "s08_nan_fix") renderS08NanFix(t, dur);
+  else if (sceneId === "s09_final_proof") renderS09FinalProof(t, dur);
+  else if (sceneId === "s10_host_outro") renderS10HostOutro(t, dur);
   else if (sceneId === "cover_16x9") renderCoverOverlay();
 };
 </script>

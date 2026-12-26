@@ -3,13 +3,12 @@
  * Stage 3: Film live-action lip-synced host intro/outro + 100% apples-to-apples 1080P ComfyUI comparison clip
  * using our newly deployed `bin/h3-ncnn-vulkan.exe` (with RelayVSR 2x + --drive-audio + DPB).
  */
-import { spawn, spawnSync } from "bun";
+import { spawnSync } from "bun";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 const REPO = path.resolve(import.meta.dir, "../../..").replace(/\\/g, "/");
 const SCRATCH = (process.env.SHOWCASE_SCRATCH || `${REPO}/outputs/showcase/h3_2x_comfyui/work`).replace(/\\/g, "/");
-const AUDIO_DIR = `${SCRATCH}/audio`;
 const KF_DIR = `${SCRATCH}/keyframes`;
 const FILM_DIR = `${SCRATCH}/filmed`;
 fs.mkdirSync(FILM_DIR, { recursive: true });
@@ -20,13 +19,8 @@ const MODEL_PIKA6 = `${REPO}/models/h3-pika6-q4sq`;
 const VSR_WAN = `${REPO}/models/relayvsr/relayvsr_x2_lightx2v_int8_convrot.safetensors`;
 const VSR_VAE = `${REPO}/models/relayvsr/relayvsr_flash_vae_x2_fp32.safetensors`;
 
-const KF_INTRO = `${KF_DIR}/kf_host_intro_sr.png`;
-const KF_OUTRO = `${KF_DIR}/kf_host_outro_sr.png`;
-
-function probeDuration(p: string): number {
-  const r = spawnSync(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]);
-  return parseFloat(r.stdout.toString().trim());
-}
+const KF_INTRO = `${KF_DIR}/kf_host_intro_real.png`;
+const KF_OUTRO = `${KF_DIR}/kf_host_outro_real.png`;
 
 const force = process.argv.includes("--force");
 
@@ -70,107 +64,55 @@ if (force || !fs.existsSync(proofOut) || fs.statSync(proofOut).size < 10_000_000
   console.log("[skip] proof_tingkeling_crisp.raw.mkv already exists");
 }
 
-// 2. Prepare ch5_outro_crisp.wav (13.69s after 12.5s split-screen race -> only 3 wide 121f windows, ZERO DPB drift!)
-const ch5Wav = `${AUDIO_DIR}/ch5.wav`;
-const ch5Dur = probeDuration(ch5Wav);
-const raceSec = 12.5;
-const ch5OutroWav = `${AUDIO_DIR}/ch5_outro_crisp.wav`;
-const ch5OutroDur = Math.max(4.0, ch5Dur - raceSec);
-{
-  const r = spawnSync([
-    "ffmpeg", "-y", "-i", ch5Wav,
-    "-ss", raceSec.toFixed(3),
-    "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le",
-    ch5OutroWav,
-  ]);
-  if (r.exitCode !== 0) throw new Error("Failed slicing ch5_outro_crisp.wav");
-  fs.writeFileSync(`${FILM_DIR}/ch5_split.json`, JSON.stringify({ ch5Dur, raceSec, ch5OutroDur }, null, 2));
-}
-
-// 3. Film crisp wide-window (121f, <=3 windows, ZERO drift!) live-action host outro via `--serve` + RelayVSR 2x
-// (Ch1 uses crisp windows 1-4 [0..11.5s] of ch1_host.raw.mkv followed by full-screen Ch1B overview card!)
+// 2. Film natural, non-plastic 8-step turbo8 ref2va native joint audio-video host clips
+// - Native 1024x576 (175f = 7.29s), 100% dense (NO --spark, NO --drive-audio, NO glossy RelayVSR sharpening)
+// - Unhurried documentary speech cadence (~3.6-4.2 chars/sec) with calm composed expressions
+const HOST_REF_AUDIO = `${REPO}/outputs/showcase/vlog_3min/audio/refs/host_master_24k.wav`;
 const hostJobs = [
   {
-    id: "ch5_host_crisp",
-    kf: KF_OUTRO,
-    wav: ch5OutroWav,
-    seed: 20268,
+    id: "ch1_host_v2_turbo8",
+    kf: KF_INTRO,
+    frames: 175,
+    seed: 202661,
     prompt:
-      "35mm cinema intimate medium close-up camera locked steadily on the warm studio presenter from <Picture 1>, soft flattering broadcast lighting with natural skin texture and bright eyes. Already in warm natural motion from frame 0, the young East Asian female host smiles with genuine gratitude and humility, tilting her head gently and giving a subtle appreciative nod as she speaks warmly to the camera with crisp lip-sync matching <Audio 1>, finishing with a gentle relaxed smile and subtle wave goodbye. Dark studio background with warm amber light remains completely steady. Pure clean studio voice, no background music.",
+      "Camera: 35mm documentary static tripod medium waist-up shot on Sony FX6 50mm f/2.0 lens, locked steadily on the calm 28-year-old Chinese female software engineer from <Picture 1>. Raw uncropped camera feed with strictly zero on-screen subtitles, captions, or text. Scene & Lighting: Exact dark acoustic-slat studio and warm walnut desk from <Picture 1>, soft directional 45-degree diffused studio key light maintaining completely matte unretouched skin with zero glossy highlights and subtle organic film grain. Action: Completely calm, natural, and composed from frame 0, keeping the exact facial geometry, matte bare-faced skin, and relaxed posture of <Picture 1>; subtle natural blinking, slight gentle head nods while speaking, calm understated documentary interview demeanor — no forced grinning, no bared teeth, no exaggerated mouth shapes, no waving hands. Dialogue: The engineer (S1, calm unhurried natural young Chinese female voice matching <Audio 1>, clean quiet studio acoustics) speaks at a relaxed, unhurried documentary pace directly to the camera: <d>[Chinese] 上个月我们只快了两成。参考特拉等开源方案之后，才发现还能再快一倍。</d> Soundscape: Clean quiet studio voice, zero background music.",
+  },
+  {
+    id: "ch5_host_real_turbo8",
+    kf: KF_OUTRO,
+    frames: 175,
+    seed: 202652,
+    prompt:
+      "Camera: 35mm documentary static tripod medium waist-up shot on Sony FX6 50mm f/2.0 lens, locked steadily on the calm 28-year-old Chinese female software engineer from <Picture 1>. Raw uncropped camera feed with strictly zero on-screen subtitles, captions, or text. Scene & Lighting: Exact dark acoustic-slat studio and warm walnut desk from <Picture 1>, soft directional 45-degree diffused studio key light maintaining completely matte unretouched skin with zero glossy highlights and subtle organic film grain. Action: Completely calm, sincere, and composed from frame 0, keeping the exact facial geometry, matte bare-faced skin, and relaxed posture of <Picture 1>; subtle natural blinking, slight appreciative nod and gentle closed-lip warmth at the end — no forced wide grin, no exaggerated mouth shapes, no waving hands. Dialogue: The engineer (S1, calm unhurried warm young Chinese female voice matching <Audio 1>, clean quiet studio acoustics) speaks slowly, sincerely, and naturally directly to the camera: <d>[Chinese] 代码和基准都已开源，欢迎各位同行继续挑刺，我们下期见。</d> Soundscape: Clean quiet studio voice, zero background music.",
   },
 ];
 
-const needServe = hostJobs.some((j) => force || !fs.existsSync(`${FILM_DIR}/${j.id}.raw.mkv`) || fs.statSync(`${FILM_DIR}/${j.id}.raw.mkv`).size < 5_000_000);
-if (needServe) {
-  const proc = spawn([H3_BIN, "--serve"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
-  const reader = proc.stdout.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  async function readLine(): Promise<string> {
-    while (true) {
-      const nl = buf.indexOf("\n");
-      if (nl !== -1) {
-        const line = buf.slice(0, nl).replace(/\r$/, "");
-        buf = buf.slice(nl + 1);
-        return line;
-      }
-      const { value, done } = await reader.read();
-      if (done) throw new Error("h3-ncnn-vulkan --serve exited unexpectedly");
-      buf += dec.decode(value, { stream: true });
-    }
+for (const j of hostJobs) {
+  const outPath = `${FILM_DIR}/${j.id}.raw.mkv`;
+  if (!force && fs.existsSync(outPath) && fs.statSync(outPath).size > 5_000_000) {
+    console.log(`[skip] ${j.id}.raw.mkv already exists`);
+    continue;
   }
-  const ready = await readLine();
-  if (ready !== "H3_SERVE_READY") {
-    proc.kill();
-    throw new Error(`Unexpected ready: ${ready}`);
-  }
-  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
-
-  try {
-    for (const j of hostJobs) {
-      const outPath = `${FILM_DIR}/${j.id}.raw.mkv`;
-      if (!force && fs.existsSync(outPath) && fs.statSync(outPath).size > 5_000_000) {
-        console.log(`[skip] ${j.id}.raw.mkv already exists`);
-        continue;
-      }
-      const dur = probeDuration(j.wav);
-      const frames = Math.ceil(dur * 24) + 2;
-      const args = [
-        "-m", MODEL_TURBO8,
-        "-t", "fl2va",
-        "-i", j.kf,
-        "--dpb-id-image", j.kf,
-        "--drive-audio", j.wav,
-        "-s", "640,384",
-        "-f", String(frames),
-        "-l", "9",
-        "--sampler", "res_multistep",
-        "--md-window", "121",
-        "--md-overlap", "17",
-        "--md-blend", "dpb",
-        "--vsr-2x", VSR_WAN,
-        "--vsr-vae", VSR_VAE,
-        "--vsr-detail", "0.85",
-        "--vram-budget", "13400",
-        "-r", String(j.seed),
-        "-p", j.prompt,
-        "-o", outPath,
-      ];
-      console.log(`\n>>> Filming ${j.id} (${dur.toFixed(2)}s, ${frames}f @ 640x384 -> RelayVSR 2x 1280x768)...`);
-      const t0 = performance.now();
-      proc.stdin.write(`RUN ${args.length}\n${args.map(esc).join("\n")}\n`);
-      proc.stdin.flush();
-      const reply = await readLine();
-      if (!reply.startsWith("H3_SERVE_OK")) throw new Error(`${j.id} failed: ${reply}`);
-      console.log(`<<< ${j.id} done in ${((performance.now() - t0) / 1000).toFixed(1)}s -> ${outPath}`);
-    }
-  } finally {
-    try {
-      proc.stdin.write("QUIT\n");
-      proc.stdin.flush();
-    } catch {}
-    await proc.exited;
-  }
+  const args = [
+    "-m", MODEL_TURBO8,
+    "-t", "ref2va",
+    "-i", j.kf,
+    "--reference-audio", HOST_REF_AUDIO,
+    "--reference-short-edge", "512",
+    "-s", "1024,576",
+    "-f", String(j.frames),
+    "-l", "9",
+    "--sampler", "res_multistep",
+    "--vram-budget", "14200",
+    "-r", String(j.seed),
+    "-p", j.prompt,
+    "-o", outPath,
+  ];
+  console.log(`\n>>> Filming ${j.id} (${j.frames}f native 8-step turbo8 ref2va @ 1024x576, zero VSR gloss)...`);
+  const t0 = performance.now();
+  const proc = spawnSync([H3_BIN, ...args], { stdout: "inherit", stderr: "inherit" });
+  if (proc.exitCode !== 0) throw new Error(`${j.id} failed (code ${proc.exitCode})`);
+  console.log(`<<< ${j.id} done in ${((performance.now() - t0) / 1000).toFixed(1)}s -> ${outPath}`);
 }
 
 console.log("\nAll H3 live-action clips filmed successfully!");

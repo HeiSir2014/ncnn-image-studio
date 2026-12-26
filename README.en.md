@@ -78,6 +78,7 @@ https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
 
 ### 2. Full-Length 1080P Productions (YouTube & Bilibili)
 
+- **Zero-Python Vulkan MiniMax-H3 + RelayVSR 2×: 2.05× Faster Than ComfyUI at 1080P on a Single 16 GB GPU (2m Engineering Retrospective)**: [📺 Bilibili](https://www.bilibili.com/video/BV1XdSjzkEJy/) · [📂 Reproducible Scripts](docs/showcase/h3_2x_comfyui/)
 - **MiniMax H3-Video Quantization Tech Vlog (3m · 5-Outfit Snap Transformation)**: [▶️ YouTube](https://youtu.be/rISsFNBH56E) · [📺 Bilibili](https://www.bilibili.com/video/BV1VmkZzyEfQ/) · [📂 Open-Source Scripts & Storyboard](docs/showcase/vlog_3min/README.md)
 - ***Snowy Night Sword Duel* (20-Shot 60s Xianxia Short Film)**: [▶️ YouTube](https://youtu.be/KaniSNNxAP8) · [📺 Bilibili](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [📂 Script](docs/showcase/xianxia_60s.json)
 - **4-Genre Cinematic Showreel (24s · 8 Shots)**: [▶️ YouTube](https://youtu.be/Yehbt8oLFCQ) · [📺 Bilibili](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [📂 Manifest](docs/showcase/manifest.json)

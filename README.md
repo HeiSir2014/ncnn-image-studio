@@ -78,6 +78,7 @@ https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
 
 ### 2. 完整成片演示（Bilibili & YouTube 双平台 1080P）
 
+- **单卡 16G 零换页！零 Python Vulkan 跑 MiniMax-H3 + RelayVSR 1080P 反超 ComfyUI 2×（2 分钟工程复盘 · 真人纪实口播 & 实机对比）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1XdSjzkEJy/) · [📂 全流程开源脚本](docs/showcase/h3_2x_comfyui/)
 - **MiniMax H3-Video 技术实测 Vlog（3 分钟 · 量化实测 & 五连变装）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1VmkZzyEfQ/) · [▶️ YouTube 高码率](https://youtu.be/rISsFNBH56E) · [📂 开源脚本与分镜](docs/showcase/vlog_3min/README.md)
 - **《雪夜问剑》（20 镜 60 秒原创仙侠短剧）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [▶️ YouTube 高码率](https://youtu.be/KaniSNNxAP8) · [📂 剧本与复现脚本](docs/showcase/xianxia_60s.json)
 - **四题材电影级混剪 Showreel（24 秒 · 8 镜）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [▶️ YouTube 高码率](https://youtu.be/Yehbt8oLFCQ) · [📂 复现清单](docs/showcase/manifest.json)
