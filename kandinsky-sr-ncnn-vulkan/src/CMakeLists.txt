@@ -71,19 +71,22 @@ if(WIN32)
         windowscodecs
     )
 else()
+    find_package(OpenMP)
     target_link_directories(kandinsky-sr-ncnn-vulkan PRIVATE
         ${FLUX3_BUILD_DIR}/ncnn/src
         ${FLUX3_BUILD_DIR}/ncnn/glslang/glslang
+        ${FLUX3_BUILD_DIR}/ncnn/glslang/glslang/OSDependent/Unix
         ${FLUX3_BUILD_DIR}/ncnn/glslang/SPIRV
         ${FLUX3_BUILD_DIR}/deps-install/lib
+        ${FLUX3_BUILD_DIR}/deps-install/lib64
     )
     set(KSR_CODEC_LIBS png jpeg webp sharpyuv z)
+    set(KSR_GLSLANG_LIBS glslang MachineIndependent GenericCodeGen OSDependent SPIRV)
     if(APPLE)
         set(MOLTENVK_LIB "" CACHE FILEPATH "Optional static libMoltenVK.a")
         target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE
             ncnn
-            glslang
-            SPIRV
+            ${KSR_GLSLANG_LIBS}
             ${KSR_CODEC_LIBS}
         )
         if(MOLTENVK_LIB AND EXISTS "${MOLTENVK_LIB}")
@@ -101,10 +104,12 @@ else()
     else()
         target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE
             ncnn
-            glslang
-            SPIRV
+            ${KSR_GLSLANG_LIBS}
             ${KSR_CODEC_LIBS}
             pthread dl
         )
+    endif()
+    if(OpenMP_CXX_FOUND)
+        target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE OpenMP::OpenMP_CXX)
     endif()
 endif()

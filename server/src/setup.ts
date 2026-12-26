@@ -345,8 +345,13 @@ async function installPrebuiltBinaries(opts: SetupOptions): Promise<void> {
       } else if (
         base === libName ||
         base === "vcomp140.dll" ||
+        /\.(dll|so|dylib)$/.test(base) ||
         base === "qwenimage-ncnn-vulkan" ||
         base === "qwenimage-ncnn-vulkan.exe" ||
+        base === "h3-ncnn-vulkan" ||
+        base === "h3-ncnn-vulkan.exe" ||
+        base === "kandinsky-sr-ncnn-vulkan" ||
+        base === "kandinsky-sr-ncnn-vulkan.exe" ||
         base === "tts-server" ||
         base === "tts-server.exe"
       ) {

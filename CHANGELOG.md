@@ -10,6 +10,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.10.0] - 2026-12-26
+
+### Added
+- **MiniMax H3-Video + RelayVSR 2× Full-Stack Vulkan Acceleration — `2.05×` Faster Than ComfyUI at 1080P (`h3-ncnn-vulkan`)**:
+  - **Lossless Core Kernels (Enabled by Default · 5-Round Bit-Exact Bisect `PSNR = inf`, `max_diff = 0`)**:
+    - **5-in-1 `H3QuantFFN` + `SageAttention` `exp2` / HeadGroup Fusion**: Eliminates intermediate BF16 VRAM round-trips across FFN norm/up-proj/activation/quantization/down-proj.
+    - **`QuantGemm` Peak-Throughput Upgrades**: 8-warp `128×128` Cooperative Matrix tiles (`BM128`), `GROUP_M = 8` L2 cache tile swizzling, and bit-exact `2×16b` SWAR W4A8 unpack.
+    - **Async Zero-Copy `RelayVSR 2×` Pipeline (`Wan 9.91s → 2.66s` [`3.70×`], `Flash 2x 9.17s → 3.79s` [`2.38×`])**: GPU `k_im2col_3x3_s2_hwc` replacing CPU flattening, single-pass shared-memory `ConvRot256` rotation+quantization, 2-slot async `VkTransfer` DMA double buffering overlapped with compute, NVMe weight prefetch, and persistent Flash KV slot reuse.
+  - **Optional Speedup Tiers (Default OFF · User Opt-In via CLI / API / Studio)**:
+    - **`Spark` Dynamic Content-Adaptive Top-20% Sparse Routing (`--spark 0.2`)**: Embedded natively inside Vulkan INT8 `SageAttention` with automatic STR/text protection; cuts 720P single-step latency from `13.44s → 7.38s` (**`1.81×`**) with steady visual fidelity.
+    - **Orthogonal `2D-DCT` Spectral Tracing (`--spectral on`)**: Coarse-to-fine two-stage latent denoising (with 6-step LCM coarse-step alignment and clean spatial bilinear transition preventing high-frequency chalk ringing); cuts 6-step DiT from `40.79s → 16.76s` (**`2.43×`**).
+  - **Verified Single-GPU 16 GB 1080P Benchmark (RTX 4070 Ti SUPER, `896×512 → 1792×1024`, 73f Pika 6-step + RelayVSR 2×)**:
+    - **ComfyUI `--sage` (PyTorch + CUDA)**: `103.46 s`, `~15.2 GiB` VRAM (with PCIe offload).
+    - **`h3-ncnn-vulkan` (Zero-Python Vulkan)**: **`~50.5 s` E2E (`2.05×` faster)** / **`31.0 s` pure GPU** (`2.20×` vs previous `68.05 s`), constant **`11.0 GiB` VRAM with 0 paging**.
+  - **Bilibili Flagship Engineering Retrospective**: Full 1080P showcase produced end-to-end with zero-Python local engines ([📺 Bilibili `BV1XdSjzkEJy`](https://www.bilibili.com/video/BV1XdSjzkEJy/)) + reproducible scripts in `docs/showcase/h3_2x_comfyui/`.
+- **Kandinsky-ImageSR-2.0-Flash (2B) Zero-Python Super-Resolution & 1-Step Refinement (`kandinsky-sr-ncnn-vulkan`)**:
+  - Added full C++17 / Vulkan engine (`Q8_SQ` `2.3 GB`, `avg_cos = 0.99994`, `31×31` NA2D FlashAttention, Hann tiled VAE, wavelet color matching) supporting $O(N)$ linear VRAM up to `8MP` zero OOM for model-agnostic `×1` detail refinement and `×2`/`×4` upscaling.
+  - Wired `/v1/images/upscale` API, cluster routing, per-MP EWMA timing, and in-place Studio gallery/lightbox SR UI (split curtain + `2×` magnifier); packaged `kandinsky-sr-ncnn-vulkan` across Windows, Linux, and macOS arm64 releases.
+- **Modular React 19 Studio UI v2 & Agent OpenAPI (`server/ui-app/`, `server/src/`)**:
+  - Shipped redesigned darkroom React 19 Studio UI v2 with full mobile & iPad touch responsiveness (lightbox pinch-zoom / swipe, single-line workspace toolbar, queue hover preview, drag-and-drop reference injection, MediaPipe 1-click safe face crop, and clipboard paste).
+  - Opened Studio Asset Cards & Storyboard Project OpenAPI endpoints (`/v1/assets`, `/v1/storyboards`) with automatic `asset_ids` injection for autonomous Agent workflows.
+  - Added live WebM MSE streaming, `h3_eval` metrics, and SSE auto-fallback to background polling on transient network blips.
+- **FLUX.3 Klein 5.6B & Qwen-Image-2.1 Ecosystem Upgrades**:
+  - **FLUX.3**: Default `Q8_SQ` 16-step exact-SDPA, LAN decoupled TE+DiT split cluster pipeline, GPU instance lifecycle guard, and East-Asian film portrait anti-comic profile.
+  - **Qwen-Image-2.1**: Runtime & offline LoRA hot-swap with fused `img_mlp.gate_up` + `QuantGemm`, `/v1/loras` catalog & Studio LoRA slider, plus `repack-sq` `Q8_SQ` upgrade and `--shared-smooth` 2-pass SmoothQuant calibration.
+
+### Fixed
+- **Cross-Vendor Hardware Hardening & `vk_runtime` P0 Layering (`h3-ncnn-vulkan`)**:
+  - Fixed non-finite (`NaN`) video decoder output on non-CoopMat SIMT fallback GPUs (`H3_QUANT_GEMM_NO_COOPMAT=1`) caused by FP16 accumulation overflow (`76,800 > 65,504`): upgraded `Q4_SQ`/`Q8_SQ` SIMT shaders to pure GLSL 450 `FP32-FMA` (zero `fp16_arithmetic` requirement, `SSIM 0.9832` vs CoopMat), added `VK_EXT_subgroup_size_control` for AMD RDNA3/4 Wave32, and chunked `H3QuantFFN` fallback to eliminate `VkCompute` races.
+  - Unified 5 scattered static Vulkan pipeline caches under per-device `vk_runtime` lifecycle cleanup, decoupled `QuantGemm` from H3 via `QuantGemmRowPatchHook`, and separated immutable `AttentionKernels` from per-step `AttentionRuntimeConfig`.
+- **Multi-Window DPB & 6-Step LCM Spectral Stability (`h3-ncnn-vulkan`)**:
+  - Aligned Diffusion Forcing STR noise (`kDpbPrefixNoiseAug = 0.08f`) with exact `ModulationBank`/`Transformer` AdaLN `t_pin`, locked immutable Slot-0 LTP in single-slot DPB, protected pinned STR rows inside Spark sparse routing, and fixed 6-step LCM `--spectral on` double-edge ringing (`coarse_steps = 2` + clean spatial bilinear resize).
+- **Studio & Cluster Reliability (`server/`)**:
+  - Fixed 10+ cross-page UX issues (video continuation/concat 400, storyboard debounce & false offline banner, cutout drag-drop, PNGInfo stale state, rolling-deploy chunk auto-recovery, full VRAM GC before cross-family engine switches, and WDDM VRAM budget jitter on LoRA switch).
+
+### Changed
+- Bumped Tauri v2 desktop client version to `0.10.0`; updated `.github/workflows/release.yml` and `server/src/setup.ts` to build, package, and install `kandinsky-sr-ncnn-vulkan` and all native Vulkan engines out of the box.
+
+---
+
 ## [0.9.1] - 2026-12-17
 
 ### Added
