@@ -55,12 +55,19 @@ if(WIN32)
         ${KSR_SPIRV_LIB_DIR}
         ${KSR_CODEC_LIB_DIR}
     )
+    set(KSR_OPTIONAL_GLSLANG_LIBS "")
+    foreach(_lib MachineIndependent GenericCodeGen OSDependent)
+        find_library(KSR_OPT_${_lib} NAMES ${_lib}
+            PATHS ${KSR_GLSLANG_LIB_DIR} ${KSR_OSDEP_LIB_DIR}
+            NO_DEFAULT_PATH)
+        if(KSR_OPT_${_lib})
+            list(APPEND KSR_OPTIONAL_GLSLANG_LIBS "${KSR_OPT_${_lib}}")
+        endif()
+    endforeach()
     target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE
         ncnn
         glslang
-        MachineIndependent
-        GenericCodeGen
-        OSDependent
+        ${KSR_OPTIONAL_GLSLANG_LIBS}
         SPIRV
         libpng18_static
         jpeg-static
@@ -72,16 +79,27 @@ if(WIN32)
     )
 else()
     find_package(OpenMP)
+    set(KSR_GLSLANG_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/glslang/glslang")
+    set(KSR_OSDEP_LIB_DIR "${FLUX3_BUILD_DIR}/ncnn/glslang/glslang/OSDependent/Unix")
     target_link_directories(kandinsky-sr-ncnn-vulkan PRIVATE
         ${FLUX3_BUILD_DIR}/ncnn/src
-        ${FLUX3_BUILD_DIR}/ncnn/glslang/glslang
-        ${FLUX3_BUILD_DIR}/ncnn/glslang/glslang/OSDependent/Unix
+        ${KSR_GLSLANG_LIB_DIR}
+        ${KSR_OSDEP_LIB_DIR}
         ${FLUX3_BUILD_DIR}/ncnn/glslang/SPIRV
         ${FLUX3_BUILD_DIR}/deps-install/lib
         ${FLUX3_BUILD_DIR}/deps-install/lib64
     )
+    set(KSR_OPTIONAL_GLSLANG_LIBS "")
+    foreach(_lib MachineIndependent GenericCodeGen OSDependent)
+        find_library(KSR_OPT_${_lib} NAMES ${_lib}
+            PATHS ${KSR_GLSLANG_LIB_DIR} ${KSR_OSDEP_LIB_DIR}
+            NO_DEFAULT_PATH)
+        if(KSR_OPT_${_lib})
+            list(APPEND KSR_OPTIONAL_GLSLANG_LIBS "${KSR_OPT_${_lib}}")
+        endif()
+    endforeach()
     set(KSR_CODEC_LIBS png jpeg webp sharpyuv z)
-    set(KSR_GLSLANG_LIBS glslang MachineIndependent GenericCodeGen OSDependent SPIRV)
+    set(KSR_GLSLANG_LIBS glslang ${KSR_OPTIONAL_GLSLANG_LIBS} SPIRV)
     if(APPLE)
         set(MOLTENVK_LIB "" CACHE FILEPATH "Optional static libMoltenVK.a")
         target_link_libraries(kandinsky-sr-ncnn-vulkan PRIVATE
