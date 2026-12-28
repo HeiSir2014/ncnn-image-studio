@@ -6,6 +6,7 @@ import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { UpscaleProgressEvent, UpscaleResult, UpscaleRunner, UpscaleScale } from "../types";
 import { embedPngMetadata } from "../png_info";
+import { sharedThumbnailEngine } from "../thumb";
 import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
 
 const activeUpscaleCancelers = new Map<string, () => void>();
@@ -258,6 +259,15 @@ export async function handleImageUpscale(
   const hash = crypto.createHash("sha256").update(finalBuf).digest("hex").slice(0, 10);
   const outFile = `upscale_x${scale}_${Date.now()}_${hash}.${ext}`;
   fs.writeFileSync(path.join(cfg.staticDir, outFile), finalBuf);
+  if (result.thumbData && result.thumbData.byteLength > 0) {
+    sharedThumbnailEngine.savePrecomputedThumb(
+      cfg.staticDir,
+      outFile,
+      result.thumbData,
+      result.thumbMime ?? "image/webp",
+      "static"
+    );
+  }
 
   const stageTimings = {
     visionMs: 0,

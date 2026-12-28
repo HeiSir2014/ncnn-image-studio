@@ -64,6 +64,8 @@ export interface VideoGenerateResult {
   durationMs: number;
   backend: string;
   workerId?: string;
+  thumbData?: Buffer;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface VideoRunner {

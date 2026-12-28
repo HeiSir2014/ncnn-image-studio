@@ -791,11 +791,17 @@ export class WorkerHub {
     const idx = Math.max(0, Math.min(total - 1, Number(header.index ?? job.images.length)));
     // Copy payload out of WebSocket buffer so it stays valid after message handler returns
     const imgCopy = Buffer.from(payload);
+    const thumbData =
+      typeof header.thumbB64 === "string" && header.thumbB64.length > 0 && header.thumbB64.length <= 360_000
+        ? Buffer.from(header.thumbB64, "base64")
+        : undefined;
     job.images[idx] = {
       data: imgCopy,
       width: header.width,
       height: header.height,
       seed: header.seed,
+      thumbData,
+      thumbMime: thumbData ? (header.thumbMime ?? "image/webp") : undefined,
     };
     job.lastTimings = header.timings;
     job.backend = `${header.backend}@${session.workerId}`;
@@ -939,6 +945,10 @@ export class WorkerHub {
       session.ewmaCutoutMs =
         session.ewmaCutoutMs === null ? hotMs : session.ewmaCutoutMs * 0.6 + hotMs * 0.4;
     }
+    const thumbData =
+      typeof header.thumbB64 === "string" && header.thumbB64.length > 0 && header.thumbB64.length <= 360_000
+        ? Buffer.from(header.thumbB64, "base64")
+        : undefined;
     pending.resolve({
       data: Buffer.from(payload),
       contentType: header.contentType,
@@ -949,6 +959,8 @@ export class WorkerHub {
       timings: header.timings,
       model: header.model,
       workerId: session.workerId,
+      thumbData,
+      thumbMime: thumbData ? (header.thumbMime ?? "image/webp") : undefined,
     });
   }
 
@@ -2168,6 +2180,10 @@ export class WorkerHub {
         ? msPerMp
         : Math.round(session.ewmaUpscaleMs * 0.65 + msPerMp * 0.35);
     session.upscaleFailCooldownUntil = 0;
+    const thumbData =
+      typeof header.thumbB64 === "string" && header.thumbB64.length > 0 && header.thumbB64.length <= 360_000
+        ? Buffer.from(header.thumbB64, "base64")
+        : undefined;
     pending.resolve({
       data: Buffer.from(payload),
       contentType: header.contentType,
@@ -2180,6 +2196,8 @@ export class WorkerHub {
       timings: header.timings,
       model: header.model,
       workerId: session.workerId,
+      thumbData,
+      thumbMime: thumbData ? (header.thumbMime ?? "image/webp") : undefined,
     });
   }
 
@@ -2324,6 +2342,10 @@ export class WorkerHub {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
     session.completedJobs += 1;
+    const thumbData =
+      typeof header.thumbB64 === "string" && header.thumbB64.length > 0 && header.thumbB64.length <= 360_000
+        ? Buffer.from(header.thumbB64, "base64")
+        : undefined;
     pending.resolve({
       mp4Data: Buffer.from(payload),
       width: header.width,
@@ -2333,6 +2355,8 @@ export class WorkerHub {
       durationMs: header.durationMs,
       backend: `${header.backend}@${session.workerId}`,
       workerId: session.workerId,
+      thumbData,
+      thumbMime: thumbData ? (header.thumbMime ?? "image/webp") : undefined,
     });
   }
 

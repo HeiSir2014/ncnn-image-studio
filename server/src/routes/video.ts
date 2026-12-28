@@ -12,6 +12,7 @@ import type {
   VideoRunner,
 } from "../engines/h3video_driver";
 import type { HistoryStore } from "../history";
+import { generateImageThumbBuffer, sharedThumbnailEngine } from "../thumb";
 import {
   errorResponse,
   jsonResponse,
@@ -24,6 +25,45 @@ import {
 const SAFE_STATIC_VIDEO_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
 
 const activeVideoJobs = new Map<string, AbortController>();
+
+/**
+ * Runs ffmpeg strictly for video container operations (concat / last-frame decode)
+ * with single-threaded memory bounds (`-threads 1`) and a hard timeout so small-RAM
+ * gateway hosts are never OOM-killed or wedged.
+ */
+async function runVideoFfmpeg(
+  args: string[],
+  timeoutMs: number
+): Promise<{ code: number; stderr: string; missingBinary: boolean }> {
+  let proc: ReturnType<typeof Bun.spawn> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    proc = Bun.spawn(["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1", ...args], {
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const exited = proc.exited.catch(() => 1);
+    const timedOut = new Promise<number>((resolve) => {
+      timer = setTimeout(() => {
+        try {
+          proc?.kill();
+        } catch {
+          // ignore kill failure if already exited
+        }
+        resolve(124);
+      }, timeoutMs);
+    });
+    const code = await Promise.race([exited, timedOut]);
+    const stderr = proc.stderr ? await new Response(proc.stderr as ReadableStream).text() : "";
+    return { code, stderr, missingBinary: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const missing = /ENOENT|Executable not found|not found/i.test(msg);
+    return { code: 127, stderr: msg, missingBinary: missing };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function cancelActiveVideoJob(jobId: string): boolean {
   const ac = activeVideoJobs.get(jobId);
@@ -468,6 +508,27 @@ export async function handleVideoGeneration(
         onProgress: (ev) => onProgressSink?.(ev),
       });
       const saved = saveVideo(res.mp4Data);
+      // Persist worker-precomputed poster OR Rust-native FL2VA first-frame poster (0 ffmpeg on gateway!)
+      if (res.thumbData && res.thumbData.byteLength > 0) {
+        sharedThumbnailEngine.savePrecomputedThumb(
+          cfg.staticDir,
+          saved.filename,
+          res.thumbData,
+          res.thumbMime ?? "image/webp",
+          "static"
+        );
+      } else if (parsed.options.firstFrameBuffer && parsed.options.firstFrameBuffer.byteLength > 0) {
+        const poster = await generateImageThumbBuffer(parsed.options.firstFrameBuffer);
+        if (poster) {
+          sharedThumbnailEngine.savePrecomputedThumb(
+            cfg.staticDir,
+            saved.filename,
+            poster.data,
+            poster.mime,
+            "static"
+          );
+        }
+      }
       const videoTimings = {
         visionMs: 0,
         textEncoderMs: 0,
@@ -654,21 +715,29 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
     const lines = clipPaths.map((p) => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`);
     fs.writeFileSync(listPath, lines.join("\n"), "utf8");
 
-    const hasWebm = clipPaths.some((p) => p.toLowerCase().endsWith(".webm"));
-    let code = 1;
-    let proc: ReturnType<typeof Bun.spawn> | null = null;
-    if (!hasWebm) {
-      // Fast lossless stream-copy concat when all clips are MP4
-      proc = Bun.spawn(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", outPath], {
-        stdout: "ignore",
-        stderr: "pipe",
-      });
-      code = await proc.exited;
+    const allMp4 = clipPaths.every((p) => p.toLowerCase().endsWith(".mp4"));
+    const allWebm = clipPaths.every((p) => p.toLowerCase().endsWith(".webm"));
+    let finalName = outName;
+    let finalPath = outPath;
+    let lastRun = { code: 1, stderr: "", missingBinary: false };
+
+    if (allMp4 || allWebm) {
+      // Fast lossless stream-copy concat when all clips share the same container (near-zero CPU/RAM)
+      if (allWebm) {
+        finalName = outName.replace(/\.mp4$/, ".webm");
+        finalPath = path.join(cfg.staticDir, finalName);
+      }
+      lastRun = await runVideoFfmpeg(
+        ["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", finalPath],
+        45_000
+      );
     }
-    if (code !== 0) {
-      proc = Bun.spawn(
+
+    if (lastRun.code !== 0 && !lastRun.missingBinary) {
+      finalName = outName;
+      finalPath = outPath;
+      lastRun = await runVideoFfmpeg(
         [
-          "ffmpeg",
           "-y",
           "-f",
           "concat",
@@ -678,6 +747,8 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
           listPath,
           "-c:v",
           "libx264",
+          "-preset",
+          "veryfast",
           "-crf",
           "18",
           "-pix_fmt",
@@ -688,19 +759,24 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
           "192k",
           "-movflags",
           "+faststart",
-          outPath,
+          finalPath,
         ],
-        { stdout: "ignore", stderr: "pipe" }
+        120_000
       );
-      code = await proc.exited;
     }
-    if (code !== 0 || !fs.existsSync(outPath)) {
-      const errTxt = proc?.stderr ? await new Response(proc.stderr as ReadableStream).text() : "";
-      return errorResponse(`FFmpeg concat failed (exit=${code}): ${errTxt.slice(-300)}`, 500);
+
+    if (lastRun.missingBinary) {
+      return errorResponse("Server ffmpeg is not installed; video container concatenation requires ffmpeg.", 501);
+    }
+    if (lastRun.code !== 0 || !fs.existsSync(finalPath)) {
+      return errorResponse(
+        `Video concat failed (exit=${lastRun.code}): ${lastRun.stderr.slice(-300)}`,
+        500
+      );
     }
     return jsonResponse({
-      url: `/files/${outName}`,
-      filename: outName,
+      url: `/files/${finalName}`,
+      filename: finalName,
       clip_count: clipPaths.length,
     });
   } finally {
@@ -752,14 +828,15 @@ export async function handleVideoLastFrame(req: Request, cfg: ServerConfig): Pro
   const outName = `frame_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.png`;
   const outPath = path.join(cfg.staticDir, outName);
 
-  const proc = Bun.spawn(
-    ["ffmpeg", "-y", "-sseof", "-0.12", "-i", full, "-update", "1", "-frames:v", "1", outPath],
-    { stdout: "ignore", stderr: "pipe" }
+  const run = await runVideoFfmpeg(
+    ["-y", "-sseof", "-0.12", "-i", full, "-update", "1", "-frames:v", "1", outPath],
+    15_000
   );
-  const code = await proc.exited;
-  if (code !== 0 || !fs.existsSync(outPath)) {
-    const errTxt = await new Response(proc.stderr).text();
-    return errorResponse(`FFmpeg last-frame extract failed (exit=${code}): ${errTxt.slice(-300)}`, 500);
+  if (run.missingBinary) {
+    return errorResponse("Server ffmpeg is not installed; client-side frame capture can be used instead.", 501);
+  }
+  if (run.code !== 0 || !fs.existsSync(outPath)) {
+    return errorResponse(`Video last-frame extract failed (exit=${run.code}): ${run.stderr.slice(-300)}`, 500);
   }
   return jsonResponse({
     url: `/files/${outName}`,

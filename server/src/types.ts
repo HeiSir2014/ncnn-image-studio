@@ -64,6 +64,8 @@ export interface GeneratedImage {
   width: number;
   height: number;
   seed: number;
+  thumbData?: Buffer;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface GenerateResult {
@@ -136,6 +138,8 @@ export interface CutoutResult {
   timings: CutoutTimings;
   model: string;
   workerId?: string;
+  thumbData?: Buffer;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface CutoutEngineStatus {
@@ -255,6 +259,8 @@ export interface UpscaleResult {
   timings: UpscaleTimings;
   model: string;
   workerId?: string;
+  thumbData?: Buffer;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export type UpscaleRunner = (options: UpscaleOptions) => Promise<UpscaleResult>;

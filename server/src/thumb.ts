@@ -1,10 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { FastResizeFilter, Transformer } from "@napi-rs/image";
 
 export const SAFE_THUMB_IMAGE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp)$/i;
 export const SAFE_THUMB_VIDEO_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
-const STRIP_TRAILING_THUMB_JPG_RE = /\.(png|jpg|jpeg|webp|bmp|mp4|webm)\.jpg$/i;
+const STRIP_TRAILING_THUMB_EXT_RE = /\.(png|jpg|jpeg|webp|bmp|mp4|webm)\.(jpg|webp)$/i;
+
+export type ThumbMime = "image/webp" | "image/jpeg";
 
 export interface ParsedThumbTarget {
   scope: "static" | "refs";
@@ -19,6 +22,11 @@ export interface ResolvedThumbResult {
   isFallback: boolean;
 }
 
+export interface GeneratedThumbBuffer {
+  data: Buffer;
+  mime: ThumbMime;
+}
+
 export function mimeForMediaFilename(filename: string): string {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".png")) return "image/png";
@@ -30,9 +38,13 @@ export function mimeForMediaFilename(filename: string): string {
   return "application/octet-stream";
 }
 
+export function extForThumbMime(mime: ThumbMime): "webp" | "jpg" {
+  return mime === "image/jpeg" ? "jpg" : "webp";
+}
+
 /**
  * Parses `/files/thumb/<subpath>` into a validated source target.
- * Preserves real `.jpg` filenames while still supporting legacy `<file>.mp4.jpg` or `<file>.png.jpg` URLs.
+ * Preserves real `.jpg`/`.webp` filenames while still supporting legacy `<file>.mp4.jpg` or `<file>.png.jpg` URLs.
  */
 export function parseThumbTarget(rawSubpath: string): ParsedThumbTarget | null {
   let decoded: string;
@@ -51,8 +63,8 @@ export function parseThumbTarget(rawSubpath: string): ParsedThumbTarget | null {
   }
   if (rawName.includes("/")) return null;
 
-  const candidate = STRIP_TRAILING_THUMB_JPG_RE.test(rawName)
-    ? rawName.slice(0, -4)
+  const candidate = STRIP_TRAILING_THUMB_EXT_RE.test(rawName)
+    ? rawName.replace(/\.(jpg|webp)$/i, "")
     : rawName;
   const filename = path.basename(candidate);
   if (filename !== candidate) return null;
@@ -66,6 +78,36 @@ export function parseThumbTarget(rawSubpath: string): ParsedThumbTarget | null {
   return null;
 }
 
+/**
+ * Generates a compact WebP thumbnail in-process using Rust native `@napi-rs/image`
+ * (`fast_image_resize` SIMD + libwebp). Zero subprocess spawn, preserves alpha channel
+ * for BiRefNet cutouts, and handles EXIF orientation cleanly.
+ */
+export async function generateImageThumbBuffer(
+  input: Buffer | Uint8Array,
+  opts?: { maxWidth?: number; quality?: number }
+): Promise<GeneratedThumbBuffer | null> {
+  if (!input || input.byteLength === 0) return null;
+  const maxWidth = Math.max(160, Math.min(960, Math.floor(opts?.maxWidth ?? 480)));
+  const quality = Math.max(40, Math.min(95, Math.floor(opts?.quality ?? 80)));
+
+  try {
+    const tr = Transformer.once(input);
+    const meta = await tr.metadata();
+    if (meta.orientation && meta.orientation > 1) {
+      tr.rotate();
+    }
+    if (meta.width > maxWidth) {
+      tr.fastResize({ width: maxWidth, filter: FastResizeFilter.Bilinear });
+    }
+    const webpBuf = await tr.webp(quality);
+    if (!webpBuf || webpBuf.byteLength === 0) return null;
+    return { data: Buffer.from(webpBuf), mime: "image/webp" };
+  } catch {
+    return null;
+  }
+}
+
 export type ThumbGeneratorFn = (opts: {
   srcPath: string;
   tmpPath: string;
@@ -74,54 +116,36 @@ export type ThumbGeneratorFn = (opts: {
   timeoutMs: number;
 }) => Promise<boolean>;
 
-async function defaultFfmpegThumbGenerator(opts: {
-  srcPath: string;
-  tmpPath: string;
-  kind: "image" | "video";
-  maxWidth: number;
-  timeoutMs: number;
-}): Promise<boolean> {
-  const args =
-    opts.kind === "video"
-      ? [
-          "ffmpeg",
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-threads",
-          "1",
-          "-y",
-          "-ss",
-          "0.1",
-          "-i",
-          opts.srcPath,
-          "-frames:v",
-          "1",
-          "-vf",
-          `scale='min(${opts.maxWidth},iw)':-2:flags=fast_bilinear`,
-          "-q:v",
-          "6",
-          opts.tmpPath,
-        ]
-      : [
-          "ffmpeg",
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-threads",
-          "1",
-          "-y",
-          "-i",
-          opts.srcPath,
-          "-frames:v",
-          "1",
-          "-vf",
-          `scale='min(${opts.maxWidth},iw)':-2:flags=fast_bilinear`,
-          "-q:v",
-          "5",
-          opts.tmpPath,
-        ];
-
+/**
+ * Extracts a single video poster frame when no worker-precomputed poster exists.
+ * Strictly capped to `-threads 1` + timeout; returns false cleanly if ffmpeg is absent.
+ */
+export async function extractVideoPosterThumbBuffer(
+  srcPath: string,
+  maxWidth = 480,
+  timeoutMs = 12_000
+): Promise<GeneratedThumbBuffer | null> {
+  const tmpRaw = `${srcPath}.${crypto.randomBytes(4).toString("hex")}.poster.jpg`;
+  const args = [
+    "ffmpeg",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-threads",
+    "1",
+    "-y",
+    "-ss",
+    "0.1",
+    "-i",
+    srcPath,
+    "-frames:v",
+    "1",
+    "-vf",
+    `scale='min(${maxWidth},iw)':-2:flags=fast_bilinear`,
+    "-q:v",
+    "6",
+    tmpRaw,
+  ];
   let proc: ReturnType<typeof Bun.spawn> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -137,36 +161,78 @@ async function defaultFfmpegThumbGenerator(opts: {
           // ignore kill failure if already exited
         }
         resolve(124);
-      }, opts.timeoutMs);
+      }, timeoutMs);
     });
     const code = await Promise.race([exited, timedOut]);
-    return code === 0 && fs.existsSync(opts.tmpPath) && fs.statSync(opts.tmpPath).size > 0;
+    if (code !== 0 || !fs.existsSync(tmpRaw)) return null;
+    const rawBuf = fs.readFileSync(tmpRaw);
+    if (rawBuf.byteLength === 0) return null;
+    // Re-encode to ultra-compact WebP via Rust native when possible, else keep JPEG
+    const webp = await generateImageThumbBuffer(rawBuf, { maxWidth, quality: 80 });
+    return webp ?? { data: rawBuf, mime: "image/jpeg" };
   } catch {
-    return false;
+    return null;
   } finally {
     if (timer) clearTimeout(timer);
+    if (fs.existsSync(tmpRaw)) {
+      try {
+        fs.unlinkSync(tmpRaw);
+      } catch {
+        // ignore temp cleanup failure
+      }
+    }
+  }
+}
+
+async function defaultNativeThumbGenerator(opts: {
+  srcPath: string;
+  tmpPath: string;
+  kind: "image" | "video";
+  maxWidth: number;
+  timeoutMs: number;
+}): Promise<boolean> {
+  if (opts.kind === "image") {
+    try {
+      const srcBuf = await fs.promises.readFile(opts.srcPath);
+      const generated = await generateImageThumbBuffer(srcBuf, { maxWidth: opts.maxWidth, quality: 80 });
+      if (!generated) return false;
+      await fs.promises.writeFile(opts.tmpPath, generated.data);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Video poster fallback (only when worker did not attach a precomputed poster)
+  const poster = await extractVideoPosterThumbBuffer(opts.srcPath, opts.maxWidth, opts.timeoutMs);
+  if (!poster) return false;
+  try {
+    await fs.promises.writeFile(opts.tmpPath, poster.data);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export interface ThumbnailEngineOptions {
-  /** Max concurrent ffmpeg thumbnail jobs (protects small RAM/CPU servers from spikes). Default 2. */
+  /** Max concurrent thumbnail jobs (protects small RAM/CPU servers from spikes). Default 2. */
   maxConcurrent?: number;
   /** Maximum thumbnail width in px. Default 480. */
   maxWidth?: number;
-  /** Images smaller than this byte threshold are served directly without spawning ffmpeg. Default 120 KiB. */
+  /** Images smaller than this byte threshold are served directly without re-encoding. Default 80 KiB. */
   directPassBytes?: number;
-  /** Per-job timeout in ms so corrupt files cannot wedge a worker slot. Default 12_000. */
+  /** Per-job timeout in ms for video poster fallback. Default 12_000. */
   timeoutMs?: number;
   /** Injectable generator for deterministic unit testing. */
   generator?: ThumbGeneratorFn;
 }
 
 /**
- * Low-CPU / Low-RAM on-demand + background-warmed disk-cached thumbnail generator.
- * - Strictly caps concurrent thumbnail transcodes via an internal semaphore (`maxConcurrent = 2`)
- *   and deduplicates concurrent requests for the same file.
- * - Falls back seamlessly to the original image file when an image is already tiny or if ffmpeg
- *   is unavailable, preventing broken/black thumbnails in Queue and Gallery views.
+ * Low-CPU / Low-RAM Rust-native disk-cached thumbnail engine:
+ * - Zero ffmpeg for images: uses in-process Rust `@napi-rs/image` (`fast_image_resize` SIMD -> WebP).
+ * - Zero gateway CPU for new cluster jobs: accepts worker-precomputed thumbnails via `savePrecomputedThumb`.
+ * - Strictly caps concurrent on-demand work via semaphore (`maxConcurrent = 2`) and deduplicates inflight keys.
+ * - Falls back seamlessly to the original image file when an image is already tiny or if decoding fails.
  */
 export class ThumbnailEngine {
   private readonly maxConcurrent: number;
@@ -184,9 +250,9 @@ export class ThumbnailEngine {
     const rawConc = opts.maxConcurrent ?? (Number.isFinite(envConc) && envConc >= 1 ? envConc : 2);
     this.maxConcurrent = Math.max(1, Math.min(4, Math.floor(rawConc)));
     this.maxWidth = Math.max(160, Math.min(960, Math.floor(opts.maxWidth ?? 480)));
-    this.directPassBytes = Math.max(0, Math.floor(opts.directPassBytes ?? 120 * 1024));
+    this.directPassBytes = Math.max(0, Math.floor(opts.directPassBytes ?? 80 * 1024));
     this.timeoutMs = Math.max(1000, Math.floor(opts.timeoutMs ?? 12_000));
-    this.generator = opts.generator ?? defaultFfmpegThumbGenerator;
+    this.generator = opts.generator ?? defaultNativeThumbGenerator;
   }
 
   private acquireSlot(): Promise<void> {
@@ -208,18 +274,62 @@ export class ThumbnailEngine {
     if (next) next();
   }
 
-  private resolvePaths(staticDir: string, target: ParsedThumbTarget): { srcPath: string; thumbDir: string; thumbPath: string } {
+  private resolvePaths(
+    staticDir: string,
+    target: ParsedThumbTarget
+  ): { srcPath: string; thumbDir: string; webpPath: string; legacyJpgPath: string } {
     const srcPath =
       target.scope === "refs"
         ? path.join(staticDir, "refs", target.filename)
         : path.join(staticDir, target.filename);
     const thumbDir = path.join(staticDir, "thumbs");
-    const thumbName = target.scope === "refs" ? `refs_${target.filename}.jpg` : `${target.filename}.jpg`;
-    return { srcPath, thumbDir, thumbPath: path.join(thumbDir, thumbName) };
+    const baseName = target.scope === "refs" ? `refs_${target.filename}` : target.filename;
+    return {
+      srcPath,
+      thumbDir,
+      webpPath: path.join(thumbDir, `${baseName}.webp`),
+      legacyJpgPath: path.join(thumbDir, `${baseName}.jpg`),
+    };
+  }
+
+  /**
+   * Writes a pre-generated thumbnail buffer (e.g. produced by a GPU Worker) directly into the
+   * disk cache so the Gateway spends 0ms CPU decoding or resizing new outputs.
+   */
+  savePrecomputedThumb(
+    staticDir: string,
+    filename: string,
+    data: Buffer | Uint8Array,
+    mime: ThumbMime = "image/webp",
+    scope: "static" | "refs" = "static"
+  ): boolean {
+    if (!data || data.byteLength === 0) return false;
+    const clean = path.basename(filename);
+    if (!clean) return false;
+    const thumbDir = path.join(staticDir, "thumbs");
+    const ext = extForThumbMime(mime);
+    const baseName = scope === "refs" ? `refs_${clean}` : clean;
+    const destPath = path.join(thumbDir, `${baseName}.${ext}`);
+    const tmpPath = `${destPath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    try {
+      fs.mkdirSync(thumbDir, { recursive: true });
+      fs.writeFileSync(tmpPath, data);
+      fs.renameSync(tmpPath, destPath);
+      return true;
+    } catch {
+      if (fs.existsSync(tmpPath)) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      return false;
+    }
   }
 
   async resolve(staticDir: string, target: ParsedThumbTarget): Promise<ResolvedThumbResult | null> {
-    const { srcPath, thumbDir, thumbPath } = this.resolvePaths(staticDir, target);
+    const { srcPath, thumbDir, webpPath, legacyJpgPath } = this.resolvePaths(staticDir, target);
     let srcStat: fs.Stats;
     try {
       srcStat = fs.statSync(srcPath);
@@ -228,7 +338,7 @@ export class ThumbnailEngine {
       return null;
     }
 
-    // Fast path 1: already tiny image -> zero CPU/RAM spawn, stream directly
+    // Fast path 1: already tiny image -> zero CPU/RAM work, stream directly
     if (target.kind === "image" && srcStat.size <= this.directPassBytes) {
       return {
         filePath: srcPath,
@@ -238,12 +348,27 @@ export class ThumbnailEngine {
       };
     }
 
-    // Fast path 2: cached thumbnail already on disk and non-empty
+    // Fast path 2: cached WebP thumbnail (Rust native / Worker precomputed) on disk
     try {
-      const thumbStat = fs.statSync(thumbPath);
+      const thumbStat = fs.statSync(webpPath);
       if (thumbStat.isFile() && thumbStat.size > 0 && thumbStat.mtimeMs >= srcStat.mtimeMs) {
         return {
-          filePath: thumbPath,
+          filePath: webpPath,
+          contentType: "image/webp",
+          cached: true,
+          isFallback: false,
+        };
+      }
+    } catch {
+      // cache miss
+    }
+
+    // Fast path 3: legacy JPEG thumbnail already on disk (zero redundant re-encoding)
+    try {
+      const legacyStat = fs.statSync(legacyJpgPath);
+      if (legacyStat.isFile() && legacyStat.size > 0 && legacyStat.mtimeMs >= srcStat.mtimeMs) {
+        return {
+          filePath: legacyJpgPath,
           contentType: "image/jpeg",
           cached: true,
           isFallback: false,
@@ -253,11 +378,11 @@ export class ThumbnailEngine {
       // cache miss
     }
 
-    let task = this.inflight.get(thumbPath);
+    let task = this.inflight.get(webpPath);
     if (!task) {
       task = (async () => {
         await this.acquireSlot();
-        const tmpPath = `${thumbPath}.${crypto.randomBytes(4).toString("hex")}.tmp.jpg`;
+        const tmpPath = `${webpPath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
         try {
           fs.mkdirSync(thumbDir, { recursive: true });
           const ok = await this.generator({
@@ -268,7 +393,7 @@ export class ThumbnailEngine {
             timeoutMs: this.timeoutMs,
           });
           if (ok && fs.existsSync(tmpPath)) {
-            fs.renameSync(tmpPath, thumbPath);
+            fs.renameSync(tmpPath, webpPath);
             return true;
           }
           if (fs.existsSync(tmpPath)) {
@@ -292,16 +417,31 @@ export class ThumbnailEngine {
           this.releaseSlot();
         }
       })().finally(() => {
-        this.inflight.delete(thumbPath);
+        this.inflight.delete(webpPath);
       });
-      this.inflight.set(thumbPath, task);
+      this.inflight.set(webpPath, task);
     }
 
     const ok = await task;
-    if (ok && fs.existsSync(thumbPath)) {
+    if (ok && fs.existsSync(webpPath)) {
+      const header = Buffer.alloc(4);
+      let contentType: ThumbMime = "image/webp";
+      try {
+        const fd = fs.openSync(webpPath, "r");
+        try {
+          fs.readSync(fd, header, 0, 4, 0);
+        } finally {
+          fs.closeSync(fd);
+        }
+        if (header[0] === 0xff && header[1] === 0xd8) {
+          contentType = "image/jpeg";
+        }
+      } catch {
+        // default to image/webp
+      }
       return {
-        filePath: thumbPath,
-        contentType: "image/jpeg",
+        filePath: webpPath,
+        contentType,
         cached: false,
         isFallback: false,
       };

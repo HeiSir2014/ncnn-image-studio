@@ -230,6 +230,9 @@ export interface JobImageHeader extends EnvelopeHeader {
   format: "png" | "jpeg" | "webp";
   timings: StageTimings;
   backend: string;
+  /** Optional worker-precomputed thumbnail (~15-25KB WebP) so gateway spends 0 CPU transcoding */
+  thumbB64?: string;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface JobErrorHeader extends EnvelopeHeader {
@@ -262,6 +265,8 @@ export interface CutoutResultHeader extends EnvelopeHeader {
   timings: CutoutTimings;
   model: string;
   hasMask?: boolean;
+  thumbB64?: string;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface CutoutErrorHeader extends EnvelopeHeader {
@@ -345,6 +350,8 @@ export interface VideoResultHeader extends EnvelopeHeader {
   seed: number;
   durationMs: number;
   backend: string;
+  thumbB64?: string;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface VideoErrorHeader extends EnvelopeHeader {
@@ -435,6 +442,8 @@ export interface UpscaleResultHeader extends EnvelopeHeader {
   creativity: number;
   timings: UpscaleTimings;
   model: string;
+  thumbB64?: string;
+  thumbMime?: "image/webp" | "image/jpeg";
 }
 
 export interface UpscaleErrorHeader extends EnvelopeHeader {

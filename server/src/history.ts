@@ -528,6 +528,7 @@ export class HistoryStore {
       for (const f of files) {
         const base = path.basename(f);
         freed += this.unlinkWithSize(path.join(this.staticDir, base));
+        freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `${base}.webp`));
         freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `${base}.jpg`));
       }
       const refFiles = JSON.parse(refFilesJson ?? "[]") as string[];
@@ -538,6 +539,7 @@ export class HistoryStore {
           .get(`%"${name}"%`);
         if (!stillUsed) {
           freed += this.unlinkWithSize(path.join(this.refsDir, name));
+          freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `refs_${name}.webp`));
           freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `refs_${name}.jpg`));
         }
       }

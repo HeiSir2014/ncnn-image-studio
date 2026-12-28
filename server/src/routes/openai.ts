@@ -4,6 +4,7 @@ import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../conf
 import type { HistoryItemMeta, HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import { getKnownLoraMeta, isInternalLora, supportsRuntimeStyleLora } from "../lora_catalog";
+import { sharedThumbnailEngine } from "../thumb";
 import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings, UpscaleRunner, UpscaleScale } from "../types";
 import { parseUpscaleCreativity, parseUpscaleScale } from "./upscale";
 import {
@@ -367,7 +368,14 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
               );
             },
           });
-          img = { ...img, data: srRes.data, width: srRes.width || outW * srScale, height: srRes.height || outH * srScale };
+          img = {
+            ...img,
+            data: srRes.data,
+            width: srRes.width || outW * srScale,
+            height: srRes.height || outH * srScale,
+            thumbData: srRes.thumbData,
+            thumbMime: srRes.thumbMime,
+          };
           outW = img.width;
           outH = img.height;
           finalWidth = outW;
@@ -410,6 +418,15 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           backend: itemBackend,
         });
         const fileName = url.slice(url.lastIndexOf("/") + 1);
+        if (img.thumbData && img.thumbData.byteLength > 0) {
+          sharedThumbnailEngine.savePrecomputedThumb(
+            cfg.staticDir,
+            fileName,
+            img.thumbData,
+            img.thumbMime ?? "image/webp",
+            "static"
+          );
+        }
         savedFileNames.push(fileName);
         savedItems.push({
           file: fileName,
@@ -930,6 +947,8 @@ export async function handleOpenAIGenerations(
           data: srRes.data,
           width: srRes.width || width * srScale,
           height: srRes.height || height * srScale,
+          thumbData: srRes.thumbData,
+          thumbMime: srRes.thumbMime,
         };
         finalWidth = it.image.width;
         finalHeight = it.image.height;
@@ -959,6 +978,18 @@ export async function handleOpenAIGenerations(
       })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    batchRun.items.forEach((it, idx) => {
+      const fname = savedFileNames[idx];
+      if (fname && it.image.thumbData && it.image.thumbData.byteLength > 0) {
+        sharedThumbnailEngine.savePrecomputedThumb(
+          cfg.staticDir,
+          fname,
+          it.image.thumbData,
+          it.image.thumbMime ?? "image/webp",
+          "static"
+        );
+      }
+    });
     const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({
       file: savedFileNames[idx],
       seed: it.seed,
@@ -1344,6 +1375,8 @@ export async function handleOpenAIEdits(
           data: srRes.data,
           width: srRes.width || width * srScale,
           height: srRes.height || height * srScale,
+          thumbData: srRes.thumbData,
+          thumbMime: srRes.thumbMime,
         };
         finalWidth = it.image.width;
         finalHeight = it.image.height;
@@ -1373,6 +1406,18 @@ export async function handleOpenAIEdits(
       })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    batchRun.items.forEach((it, idx) => {
+      const fname = savedFileNames[idx];
+      if (fname && it.image.thumbData && it.image.thumbData.byteLength > 0) {
+        sharedThumbnailEngine.savePrecomputedThumb(
+          cfg.staticDir,
+          fname,
+          it.image.thumbData,
+          it.image.thumbMime ?? "image/webp",
+          "static"
+        );
+      }
+    });
     const savedItems: HistoryItemMeta[] = batchRun.items.map((it, idx) => ({
       file: savedFileNames[idx],
       seed: it.seed,

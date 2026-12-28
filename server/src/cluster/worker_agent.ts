@@ -11,6 +11,7 @@ import { GpuScheduler } from "../gpu_scheduler";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import { isInternalLora } from "../lora_catalog";
+import { generateImageThumbBuffer, sharedThumbnailEngine } from "../thumb";
 import type { NativeCutoutEngine, NativeFaceEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import { SystemMetricsSampler } from "./sys_metrics";
@@ -1333,6 +1334,16 @@ export class WorkerAgent {
 
       for (let i = 0; i < result.images.length; i++) {
         const img = result.images[i];
+        const preThumb = await generateImageThumbBuffer(img.data);
+        if (preThumb && localFileNames[i]) {
+          sharedThumbnailEngine.savePrecomputedThumb(
+            this.cfg.staticDir,
+            localFileNames[i],
+            preThumb.data,
+            preThumb.mime,
+            "static"
+          );
+        }
         const imgHeader: JobImageHeader = {
           type: "job.image",
           jobId: job.jobId,
@@ -1344,6 +1355,7 @@ export class WorkerAgent {
           format: job.outputFormat,
           timings: result.timings,
           backend: result.backend,
+          ...(preThumb ? { thumbB64: preThumb.data.toString("base64"), thumbMime: preThumb.mime } : {}),
         };
         this.sendReliable(imgHeader, localFilePaths[i], img.data);
       }
@@ -1401,6 +1413,7 @@ export class WorkerAgent {
         this.sendReliable(maskHdr, undefined, result.maskData);
       }
 
+      const preThumb = await generateImageThumbBuffer(result.data);
       const resHdr: CutoutResultHeader = {
         type: "cutout.result",
         jobId: job.jobId,
@@ -1411,6 +1424,7 @@ export class WorkerAgent {
         timings: result.timings,
         model: result.model,
         hasMask,
+        ...(preThumb ? { thumbB64: preThumb.data.toString("base64"), thumbMime: preThumb.mime } : {}),
       };
       this.sendReliable(resHdr, undefined, result.data);
 
@@ -1513,6 +1527,7 @@ export class WorkerAgent {
         },
       });
 
+      const preThumb = await generateImageThumbBuffer(result.data);
       const resHdr: UpscaleResultHeader = {
         type: "upscale.result",
         jobId: job.jobId,
@@ -1525,6 +1540,7 @@ export class WorkerAgent {
         creativity: result.creativity,
         timings: result.timings,
         model: result.model,
+        ...(preThumb ? { thumbB64: preThumb.data.toString("base64"), thumbMime: preThumb.mime } : {}),
       };
       this.sendReliable(resHdr, undefined, result.data);
       this.logger.info("worker", "remote upscale completed", {
@@ -1625,6 +1641,8 @@ export class WorkerAgent {
           this.sendRaw(prog);
         },
       });
+      // Pre-compute compact WebP video poster on worker (zero ffmpeg when FL2VA has first frame)
+      const preThumb = staged?.first ? await generateImageThumbBuffer(staged.first) : null;
       const resHdr: VideoResultHeader = {
         type: "video.result",
         jobId: job.jobId,
@@ -1634,6 +1652,7 @@ export class WorkerAgent {
         seed: result.seed,
         durationMs: result.durationMs,
         backend: result.backend,
+        ...(preThumb ? { thumbB64: preThumb.data.toString("base64"), thumbMime: preThumb.mime } : {}),
       };
       this.logger.info("worker", "remote video job completed", {
         jobId: job.jobId,

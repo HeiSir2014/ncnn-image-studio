@@ -5,6 +5,7 @@ import type { ServerConfig } from "../config";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import type { CutoutOptions, CutoutResult } from "../types";
+import { sharedThumbnailEngine } from "../thumb";
 import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
 
 export type CutoutRunner = (options: CutoutOptions) => Promise<CutoutResult>;
@@ -242,6 +243,15 @@ export async function handleImageCutout(
       const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 10);
       const outFile = `cutout_${Date.now()}_${hash}.${ext}`;
       fs.writeFileSync(path.join(cfg.staticDir, outFile), result.data);
+      if (result.thumbData && result.thumbData.byteLength > 0) {
+        sharedThumbnailEngine.savePrecomputedThumb(
+          cfg.staticDir,
+          outFile,
+          result.thumbData,
+          result.thumbMime ?? "image/webp",
+          "static"
+        );
+      }
       savedCutoutFile = outFile;
       if (history) {
         const cutoutTimings = {

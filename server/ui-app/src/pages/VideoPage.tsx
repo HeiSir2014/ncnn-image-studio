@@ -158,13 +158,70 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
     }
   };
 
+  /**
+   * Client-side zero-ffmpeg last-frame extraction fallback via hidden HTML5 <video> + <canvas>.
+   * Ensures seamless shot chaining works even when the gateway has no ffmpeg installed.
+   */
+  const extractLastFrameClientSide = async (videoUrl: string): Promise<string | null> => {
+    const el = document.createElement("video");
+    el.crossOrigin = "anonymous";
+    el.muted = true;
+    el.preload = "auto";
+    el.src = resolveMediaUrl(videoUrl);
+
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        el.onloadedmetadata = null;
+        el.onerror = null;
+      };
+      el.onloadedmetadata = () => {
+        cleanup();
+        resolve();
+      };
+      el.onerror = () => {
+        cleanup();
+        reject(new Error("浏览器加载视频元数据失败"));
+      };
+    });
+
+    const targetTime = Number.isFinite(el.duration) && el.duration > 0.15 ? Math.max(0, el.duration - 0.12) : 0;
+    await new Promise<void>((resolve) => {
+      el.onseeked = () => {
+        el.onseeked = null;
+        resolve();
+      };
+      el.currentTime = targetTime;
+    });
+
+    const w = el.videoWidth || 1280;
+    const h = el.videoHeight || 720;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(el, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) return null;
+    const file = new File([blob], `last_frame_${Date.now()}.png`, { type: "image/png" });
+    const uploaded = await api.uploadRefFile(file);
+    return uploaded.url;
+  };
+
   const handleExtractLastFrame = async () => {
     if (!displayVideoUrl) return;
     video.patch({ error: null });
     try {
-      const res = await api.extractVideoLastFrame(displayVideoUrl);
-      if (res.url) {
-        video.patch({ firstFrameUrl: res.url, mode: "fl2va" });
+      // Prefer zero-server-CPU browser-native extraction first; fall back to server endpoint if browser codec fails
+      let frameUrl: string | null = null;
+      try {
+        frameUrl = await extractLastFrameClientSide(displayVideoUrl);
+      } catch {
+        const res = await api.extractVideoLastFrame(displayVideoUrl);
+        frameUrl = res.url ?? null;
+      }
+      if (frameUrl) {
+        video.patch({ firstFrameUrl: frameUrl, mode: "fl2va" });
         showToast("已提取尾帧并载入首尾帧续拍模式", "ok");
       }
     } catch (err) {

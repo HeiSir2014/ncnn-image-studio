@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Transformer } from "@napi-rs/image";
 import { describe, expect, test } from "bun:test";
-import { ThumbnailEngine, parseThumbTarget } from "../src/thumb";
+import { ThumbnailEngine, generateImageThumbBuffer, parseThumbTarget } from "../src/thumb";
 
-describe("ThumbnailEngine & route target parser", () => {
-  test("parses static images, legacy .jpg suffix, videos, and refs safely while rejecting traversal", () => {
+describe("ThumbnailEngine (Rust native @napi-rs/image + Worker precomputed cache)", () => {
+  test("parses static images, legacy .jpg/.webp suffix, videos, and refs safely while rejecting traversal", () => {
     expect(parseThumbTarget("gen-123.png")).toEqual({
       scope: "static",
       filename: "gen-123.png",
@@ -21,6 +22,11 @@ describe("ThumbnailEngine & route target parser", () => {
       filename: "clip-01.mp4",
       kind: "video",
     });
+    expect(parseThumbTarget("gen-123.png.webp")).toEqual({
+      scope: "static",
+      filename: "gen-123.png",
+      kind: "image",
+    });
     expect(parseThumbTarget("refs/ref-abc123.webp")).toEqual({
       scope: "refs",
       filename: "ref-abc123.webp",
@@ -30,6 +36,67 @@ describe("ThumbnailEngine & route target parser", () => {
     expect(parseThumbTarget("refs/sub/a.png")).toBeNull();
     expect(parseThumbTarget("refs/clip.mp4")).toBeNull();
     expect(parseThumbTarget("notes.txt")).toBeNull();
+  });
+
+  test("generateImageThumbBuffer produces real compact WebP via Rust native without ffmpeg and never upscales small inputs", async () => {
+    // Build a synthetic 960x640 RGBA PNG directly in memory using @napi-rs/image
+    const rgba = Buffer.alloc(960 * 640 * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = (i / 4) & 255;
+      rgba[i + 1] = 128;
+      rgba[i + 2] = 200;
+      rgba[i + 3] = 255;
+    }
+    const bigPng = await Transformer.fromRgbaPixels(rgba, 960, 640).png();
+
+    const thumb = await generateImageThumbBuffer(bigPng, { maxWidth: 480, quality: 80 });
+    expect(thumb).not.toBeNull();
+    expect(thumb!.mime).toBe("image/webp");
+    // Verify RIFF....WEBP magic bytes
+    expect(thumb!.data.subarray(0, 4).toString("ascii")).toBe("RIFF");
+    expect(thumb!.data.subarray(8, 12).toString("ascii")).toBe("WEBP");
+    const thumbMeta = await Transformer.once(thumb!.data).metadata();
+    expect(thumbMeta.width).toBe(480);
+    expect(thumbMeta.height).toBe(320);
+
+    // Small 200x150 image must not be upscaled beyond 200px
+    const smallRgba = Buffer.alloc(200 * 150 * 4, 0x80);
+    const smallPng = await Transformer.fromRgbaPixels(smallRgba, 200, 150).png();
+    const smallThumb = await generateImageThumbBuffer(smallPng, { maxWidth: 480, quality: 80 });
+    expect(smallThumb).not.toBeNull();
+    const smallMeta = await Transformer.once(smallThumb!.data).metadata();
+    expect(smallMeta.width).toBe(200);
+    expect(smallMeta.height).toBe(150);
+  });
+
+  test("savePrecomputedThumb serves worker-generated WebP directly with zero gateway CPU calls", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ncnn-thumb-pre-"));
+    try {
+      const srcPath = path.join(tmpDir, "worker_out.png");
+      fs.writeFileSync(srcPath, Buffer.alloc(250 * 1024, 0x55));
+
+      let generatorCalls = 0;
+      const engine = new ThumbnailEngine({
+        directPassBytes: 1024,
+        generator: async () => {
+          generatorCalls += 1;
+          return false;
+        },
+      });
+
+      const fakeWebp = Buffer.from("RIFFxxxxWEBPfake");
+      const saved = engine.savePrecomputedThumb(tmpDir, "worker_out.png", fakeWebp, "image/webp", "static");
+      expect(saved).toBe(true);
+
+      const res = await engine.resolve(tmpDir, parseThumbTarget("worker_out.png")!);
+      expect(res).not.toBeNull();
+      expect(res!.cached).toBe(true);
+      expect(res!.isFallback).toBe(false);
+      expect(res!.contentType).toBe("image/webp");
+      expect(generatorCalls).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   test("caps concurrent transcodes via semaphore, deduplicates inflight keys, and serves disk cache on repeat", async () => {
@@ -53,7 +120,7 @@ describe("ThumbnailEngine & route target parser", () => {
           peakInFlight = Math.max(peakInFlight, inFlightNow);
           calls += 1;
           await new Promise((r) => setTimeout(r, 20));
-          fs.writeFileSync(tmpPath, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+          fs.writeFileSync(tmpPath, Buffer.from("RIFFxxxxWEBPtest"));
           inFlightNow -= 1;
           return true;
         },
@@ -63,7 +130,7 @@ describe("ThumbnailEngine & route target parser", () => {
       const targets = ["a.png", "a.png", "b.png", "c.png", "d.png", "e.png"].map((f) => parseThumbTarget(f)!);
       const results = await Promise.all(targets.map((t) => engine.resolve(tmpDir, t)));
 
-      expect(results.every((r) => r !== null && r.contentType === "image/jpeg" && !r.isFallback)).toBe(true);
+      expect(results.every((r) => r !== null && r.contentType === "image/webp" && !r.isFallback)).toBe(true);
       expect(peakInFlight).toBeLessThanOrEqual(2);
       expect(calls).toBe(5);
 
@@ -76,7 +143,7 @@ describe("ThumbnailEngine & route target parser", () => {
     }
   });
 
-  test("direct-passes small images without spawning ffmpeg and falls back to original image on generator failure", async () => {
+  test("direct-passes small images without transcoding and falls back to original image on generator failure", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ncnn-thumb-fb-"));
     try {
       const tinyPath = path.join(tmpDir, "tiny.png");
