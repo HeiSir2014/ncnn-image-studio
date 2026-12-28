@@ -123,6 +123,7 @@ function computePreviewPosition(el: HTMLElement): { left: number; top: number } 
 export function ThumbnailHoverZoom({ src, thumbSrc = null, alt, caption, meta, children }: ThumbnailHoverZoomProps) {
   const ownerIdRef = useRef<symbol>(Symbol("thumb-hover"));
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const fullImgRef = useRef<HTMLImageElement | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveHoverPreview | null>(null);
   const [fullLoaded, setFullLoaded] = useState(false);
 
@@ -141,9 +142,19 @@ export function ThumbnailHoverZoom({ src, thumbSrc = null, alt, caption, meta, c
     };
   }, []);
 
+  const previewThumbUrl = activePreview?.thumbSrc ? resolveMediaUrl(activePreview.thumbSrc) : null;
+  const previewFullUrl = activePreview ? resolveMediaUrl(activePreview.src) : null;
+
+  // Reveal already-cached full-res images immediately on subsequent hovers instead of
+  // overwriting onLoad back to false (which previously trapped cached images behind the blurred thumb).
   useEffect(() => {
-    setFullLoaded(false);
-  }, [activePreview?.src]);
+    const el = fullImgRef.current;
+    if (el && previewFullUrl && el.complete && el.naturalWidth > 0) {
+      setFullLoaded(true);
+    } else {
+      setFullLoaded(false);
+    }
+  }, [previewFullUrl]);
 
   useEffect(() => {
     const ownerId = ownerIdRef.current;
@@ -212,9 +223,6 @@ export function ThumbnailHoverZoom({ src, thumbSrc = null, alt, caption, meta, c
     }, HOVER_CLOSE_DELAY_MS);
   };
 
-  const previewThumbUrl = activePreview?.thumbSrc ? resolveMediaUrl(activePreview.thumbSrc) : null;
-  const previewFullUrl = activePreview ? resolveMediaUrl(activePreview.src) : null;
-
   return (
     <div
       ref={hostRef}
@@ -243,6 +251,7 @@ export function ThumbnailHoverZoom({ src, thumbSrc = null, alt, caption, meta, c
                 />
               )}
               <img
+                ref={fullImgRef}
                 src={previewFullUrl}
                 alt={activePreview.alt}
                 decoding="async"

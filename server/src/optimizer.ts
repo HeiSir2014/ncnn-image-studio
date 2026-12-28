@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Transformer } from "@napi-rs/image";
+import { FastResizeFilter, Transformer } from "@napi-rs/image";
 import { isCompiledBinary, resolveAppRootDir } from "./config";
 import { AESTHETICS_DESIGN_SKILL } from "./prompt_skills/aesthetics_skill";
 import { resolveImageModelProfile, type ImageModelPromptProfile } from "./prompt_skills/model_profiles";
@@ -641,7 +641,15 @@ export function isIdeogramJsonPrompt(prompt: string): boolean {
 
 async function refBufferToCompactDataUrl(buf: Buffer): Promise<string> {
   try {
-    const jpg = await new Transformer(buf).resize(768).jpeg(82);
+    const tr = Transformer.once(buf);
+    const meta = await tr.metadata();
+    if (meta.orientation && meta.orientation > 1) {
+      tr.rotate();
+    }
+    if (meta.width > 768) {
+      tr.fastResize({ width: 768, filter: FastResizeFilter.Bilinear });
+    }
+    const jpg = await tr.jpeg(82);
     return `data:image/jpeg;base64,${Buffer.from(jpg).toString("base64")}`;
   } catch {
     const isPng = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;

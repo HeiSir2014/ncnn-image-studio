@@ -993,8 +993,8 @@ export async function handleOpenAIGenerations(
     const cleanGenLora = loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined;
     const savedUrls = batchRun.items.map((it) =>
       saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat, {
-        prompt: body.prompt!,
-        negativePrompt: body.negative_prompt,
+        prompt: preset.family === "ideogram" ? effectivePrompt : body.prompt!,
+        negativePrompt: effectiveNegPrompt,
         model: preset.id,
         width: finalWidth,
         height: finalHeight,
@@ -1448,7 +1448,7 @@ export async function handleOpenAIEdits(
     const cleanEditLora = loraPath && !isInternalLora(path.basename(loraPath)) ? path.basename(loraPath) : undefined;
     const savedUrls = batchRun.items.map((it) =>
       saveGeneratedImage(cfg.staticDir, cfg.publicBaseUrl, it.image.data, outputFormat, {
-        prompt,
+        prompt: preset.family === "ideogram" ? effectiveEditPrompt : prompt,
         negativePrompt: negVal,
         model: preset.id,
         width: finalWidth,
