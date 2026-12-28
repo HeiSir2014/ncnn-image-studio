@@ -6073,7 +6073,7 @@
                 </div>
               </div>
               <div class="sr-pop-hint" id="create-sr-hint">
-                适配 Qwen / FLUX.3 / Z-Image / H3-Image 全模型。×1 去磨皮提发丝质感，×2 无缝两倍超清。
+                适配 Qwen / Ideogram 4.6 / FLUX.3 / Z-Image / H3-Image 全模型。×1 去磨皮提发丝质感，×2 无缝两倍超清。
               </div>
               <div class="sr-pop-foot">
                 <button type="button" class="btn primary sm" popovertarget="create-sr-popover" popovertargetaction="hide">完成</button>
@@ -7395,7 +7395,7 @@
                   <h2>超分放大与光学细节精修（Kandinsky-ImageSR-2.0-Flash 2B）</h2>
                 </div>
                 <p class="doc-desc">
-                  基于零 Python 原生 Vulkan <strong>Kandinsky-ImageSR-2.0-Flash（2B <code>Q8_SQ</code> · 47 层 Flash DiT + <code>31×31</code> 滑窗 Neighborhood FlashAttention + 边界感知 Hann Tiled FLUX.1 VAE + 5 层小波色彩校正）</strong>的单步免提示词超分引擎。<strong>完全模型无关</strong>，可无缝衔接 <code>Qwen-Image-2.1</code>、<code>FLUX.3 Klein</code>、<code>Z-Image</code>、<code>MiniMax H3-Image</code> 任意生图结果或外部上传图片；同时支持在 <code>/v1/images/generations</code> 与 <code>/v1/images/edits</code> 中直接传 <code>sr_scale</code> / <code>sr_creativity</code> 一步自动精修。
+                  基于零 Python 原生 Vulkan <strong>Kandinsky-ImageSR-2.0-Flash（2B <code>Q8_SQ</code> · 47 层 Flash DiT + <code>31×31</code> 滑窗 Neighborhood FlashAttention + 边界感知 Hann Tiled FLUX.1 VAE + 5 层小波色彩校正）</strong>的单步免提示词超分引擎。<strong>完全模型无关</strong>，可无缝衔接 <code>Qwen-Image-2.1</code>、<code>Ideogram 4.6</code>、<code>FLUX.3 Klein</code>、<code>Z-Image</code>、<code>MiniMax H3-Image</code> 任意生图结果或外部上传图片；同时支持在 <code>/v1/images/generations</code> 与 <code>/v1/images/edits</code> 中直接传 <code>sr_scale</code> / <code>sr_creativity</code> 一步自动精修。
                 </p>
                 <table class="doc-table">
                   <thead><tr><th>参数</th><th>类型</th><th>默认值</th><th>说明</th></tr></thead>
@@ -11003,6 +11003,7 @@
         if (fmt.includes("{n}")) return fmt.replace("{n}", String(n));
       }
       const fam = (preset?.family || "").toLowerCase();
+      if (fam === "ideogram") return `image ${n}`;
       if (fam === "h3image") return `<Picture ${n}>`;
       if (fam === "flux3") return `<ref_image_${n - 1}>`;
       return `<image${n}>`;

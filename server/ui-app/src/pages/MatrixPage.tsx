@@ -21,7 +21,7 @@ interface MatrixPageProps {
 const AXIS_OPTIONS: Array<{ value: AxisKind; label: string; placeholder: string }> = [
   { value: "none", label: "不使用", placeholder: "" },
   { value: "prompt_sr", label: "Prompt S/R (搜索替换词)", placeholder: "自然散射光, 黄昏逆光, 霓虹冷光" },
-  { value: "model", label: "模型 (Model)", placeholder: "qwen-image-2.1-turbo, flux3-klein" },
+  { value: "model", label: "模型 (Model)", placeholder: "qwen-image-2.1-turbo, ideogram-4.6, flux3-klein" },
   { value: "lora", label: "风格 LoRA", placeholder: "none, lenovo.safetensors, canon.safetensors" },
   { value: "lora_scale", label: "LoRA 权重", placeholder: "0.5, 0.7, 0.85, 1.0" },
   { value: "seed", label: "随机种子 (Seed)", placeholder: "1001, 2002, 3003" },

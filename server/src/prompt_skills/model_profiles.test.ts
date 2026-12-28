@@ -55,4 +55,20 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(flux3.systemGuide).toContain("中国/东亚人物颜值与防欧化漂移铁律");
     expect(flux3.systemGuide).toContain("纯黑/乌黑柔顺发色");
   });
+
+  test("Ideogram 4.6 profile enforces native minified JSON schema and image N ref tags", () => {
+    const ideo = resolveImageModelProfile({
+      modelFamily: "ideogram",
+      modelId: "ideogram-4.6",
+      modelLabel: "Ideogram 4.6（Q8_SQ · 12-Step）",
+    });
+    expect(ideo.supportsNegativePrompt).toBe(false);
+    expect(ideo.defaultNegativeHint).toBe("");
+    expect(ideo.formatRefTag(1)).toBe("image 1");
+    expect(ideo.formatRefTag(2)).toBe("image 2");
+    expect(ideo.systemGuide).toContain("compositional_deconstruction");
+    expect(ideo.systemGuide).toContain("instruction_caption");
+    expect(ideo.systemGuide).toContain("aspect_ratio");
+    expect(ideo.systemGuide).toContain("bbox");
+  });
 });

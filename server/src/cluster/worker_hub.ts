@@ -254,6 +254,14 @@ export function capabilitiesForFamily(family: string): EngineCapabilities {
       refTagFormat: "<ref_image_{n0}>",
     };
   }
+  if (f === "ideogram") {
+    return {
+      family: "ideogram",
+      maxRefImages: 10,
+      supportsNegativePrompt: false,
+      refTagFormat: "image {n}",
+    };
+  }
   if (f === "h3video") {
     return {
       family: "h3video",

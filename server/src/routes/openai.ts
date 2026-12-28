@@ -655,6 +655,7 @@ export async function handleOpenAIGenerations(
     const tagFor = (oneBasedIndex: number): string => {
       if (preset.family === "flux3") return `<ref_image_${oneBasedIndex - 1}>`;
       if (preset.family === "h3image") return `<Picture ${oneBasedIndex}>`;
+      if (preset.family === "ideogram") return `image ${oneBasedIndex}`;
       return `<image${oneBasedIndex}>`;
     };
     for (const rawId of body.asset_ids) {

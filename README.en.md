@@ -85,8 +85,18 @@ https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
 - ***Snowy Night Sword Duel* (20-Shot 60s Xianxia Short Film)**: [▶️ YouTube](https://youtu.be/KaniSNNxAP8) · [📺 Bilibili](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [📂 Script](docs/showcase/xianxia_60s.json)
 - **4-Genre Cinematic Showreel (24s · 8 Shots)**: [▶️ YouTube](https://youtu.be/Yehbt8oLFCQ) · [📺 Bilibili](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [📂 Manifest](docs/showcase/manifest.json)
 
+### 3. Ideogram 4.6: Native `Q8_SQ` Full-Page Bilingual Typography & Seamless Relighting Edit
+
+> **100% VRAM resident on 16 GB GPUs (`8.08 GB` DiT, zero paging) · 12 steps @ `3.21 s/step` · No 840 MB Magic Prompt LoRA required**. Paired with Studio's built-in **DeepSeek Flash native minified JSON Caption engine** (`compositional_deconstruction` for T2I, `instruction_caption` for editing), Ideogram 4.6 achieves **100% zero-typo, zero-blur, zero-gibberish** across dense 80-character bilingual posters at `896×1344` and pixel-locked identity preservation with physical relighting on reference edits:
+
+| Editorial Fashion Cover (`832×1248` · `79.1 s`) | Chinese Xuan-Paper Magazine (`896×1344` · `72.7 s` · Crisp Micro Footer) |
+| :---: | :---: |
+| <img src="docs/showcase/ideogram_01_fashion_poster.webp" alt="Ideogram 4.6 Fashion Poster" height="360" /> | <img src="docs/showcase/ideogram_02_zh_magazine.webp" alt="Ideogram 4.6 Chinese Editorial Magazine Cover" height="360" /> |
+| **80-Char Bilingual Tech Poster (`896×1344` · `70.4 s` · Zero Gibberish)** | **Reference Image Relighting Edit (`768×1344` · `81.5 s` · Before → After)** |
+| <img src="docs/showcase/ideogram_03_zh_tech_poster.webp" alt="Ideogram 4.6 80-Char Bilingual Tech Poster" height="360" /> | <img src="docs/showcase/ideogram_04_edit_relight.webp" alt="Ideogram 4.6 Reference Image Relighting Edit" height="360" /> |
+
 <details>
-<summary><b>🖼️ Expand Image Engine Gallery (H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo)</b></summary>
+<summary><b>🖼️ Expand Additional Image Engine Gallery (H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo)</b></summary>
 
 #### MiniMax H3-Image (2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler)
 
@@ -130,7 +140,7 @@ bun start
 ### Option B: Manual Deployment from GitHub Releases
 
 1. Download the platform archive from [Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases) (e.g. `ncnn-image-studio-native-win32-x64.zip`).
-2. Extract all native files (`qwenimage_c.dll`, `flux3_c.dll`, `zimage_c.dll`, `h3image_c.dll`, `h3-ncnn-vulkan.exe`, `kandinsky-sr-ncnn-vulkan.exe`, `tts-server.exe`, `qwenimage_native.node`, etc. — `.so`/`.dylib`/extensionless binaries on Linux/macOS) into `bin/`.
+2. Extract all native files (`qwenimage_c.dll`, `flux3_c.dll`, `ideogram_c.dll`, `zimage_c.dll`, `h3image_c.dll`, `h3-ncnn-vulkan.exe`, `kandinsky-sr-ncnn-vulkan.exe`, `tts-server.exe`, `qwenimage_native.node`, etc. — `.so`/`.dylib`/extensionless binaries on Linux/macOS) into `bin/`.
 3. Place converted models under `models/` and run `bun start`.
 
 ### Option C: 🤖 One-Click AI Agent Setup & Original `.safetensors` Conversion Prompt
@@ -144,6 +154,7 @@ Please set up ncnn-image-studio on this machine (strictly zero-Python Vulkan sta
 3. Convert raw safetensors (optional, my local raw weights dir: <LOCAL_SAFETENSORS_DIR>):
    - If Qwen-Image-2.1 raw safetensors exist (DiT / VAE / Qwen3-VL-8B), run `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4` (append `--lora <lora>:1.0` if merging a 4-Step LoRA).
    - If FLUX.3 Image Klein raw safetensors exist, run `cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- --src <flux3_src_dir> --out models/flux3-klein-q8sq --quant q8sq --te-quant q4` (or `--quant q4sq` for 8–12 GB GPUs).
+   - If Ideogram 4.6 raw safetensors exist (DiT, Qwen3-VL-8B & Flux2 VAE; no Magic Prompt LoRA needed), run `cargo run --release --manifest-path tools/ideogram-convert/Cargo.toml -- --src <ideogram_src_dir> --out models/ideogram-4.6-q8sq --dit-quant q8sq --te-quant q4sq` (`14.26 GB` total, `8.08 GB` DiT).
    - If Kandinsky-ImageSR-2.0-Flash 2B raw safetensors exist (with `transformer/` and `vae/`), run `cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- -i <ksr_src_dir> -o models/kandinsky-sr-2b-q8sq --quant q8sq` (~5s, outputs `2.3 GB`).
    - If MiniMax H3-Video raw safetensors exist (FL2VA / Ref2VA / Video VAE / Audio VAE), run `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image-q4sq --dit-quant q4 --vae-quant q4 --out models/h3-turbo8` (append `--fl2va-lora` / `--ref2va-lora` for Turbo/Pika LoRAs), then offline-bake native Q4_SQ (0=5) via `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq`.
    - If RelayVSR 2x safetensors exist (`relayvsr_x2_lightx2v_int8_convrot.safetensors` & `relayvsr_flash_vae_x2_fp32.safetensors`), copy them directly into `models/relayvsr/` (no conversion needed).
@@ -160,11 +171,12 @@ models/
 ├── qwenimage21-q4-base-4step/                      # Qwen-Image-2.1 4-Step primary generator
 ├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo (Q8_SQ / W8A8-INT8)
 ├── flux3-klein-q8sq/                               # FLUX.3 Klein 5.6B high-fidelity (Q8_SQ DiT + Qwen3-VL-4B TE; or flux3-klein-q4sq/)
+├── ideogram-4.6-q8sq/                              # Ideogram 4.6 full-page typography & relighting edit (14.26 GB: 8.08 GB Q8_SQ DiT + Q4_SQ 13-layer TE + Flux2 VAE)
 ├── kandinsky-sr-2b-q8sq/                           # Kandinsky-ImageSR-2.0-Flash 2B super-resolution (Q8_SQ 2.3 GB)
 ├── z-image-turbo/                                  # Z-Image-Turbo 9-Step fast photorealism
-├── h3image-q4sq/                                   # MiniMax H3-Image 2K (includes shared text_encoder / vision)
-├── h3-turbo8-q4sq/                                 # MiniMax H3-Video 8-Step native Q4_SQ (0=5)
-├── h3-pika6-q4sq/                                  # MiniMax H3-Video Pika 6-Step native Q4_SQ (0=5) fast Ref2VA
+├── h3image-direct-q8sq/                            # MiniMax H3-Image 2K Pure Q8_SQ (18.74 GB DiT + shared text_encoder / vision; or h3image-q4sq/)
+├── h3-turbo8-v12-q8sq/                             # MiniMax H3-Video 8-Step dual-mode Q8_SQ (fl2va v1.2 + ref2va v1.1; or h3-turbo8-q4sq/)
+├── h3-pika6-direct-q8sq/                           # MiniMax H3-Video Pika 6-Step native Q8_SQ / Q4_SQ fast Ref2VA
 ├── relayvsr/                                       # RelayVSR 2x raw safetensors (drop-in, no conversion needed)
 │   ├── relayvsr_x2_lightx2v_int8_convrot.safetensors
 │   └── relayvsr_flash_vae_x2_fp32.safetensors
@@ -184,19 +196,26 @@ cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- \
   --lora models/loras/Qwen-Image-2.1-Fun-Acc-4Step.safetensors:1.0 \
   --out models/qwenimage21-q4-base-4step
 
-# 2) FLUX.3 Image Klein 5.6B (recommended Q8_SQ for portrait fidelity; use --quant q4sq on 8-12 GB GPUs)
+# 2) Ideogram 4.6 (BF16/FP8 safetensors -> 14.26 GB: 8.08 GB Q8_SQ DiT + 5.86 GB Q4_SQ 13-layer Qwen3-VL-8B + Flux2 VAE)
+# No 840 MB Magic Prompt LoRA required (Studio DeepSeek Flash emits native minified JSON captions)
+cargo run --release --manifest-path tools/ideogram-convert/Cargo.toml -- \
+  --src /path/to/ideogram-4.6-src \
+  --out models/ideogram-4.6-q8sq \
+  --dit-quant q8sq --te-quant q4sq
+
+# 3) FLUX.3 Image Klein 5.6B (recommended Q8_SQ for portrait fidelity; use --quant q4sq on 8-12 GB GPUs)
 cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- \
   --src /path/to/flux3-klein-src \
   --out models/flux3-klein-q8sq \
   --quant q8sq --te-quant q4
 
-# 3) Kandinsky-ImageSR-2.0-Flash 2B (4.65s: 4.04 GB BF16 + FLUX.1 16ch VAE -> 2.3 GB Q8_SQ, avg_cos = 0.99994)
+# 4) Kandinsky-ImageSR-2.0-Flash 2B (4.65s: 4.04 GB BF16 + FLUX.1 16ch VAE -> 2.3 GB Q8_SQ, avg_cos = 0.99994)
 cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- \
   --input /path/to/kandinsky-sr-2b-src \
   --output models/kandinsky-sr-2b-q8sq \
   --quant q8sq
 
-# 4) MiniMax H3-Video (raw safetensors -> ncnn -> native Q4_SQ (0=5) offline bake)
+# 5) MiniMax H3-Video (raw safetensors -> ncnn -> native Q4_SQ (0=5) offline bake)
 cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
   --fl2va /path/to/h3_fl2va_bf16.safetensors \
   --ref2va /path/to/h3_ref2va_bf16.safetensors \
@@ -209,7 +228,7 @@ cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- \
 bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 # RelayVSR 2x: drop both official .safetensors directly into models/relayvsr/ (no conversion required)
 
-# 5) MiniMax H3-Image & Z-Image-Turbo converters
+# 6) MiniMax H3-Image & Z-Image-Turbo converters
 cargo run --release --manifest-path tools/h3image-convert/Cargo.toml -- --help
 cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 ```
@@ -236,11 +255,12 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image-2.1 Edit** (`1024×1024`, 1-Ref, 8-step, `v0.8.1`) | `Q4_SQ` DiT + `Q4_SQ` TE + Full Fusion + SageINT8 | `4.1 GB` DiT + `4.6 GB` TE | **`13.36 s`** (warm L1) / **`29.71 s`** (cold) | **4.0×** warm / **2.17×** cold | Dark-scene `PSNR 28.58 dB` / `SSIM 0.868` (`ΔYAVG < 0.6%`), 0 eviction on 16GB |
 | **Qwen-Image-2.1** (1024×1024, 4-step LoRA) | `Q8_SQ` | `6.51 GB` | **`~4.3 s`** | **1.68×** vs Q4_1 | Crisp details & hands |
 | **Qwen-Image-2.1** (1024×1024, 8-step) | `Dynamic Q4_SQ` (4.26 bpw) | `3.84 GB` | **`12.11 s`** | **1.45×** vs Q4_1 | PSNR `26.77 dB` (> Q4_1 `25.54 dB`) |
-| **MiniMax H3-Video** (960×544, 56f, 8-step) | `Q4_SQ` (default) | `9.99 GB` | **`59.93 s`** | **1.43×–1.51×** | **DiT VRAM -2.34 GB** (`14.0 → 11.7 GB`) |
+| **MiniMax H3-Video** (960×544, 56f, 8-step) | `Q4_SQ` / Direct `Q8_SQ` + Paged Retention | `9.99 GB` / `18.74 GB` | **`59.93 s`** (`Q4_SQ`) / **`35.9–37.7 s` DiT** (`4.86–4.99 s/step`, `Q8_SQ`) | **1.43×–2.37×** | `Q4_SQ` VRAM -2.34 GB; `Q8_SQ` paged block retention `-16%` (`PSNR=inf`), `fl2va v1.2 + ref2va v1.1` |
 | **MiniMax H3-Video 1080P** (`1792×1024`, 73f, Pika 6-step + RelayVSR 2x) | Native `Q4_SQ` + `BM128` + `H3QuantFFN` + `Spark 0.2` + `Spectral on` + Async RelayVSR | `10.1 GB` DiT | **`~50.5 s` E2E (`31.0 s` GPU)** (DiT `16.76s` + VAE `7.9s` + Wan `2.66s` + Flash `3.79s`) | **`2.05×` faster than ComfyUI `103.46s` (`2.20×` GPU speedup)** | **`11.0 GiB` DiT VRAM (0 PCIe swap)** · bit-exact Wan/QuantGemm `PSNR inf` |
 | **Codec-Native H3 CTU / GOP I/B** (`768×448`, 90f, 8-step) | Variance-Preserving CTU (`0.70`) / GOP-4 + 24-ch MV Warp | Zero extra weights | **`35.64 s`** (CTU) / **`34.41 s`** (GOP-4) | **`1.86×` / `2.11×` step** · **`1.40×` total** | Zero seams, zero extra limbs on fast tracking action (`24.4 ms` MV warp) |
 | **Codec-Native H3 Minute-Scale 1080P** (`20s` / `2m 1920×1088`) | Dual-Slot DPB + A3 Lock + Timed `Ns:` + GOP-4 + Chunked Audio/VSR | `270` LTP tokens | `38.2 s/GOP` (20s) · `33.3–36.0 s/GOP` (2m, 85 GOPs) | **VRAM $O(T^2) \to O(1)$** | **`11,170 MiB` DiT VRAM** · 0 Loops · 100% Sharp Faces · Chunked VSR `~6.8 GB` |
-| **MiniMax H3-Image** (2K `1920×1088`, 6-step) | `Q4_SQ` | `9.99 GB` | **`10.54–11.16 s`** | **1.57×–1.66×** | Zero load overhead |
+| **MiniMax H3-Image** (2K `1920×1088`, 6-step) | Direct `Q4_SQ` / `Pure Q8_SQ` | `9.99 GB` / `18.74 GB` | **`10.54–11.16 s`** (`Q4_SQ`) / **`11.66–13.76 s`** (`Q8_SQ`) | **1.57×–1.66×** | Direct genuine-INT8 `Pure Q8_SQ` eliminates 4-bit FFN small-face/eye distortion |
+| **Ideogram 4.6** (`832×1248` / `896×1344` / `768×1344`, 12-step) | Native `Q8_SQ` (`W8A8-INT8` CoopMat) | **`8.08 GB`** DiT (`14.26 GB` total) | **`40.1 s` DiT** (`3.21 s/step` · VAE `1.36 s`) · `70.4 s` 80-char poster · `81.5 s` edit | **Zero-paging 100% resident** | 80-char bilingual poster **100% zero typos / zero gibberish**; pixel-locked relighting edits |
 | **FLUX.3 Klein 5.6B** (`1024×1024`, 12-step, RTX 3060) | `Q4_SQ` / `Q8_SQ` + SageINT8 + TaylorSeer | `3.8 GB` / `5.8 GB` DiT | **`9.60 s`** | **11.67×** vs baseline | PSNR `24.69 dB` · 2K/4K pixel-space pyramid |
 | **Kandinsky-ImageSR-2.0-Flash 2B** (`1-step` SR) | `Q8_SQ` (`W8A8-INT8` CoopMat + `31×31` NA2D) | **`2.30 GB`** total | **RTX 3060 `2MP ×1` DiT `8.00s` (`33.7s` cold total)** · **Apple M4 `736×1280 ×1` `19.0s` / `×2 (3.77MP)` `77.9s`** | **$O(N)$ linear VRAM** | **`avg_cos = 0.99994`** + 5-level wavelet color · `8MP` zero OOM |
 | **Z-Image-Turbo** (1024×1024, 8-step) | `W8A8-INT8` + SQ | — | **~2× faster** | **~2.0×** | SSIM `0.9205` |
@@ -265,14 +285,42 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (`Q8_0`) | **-55%** | 100% resident up to **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | 93.46–119.57 GB | **31.67 GB** (`Q4_SQ` DiT `9.99 GB`) | **-66% ~ -74%** | 100% VRAM resident on 16 GB (`0 MiB` paging) |
 | **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB** (`Q4_SQ` DiT `3.8 GB`) / **~8.2 GB** (`Q8_SQ` DiT `5.8 GB`) | **-60% ~ -70%** | **8–12 GB resident**, supports 1K/2K/4K & Split TE+DiT |
+| **Ideogram 4.6** | ~33.1 GB (BF16 DiT + Qwen3-VL-8B + Flux2 VAE) | **14.26 GB** (`Q8_SQ` DiT `8.08 GB` + `Q4_SQ` 13-layer TE `5.86 GB` + VAE `0.32 GB`) | **-57%** | **100% VRAM resident on 16 GB (`0 MiB` paging)**, no 840 MB Magic Prompt LoRA needed |
 | **Kandinsky-ImageSR-2.0-Flash (2B)** | 4.04 GB (BF16 DiT + FLUX.1 VAE) | **2.30 GB** (`Q8_SQ` DiT `2.14 GB` + FP16 VAE `160 MB`) | **-43%** | **8 GB GPU / 16 GB Mac**, `8MP` zero OOM |
 | **MiniMax H3-Video** | ~206 GB | **24.29 GB** incremental (`Q4_SQ` DiT `9.99 GB`, Video VAE `1.47 GB`) | **-87%** | **T2VA / FL2VA / Ref2VA `0 MiB` disk paging** |
 
 ---
 
+## 🎨 Ideogram 4.6 Zero-Python Engine & Full-Page Typography Guide
+
+The standalone C++17/Vulkan submodule [`ideogram-ncnn-vulkan`](https://github.com/HeiSir2014/ideogram-ncnn-vulkan) packages Ideogram 4.6's **34-layer `Q8_SQ` DiT (`8.08 GB` 100% resident on 16 GB GPUs) + Qwen3-VL-8B 13-layer multi-depth tap (`Q4_SQ` `5.86 GB`) + Flux2 16× VAE + pure-C++17 `Diff Snapback`** behind the wire-compatible `qi_*` C ABI (`ideogram_c.dll` / `libideogram_c.so` / `libideogram_c.dylib`).
+
+- **Why full-page Chinese/English small glyphs stay razor-sharp**: Compared to 32× spatial-stride models, Ideogram 4.6 uses a **16× Flux2 spatial stride (4× latent token density)** with 34 layers of native 8-bit `Q8_SQ` weights. In our 3-way `896×1344` full-page Chinese typography benchmark (vs Qwen-Image-2.1-Turbo & H3-Image), Ideogram 4.6 rendered both micro editorial footers (`第 46 期 定价 ¥68.00 ISSN 2026-0460`) and an 80-character bilingual Swiss-grid tech poster with **100% zero typos, zero blur, and zero hallucinated filler text**.
+- **DeepSeek Flash Native Minified JSON Captions (replaces the 840 MB Magic Prompt LoRA)**: Studio's prompt optimizer ships Ideogram 4.6's native single-line JSON schemas (`compositional_deconstruction` for T2I; `instruction_caption` using `image 1` / `image 2` tags for edits) and automatically strips layout-polluting `aspect_ratio` / `target_canvas` / `bbox` keys. Select `ideogram-4.6` in Studio and click **AI Polish** once to unlock peak typography and relighting quality.
+- **Pure-C++17 `Diff Snapback` Pixel Preservation**: Pass `--snapback` on CLI (or set `IDEOGRAM_SNAPBACK=1` on the Studio server) to smoothly blend untouched background regions back to the original image via a difference mask during localized edits.
+
+```bash
+# Standalone native CLI (12-step T2I, full UTF-8 CJK argv support on Windows)
+bin/ideogram-ncnn-vulkan -m models/ideogram-4.6-q8sq \
+  -p '{"caption":"Minimalist Chinese editorial magazine cover..."}' -s 896,1344 -l 12 -r 42 -o poster.png
+
+# Standalone native CLI (reference image relighting edit + optional --snapback)
+bin/ideogram-ncnn-vulkan -m models/ideogram-4.6-q8sq \
+  -i ref_person.png -p '{"instruction_caption":"Keep the exact woman from image 1 and relocate her into a sunlit vintage wooden bookstore..."}' \
+  -s 768,1344 -l 12 -r 42 -o edit_bookstore.png
+
+# Studio OpenAI-compatible API (unified endpoint across all image engines)
+curl -s http://127.0.0.1:8787/v1/images/generations \
+  -H "Authorization: Bearer $AGI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"ideogram-4.6","prompt":"Modern minimalist bilingual tech launch poster...","size":"896x1344"}'
+```
+
+---
+
 ## ✨ Kandinsky-ImageSR-2.0-Flash (2B) Native Super-Resolution & In-Place Refinement
 
-Powered by the pure-C++17/Vulkan engine in [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/), packing a **47-block 1-step Flash DiT + `31×31` sliding Neighborhood FlashAttention ($O(N)$ linear VRAM) + 4-subgraph zero-WDDM-TDR split + boundary-aware Hann tiled FLUX.1 16ch VAE + 5-level wavelet color preservation** into a single zero-Python binary. Works seamlessly on outputs from **every Studio image model** (`Qwen-Image-2.1`, `FLUX.3 Klein`, `Z-Image-Turbo`, `MiniMax H3-Image`) as well as arbitrary user photos.
+Powered by the pure-C++17/Vulkan engine in [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/), packing a **47-block 1-step Flash DiT + `31×31` sliding Neighborhood FlashAttention ($O(N)$ linear VRAM) + 4-subgraph zero-WDDM-TDR split + boundary-aware Hann tiled FLUX.1 16ch VAE + 5-level wavelet color preservation** into a single zero-Python binary. Works seamlessly on outputs from **every Studio image model** (`Qwen-Image-2.1`, `Ideogram 4.6`, `FLUX.3 Klein`, `Z-Image-Turbo`, `MiniMax H3-Image`) as well as arbitrary user photos.
 
 ### 1. Parameter Cheat Sheet (`scale` & `creativity`)
 
@@ -325,8 +373,8 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 | GPU Tier | Recommended Image Models | Recommended Video Settings (MiniMax H3) |
 | :--- | :--- | :--- |
 | **8 GB VRAM** | `Qwen-Image-2.1 Dynamic Q4_SQ` (`3.84 GB`) · `FLUX.3 Klein Q4_SQ` · `Z-Image-Turbo` · `Kandinsky-SR 2B` (`2.3 GB`) | `640×384` · 32–40 frames · `Q4_SQ` + low-VRAM streaming |
-| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `FLUX.3 Klein Q8_SQ` (ideal with LAN Split TE) · `Kandinsky-SR 2B` (up to `8MP` zero OOM) | `768×448` · 40–56 frames · `Q4_SQ` |
-| **16 GB VRAM** | All 5 image/SR engines (`Q8_SQ` / `Q4_SQ`, FLUX.3 1K–4K, 2K H3-Image, Kandinsky-SR 2B) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~74.4s` warm 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
+| **12 GB VRAM** | `Qwen-Image-2.1 Q8_SQ` (`6.51 GB`) · `Ideogram 4.6 Q8_SQ` (`8.08 GB` DiT) · `FLUX.3 Klein Q8_SQ` (ideal with LAN Split TE) · `Kandinsky-SR 2B` (up to `8MP` zero OOM) | `768×448` · 40–56 frames · `Q4_SQ` |
+| **16 GB VRAM** | All 6 image/SR engines (`Qwen Q8_SQ`, `Ideogram 4.6 Q8_SQ`, `FLUX.3 1K–4K`, `2K H3-Image Pure Q8_SQ`, `Z-Image 4MP`, `Kandinsky-SR 2B`) | **1080P Direct (`896×512 → 1792×1024`)**: `Pika 6-Step` (`~74.4s` warm 73f / `124s` 124f batch, `11.0–11.5 GiB`, 0 PCIe swap) or `Native 8-Step` + `RelayVSR 2x` |
 | **24 GB+ VRAM / Apple Silicon Unified** | Full resident multi-engine (`Q8_SQ` / BF16); Apple Silicon excels as LAN `encode` TE worker + `Kandinsky-SR 2B` (`19s` `×1`) | `1280×704`+ native 80–120f + `RelayVSR 2x` / Codec-Native DPB long takes |
 
 ### Key Acceleration & Runtime Environment Variables
@@ -343,6 +391,7 @@ cargo run --release --manifest-path tools/qwenimage-quantize/Cargo.toml -- \
 | `QI_LORA_DIR` | Qwen-Image / Studio | Custom runtime LoRA directory (default `models/loras`, scanned by `GET /v1/loras`) |
 | `QI_UPSCALE_BIN_PATH` / `QI_UPSCALE_MODEL_DIR` | Kandinsky-SR 2B | Override upscaler binary (`bin/kandinsky-sr-ncnn-vulkan[.exe]`) and `Q8_SQ` model dir (`models/kandinsky-sr-2b-q8sq`) |
 | `FLUX3_C_DLL_PATH` | FLUX.3 Klein | Override `flux3_c` shared library path (auto-detected from `bin/` by default) |
+| `IDEOGRAM_C_DLL_PATH` / `IDEOGRAM_SNAPBACK` | Ideogram 4.6 | Override `ideogram_c` shared library path; set `IDEOGRAM_SNAPBACK=1` to enable pure-C++17 Diff Snapback pixel preservation on edits |
 | `QI_WORKER_ROLES` / `QI_WORKER_LAN_GROUP` | Cluster Workers | Pipeline roles (`full` / `encode` / `denoise,full`) & LAN group for Qwen/FLUX.3 Split TE+DiT |
 | `QI_TTS_IDLE_UNLOAD_SEC` / `TTS_MODELS_DIR` / `TTS_DEVICE` | Qwen3-TTS (`tts-server`) | Idle unload timeout (default `180s`), local weights dir (`models/qwen3-tts`), and backend (`cuda`/`metal`/`cpu`/`auto`) |
 
@@ -438,8 +487,8 @@ bun run worker
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/v1/images/generations` | `POST` | Multi-engine T2I (`qwen-image-2.1-*` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`), multi-ref edit, ControlNet, runtime LoRA (`lora_path`/`lora_scale`), inline SR (`sr_scale`/`sr_creativity`), SSE progress |
-| `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing (Qwen / FLUX.3 / H3-Image) |
+| `/v1/images/generations` | `POST` | Multi-engine T2I (`qwen-image-2.1-*` / `ideogram-4.6` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`), multi-ref edit, ControlNet, runtime LoRA (`lora_path`/`lora_scale`), inline SR (`sr_scale`/`sr_creativity`), SSE progress |
+| `/v1/images/edits` | `POST` | Multipart 1–10 reference image editing (Qwen / Ideogram 4.6 / FLUX.3 / H3-Image) |
 | `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1-step native detail refinement (`×1`) & HD upscaling (`×2`/`×4`), model-agnostic with automatic Before/After linkage |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan smart cutout (~165 ms) |
 | `/v1/loras` | `GET` | List hot-loadable `.safetensors` LoRAs discovered under `models/loras/` |
@@ -459,7 +508,7 @@ bun run worker
 git submodule update --init --recursive
 
 # 1. Build C++17 Vulkan image & super-resolution engines (MSVC Release on Windows; Ninja/Make on macOS & Linux)
-for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
+for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan ideogram-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
   cmake -S "$eng/src" -B "$eng/build" -DCMAKE_BUILD_TYPE=Release
   cmake --build "$eng/build" --config Release -j
 done

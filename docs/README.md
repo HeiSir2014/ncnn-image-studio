@@ -1,6 +1,6 @@
 # ncnn-image-studio 工程与技术文档索引
 
-本目录记录了 `ncnn-image-studio` 多模型图像与音画同步视频工作台（Qwen-Image-2.1 / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / BiRefNet）的系统架构、量化加速方案、异构多模型集群调度、基准测试与综合评测报告。
+本目录记录了 `ncnn-image-studio` 多模型图像、超分、音画同步视频与语音工作台（Qwen-Image-2.1 / Ideogram 4.6 / FLUX.3 Klein / Z-Image-Turbo / MiniMax H3-Image / MiniMax H3-Video / Kandinsky-SR / Qwen3-TTS / BiRefNet）的系统架构、量化加速方案、异构多模型集群调度、基准测试与综合评测报告。
 
 ## 文档导航
 
@@ -24,21 +24,31 @@ ncnn-image-studio/
 ├── .env.example                    # 环境变量配置模板（单机 / 网关 / Worker / Encode→Denoise / 缓存 / 抠图）
 ├── .github/workflows/release.yml   # Windows / Linux / macOS arm64 三端原生库自动编译发布 CI
 ├── docs/                           # 架构设计、量化方案、评测报告与工程技术文档
-├── bin/                            # 统一运行时原生引擎目录（qwenimage_c / zimage_c / h3image_c / h3-ncnn-vulkan）
+├── bin/                            # 统一运行时原生引擎目录（qwenimage_c / flux3_c / ideogram_c / zimage_c / h3image_c / kandinsky-sr / h3-ncnn-vulkan / tts-server）
 ├── qwenimage-ncnn-vulkan/          # Git Submodule：Qwen-Image-2.1 + BiRefNet C++ Vulkan 引擎
+├── flux3-ncnn-vulkan/              # Git Submodule：FLUX.3 Klein 5.6B C++ Vulkan 引擎
+├── ideogram-ncnn-vulkan/           # Git Submodule：Ideogram 4.6 Q8_SQ C++ Vulkan 引擎
+├── h3image-ncnn-vulkan/            # Git Submodule：MiniMax H3-Image 2K C++ Vulkan 引擎
+├── h3-ncnn-vulkan/                 # Git Submodule：MiniMax H3-Video + RelayVSR 2x C++ Vulkan 引擎
+├── zimage-ncnn-vulkan/             # Git Submodule：Z-Image-Turbo C++ Vulkan 引擎
+├── kandinsky-sr-ncnn-vulkan/       # Kandinsky-ImageSR-2.0-Flash 2B 1 步超分 C++ Vulkan 引擎
+├── qwen3-tts-candle/               # Git Submodule：纯 Rust Qwen3-TTS 语音合成与克隆引擎
 ├── server/                         # 服务层：Bun + TypeScript + Rust (napi-rs) + Studio WebUI
-│   ├── native/                     # Rust napi-rs 插件（统一封装 Qwen / Z-Image / H3-Image / Cutout C ABI）
+│   ├── native/                     # Rust napi-rs 插件（统一封装 Qwen / FLUX.3 / Ideogram / Z-Image / H3-Image / Cutout C ABI 与静态 Opus/MP3）
 │   ├── src/
 │   │   ├── cluster/                # Gateway WorkerHub + WorkerAgent（异构多模型调度、视频协议、Encode→Denoise）
-│   │   ├── engines/                # QwenDriver / ZImageDriver / H3ImageDriver / H3VideoRunner / EngineRegistry
-│   │   └── routes/                 # /v1/images/generations、/v1/images/edits、/v1/videos/*、/v1/images/cutout
-│   └── ui/                         # 零构建 Studio WebUI（创作 + 视频工坊 + 抠图 + 看板 + 节点监控）
+│   │   ├── engines/                # Qwen / FLUX.3 / Ideogram / ZImage / H3Image / Kandinsky-SR / H3Video / Qwen3-TTS 驱动
+│   │   └── routes/                 # /v1/images/*、/v1/videos/*、/v1/audio/*、/v1/faces/*、/v1/vision/*
+│   └── ui/                         # Studio WebUI（创作 + 视频工坊 + 语音工坊 + 人脸库 + 抠图 + 节点监控）
 └── tools/
     ├── qwenimage-convert/          # 原生 Rust ComfyUI -> ncnn 转换器（Qwen-Image-2.1）
-    ├── qwenimage-quantize/         # 流式离线量化工具（Q8_0 / Dynamic Q4 + 离线 LoRA 融合）
+    ├── qwenimage-quantize/         # 流式离线量化工具（Q8_SQ / Dynamic Q4_SQ + 离线 LoRA 融合）
+    ├── flux3-convert/              # 原生 Rust safetensors -> ncnn 转换器（FLUX.3 Klein）
+    ├── ideogram-convert/           # 原生 Rust safetensors -> ncnn 转换器（Ideogram 4.6 Q8_SQ）
+    ├── kandinsky-sr-convert/       # 原生 Rust safetensors -> ncnn 转换器（Kandinsky-ImageSR-2.0-Flash）
     ├── zimage-convert/             # 原生 Rust ComfyUI -> ncnn 转换器（Z-Image-Turbo）
-    ├── h3image-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Image）
-    └── h3video-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Video）
+    ├── h3image-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Image Pure Q8_SQ / Q4_SQ）
+    └── h3video-convert/            # 原生 Rust ComfyUI -> ncnn 转换器（MiniMax H3-Video Direct Q8_SQ / Q4_SQ）
 ```
 
 ## 核心设计原则

@@ -17,11 +17,14 @@ export interface WorkflowAdviceItem {
 export function getRefTagSyntax(modelId: string, family?: string): (index1Based: number) => string {
   const id = modelId.toLowerCase();
   const fam = (family ?? "").toLowerCase();
+  if (fam === "ideogram" || id.includes("ideogram")) {
+    return (i) => `image ${i}`;
+  }
   if (fam === "h3image" || id.includes("h3-image") || id.includes("minimax")) {
-    return (i) => `<ref_image_${i - 1}>`;
+    return (i) => `<Picture ${i}>`;
   }
   if (fam === "flux3" || id.includes("flux")) {
-    return (i) => `<Picture ${i}>`;
+    return (i) => `<ref_image_${i - 1}>`;
   }
   return (i) => `<image${i}>`;
 }
@@ -63,7 +66,7 @@ export function computeWorkflowAdvice(params: {
       id: "zimage-no-edit",
       tone: "warn",
       title: "Z-Image 仅支持文生图",
-      detail: "已上传参考图，请切换到 Qwen-Image-2.1 Turbo 或 FLUX.3 进行参考图编辑。",
+      detail: "已上传参考图，请切换到 Qwen-Image-2.1 Turbo、Ideogram 4.6 或 FLUX.3 进行参考图编辑。",
       actionLabel: "切换 Qwen 2.1",
       actionPatch: { model: "qwen-image-2.1-turbo" },
     });
@@ -126,6 +129,15 @@ export function computeWorkflowAdvice(params: {
       tone: "tip",
       title: "FLUX.3 偏写实摄影 · 建议优先用 Qwen 2.1 生成二次元/插画",
       detail: "若继续用 FLUX.3，建议先点「AI 润色」自动补齐 2D 媒介锁死词防止变成真人 Cosplay。",
+    });
+  }
+
+  if (preset?.family === "ideogram" && trimmed.length >= 6 && !trimmed.startsWith("{")) {
+    tips.push({
+      id: "ideogram-json-caption",
+      tone: "tip",
+      title: "Ideogram 4.6 原生 JSON 排版模式 · 推荐点「AI 润色」",
+      detail: "DeepSeek Flash 会自动输出 Ideogram 官方单行结构化 JSON Caption（内置逐字排版与光影拆解），复杂海报与参考图重打光效果更稳。",
     });
   }
 

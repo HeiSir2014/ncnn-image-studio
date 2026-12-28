@@ -72,6 +72,12 @@ jobs:
           cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build -A x64
           cmake --build flux3-ncnn-vulkan/build --target flux3_c --config Release -j 4
 
+      - name: Build Ideogram 4.6 Engine (ideogram_c.dll)
+        shell: pwsh
+        run: |
+          cmake -S ideogram-ncnn-vulkan/src -B ideogram-ncnn-vulkan/build -A x64
+          cmake --build ideogram-ncnn-vulkan/build --target ideogram_c --config Release -j 4
+
       - name: Build Kandinsky-ImageSR-2.0-Flash Engine (kandinsky-sr-ncnn-vulkan.exe)
         shell: pwsh
         run: |
@@ -141,6 +147,7 @@ jobs:
           Copy-Item "zimage-ncnn-vulkan/build/Release/zimage_c.dll" "$stage/"
           Copy-Item "h3image-ncnn-vulkan/build/Release/h3image_c.dll" "$stage/"
           Copy-Item "flux3-ncnn-vulkan/build/Release/flux3_c.dll" "$stage/"
+          Copy-Item "ideogram-ncnn-vulkan/build/Release/ideogram_c.dll" "$stage/"
           Copy-Item "kandinsky-sr-ncnn-vulkan/build/Release/kandinsky-sr-ncnn-vulkan.exe" "$stage/"
           Copy-Item "h3-ncnn-vulkan/build/h3-ncnn-vulkan.exe" "$stage/"
           Copy-Item "qwen3-tts-candle/target/release/tts-server.exe" "$stage/"
@@ -194,6 +201,11 @@ jobs:
           cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build flux3-ncnn-vulkan/build --target flux3_c -j "$(nproc)"
 
+      - name: Build Ideogram 4.6 Engine (libideogram_c.so)
+        run: |
+          cmake -S ideogram-ncnn-vulkan/src -B ideogram-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build ideogram-ncnn-vulkan/build --target ideogram_c -j "$(nproc)"
+
       - name: Build Kandinsky-ImageSR-2.0-Flash Engine (kandinsky-sr-ncnn-vulkan)
         run: |
           cmake -S kandinsky-sr-ncnn-vulkan/src -B kandinsky-sr-ncnn-vulkan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -226,11 +238,12 @@ jobs:
           cp zimage-ncnn-vulkan/build/libzimage_c.so "$STAGE/"
           cp h3image-ncnn-vulkan/build/libh3image_c.so "$STAGE/"
           cp flux3-ncnn-vulkan/build/libflux3_c.so "$STAGE/"
+          cp ideogram-ncnn-vulkan/build/libideogram_c.so "$STAGE/"
           cp kandinsky-sr-ncnn-vulkan/build/kandinsky-sr-ncnn-vulkan "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.so "$STAGE/qwenimage_native.node"
-          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
+          strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/libideogram_c.so" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
           cp dist/ncnn-studio-worker-linux-x64 "$STAGE/ncnn-studio-worker"
           tar -czf dist/ncnn-image-studio-native-linux-x64.tar.gz -C "$STAGE" .
 
@@ -291,7 +304,7 @@ jobs:
         with:
           workspaces: server/native
 
-      - name: Build All 4 C++ Engines (arm64)
+      - name: Build All C++ Engines (arm64)
         run: |
           export VULKAN_SDK="$GITHUB_WORKSPACE/vulkansdk/macOS"
           COMMON_CMAKE_ARGS=(
@@ -317,6 +330,9 @@ jobs:
 
           cmake -S flux3-ncnn-vulkan/src -B flux3-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
           cmake --build flux3-ncnn-vulkan/build --target flux3_c -j "$NCPU"
+
+          cmake -S ideogram-ncnn-vulkan/src -B ideogram-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}"
+          cmake --build ideogram-ncnn-vulkan/build --target ideogram_c -j "$NCPU"
 
           cmake -S kandinsky-sr-ncnn-vulkan/src -B kandinsky-sr-ncnn-vulkan/build "${COMMON_CMAKE_ARGS[@]}" \
             -DMOLTENVK_LIB="$VULKAN_SDK/lib/MoltenVK.xcframework/macos-arm64_x86_64/libMoltenVK.a"
@@ -349,11 +365,12 @@ jobs:
           cp zimage-ncnn-vulkan/build/libzimage_c.dylib "$STAGE/"
           cp h3image-ncnn-vulkan/build/libh3image_c.dylib "$STAGE/"
           cp flux3-ncnn-vulkan/build/libflux3_c.dylib "$STAGE/"
+          cp ideogram-ncnn-vulkan/build/libideogram_c.dylib "$STAGE/"
           cp kandinsky-sr-ncnn-vulkan/build/kandinsky-sr-ncnn-vulkan "$STAGE/"
           cp h3-ncnn-vulkan/build/h3-ncnn-vulkan "$STAGE/"
           cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.dylib "$STAGE/qwenimage_native.node"
-          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
+          strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/libideogram_c.dylib" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
           cp dist/ncnn-studio-worker-darwin-arm64 "$STAGE/ncnn-studio-worker"
           tar -czf dist/ncnn-image-studio-native-darwin-arm64.tar.gz -C "$STAGE" .
 
@@ -514,6 +531,7 @@ jobs:
             echo "- \`zimage_c\` (Z-Image-Turbo)"
             echo "- \`h3image_c\` (MiniMax H3-Image with BF16/INT8 CoopMat)"
             echo "- \`flux3_c\` (FLUX.3 Klein 5.6B with W4A8 SWAR, INT8 SageAttention, TaylorSeer & 2K/4K pyramid)"
+            echo "- \`ideogram_c\` (Ideogram 4.6 Q8_SQ 12-step full-page bilingual typography, photorealistic T2I & Diff Snapback multi-ref editing)"
             echo "- \`kandinsky-sr-ncnn-vulkan\` (Kandinsky-ImageSR-2.0-Flash 2B 1-step refinement & 2x/4x super-resolution)"
             echo "- \`h3-ncnn-vulkan\` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + RelayVSR 2x + Spark/Spectral + 48kHz audio)"
             echo "- \`tts-server\` (Pure-Rust Qwen3-TTS Voice Studio engine: Windows CUDA, Linux CPU, macOS arm64 Metal)"

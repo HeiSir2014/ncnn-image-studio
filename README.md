@@ -85,8 +85,18 @@ https://github.com/user-attachments/assets/0e9bf0ef-e922-472a-8edd-f4bfd77d3f6c
 - **《雪夜问剑》（20 镜 60 秒原创仙侠短剧）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1H8kdzEEFx/) · [▶️ YouTube 高码率](https://youtu.be/KaniSNNxAP8) · [📂 剧本与复现脚本](docs/showcase/xianxia_60s.json)
 - **四题材电影级混剪 Showreel（24 秒 · 8 镜）**：[📺 Bilibili 高清](https://www.bilibili.com/video/BV1JYkdzjEU7/) · [▶️ YouTube 高码率](https://youtu.be/Yehbt8oLFCQ) · [📂 复现清单](docs/showcase/manifest.json)
 
+### 3. Ideogram 4.6：原生 `Q8_SQ` 全页中英数海报排版 & 多图无痕重打光编辑
+
+> **16 GB 显卡 100% 显存常驻（`8.08 GB` DiT，零换页） · 12 步 `3.21 s/step` · 无需 840 MB Magic Prompt LoRA**。配合 Studio 内置 **DeepSeek Flash 原生单行 JSON Caption 引擎**（T2I 输出 `compositional_deconstruction`、编辑输出 `instruction_caption`），在 `896×1344` 整页 80 字中英数双语排版实测中达成 **100% 零错字、零模糊、零多余乱码**，参考图场景迁移实现面部/服装/构图像素级锁人 + 物理级重打光：
+
+| 时尚杂志封面海报（`832×1248` · `79.1 s`） | 东方美学宣纸特刊（`896×1344` · `72.7 s` · 微型页脚全清晰） |
+| :---: | :---: |
+| <img src="docs/showcase/ideogram_01_fashion_poster.webp" alt="Ideogram 4.6 Fashion Poster" height="360" /> | <img src="docs/showcase/ideogram_02_zh_magazine.webp" alt="Ideogram 4.6 Chinese Editorial Magazine Cover" height="360" /> |
+| **80 字中英数科技海报（`896×1344` · `70.4 s` · 零错零乱码）** | **参考图场景迁移重打光（`768×1344` · `81.5 s` · Before → After）** |
+| <img src="docs/showcase/ideogram_03_zh_tech_poster.webp" alt="Ideogram 4.6 80-Char Bilingual Tech Poster" height="360" /> | <img src="docs/showcase/ideogram_04_edit_relight.webp" alt="Ideogram 4.6 Reference Image Relighting Edit" height="360" /> |
+
 <details>
-<summary><b>🖼️ 展开查看三大图像引擎实拍样张（H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo）</b></summary>
+<summary><b>🖼️ 展开查看其余三大图像引擎实拍样张（H3-Image 2K / Qwen-Image-2.1 / Z-Image-Turbo）</b></summary>
 
 #### MiniMax H3-Image（2K `1920×1088` Coarse-to-Fine + 2D Latent Upscaler）
 
@@ -131,7 +141,7 @@ bun start
 ### 方式 B：从 GitHub Releases 手动部署
 
 1. 前往 [Releases](https://github.com/HeiSir2014/ncnn-image-studio/releases) 下载对应平台的预编译包（如 `ncnn-image-studio-native-win32-x64.zip`）；
-2. 将压缩包内所有文件（`qwenimage_c.dll`、`flux3_c.dll`、`zimage_c.dll`、`h3image_c.dll`、`h3-ncnn-vulkan.exe`、`kandinsky-sr-ncnn-vulkan.exe`、`tts-server.exe`、`qwenimage_native.node` 等，Linux/macOS 为对应 `.so`/`.dylib`/无后缀二进制）解压到仓库根目录 `bin/`；
+2. 将压缩包内所有文件（`qwenimage_c.dll`、`flux3_c.dll`、`ideogram_c.dll`、`zimage_c.dll`、`h3image_c.dll`、`h3-ncnn-vulkan.exe`、`kandinsky-sr-ncnn-vulkan.exe`、`tts-server.exe`、`qwenimage_native.node` 等，Linux/macOS 为对应 `.so`/`.dylib`/无后缀二进制）解压到仓库根目录 `bin/`；
 3. 按下方「原始精度 `.safetensors` 纯 Rust 转换指南」将所需模型放入 `models/`，执行 `bun start` 即可自动识别所有可用引擎。
 
 ### 方式 C：🤖 一键复制 Prompt，让你的 AI Agent 自动搭环境并转换原始 `.safetensors`
@@ -145,6 +155,7 @@ bun start
 3. 原始精度 safetensors 转换（可选，我本地原始权重目录：<你的本地模型目录>）：
    - 如检测到 Qwen-Image-2.1 原始 safetensors（DiT / VAE / Qwen3-VL-8B），运行 `cargo run --release --manifest-path tools/qwenimage-convert/Cargo.toml -- --dit <dit> --vae <vae> --text-encoder <te> --dit-quant q4 --te-quant q4 --out models/qwenimage21-q4`（如有 4-Step LoRA 可加 `--lora <lora>:1.0`）。
    - 如检测到 FLUX.3 Image Klein 原始 safetensors 目录，运行 `cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- --src <flux3_src_dir> --out models/flux3-klein-q8sq --quant q8sq --te-quant q4`（8–12 GB 卡可用 `--quant q4sq`）。
+   - 如检测到 Ideogram 4.6 原始 safetensors 目录（含 DiT、Qwen3-VL-8B 与 Flux2 VAE，无需下载 Magic Prompt LoRA），运行 `cargo run --release --manifest-path tools/ideogram-convert/Cargo.toml -- --src <ideogram_src_dir> --out models/ideogram-4.6-q8sq --dit-quant q8sq --te-quant q4sq`（输出 `14.26 GB`，DiT 仅 `8.08 GB`）。
    - 如检测到 Kandinsky-ImageSR-2.0-Flash 2B 原始 safetensors 目录（含 `transformer/` 与 `vae/`），运行 `cargo run --release --manifest-path tools/kandinsky-sr-convert/Cargo.toml -- -i <ksr_src_dir> -o models/kandinsky-sr-2b-q8sq --quant q8sq`（约 5 秒输出 `2.3 GB`）。
    - 如检测到 MiniMax H3-Video 原始 safetensors（FL2VA / Ref2VA / Video VAE / Audio VAE），先运行 `cargo run --release --manifest-path tools/h3video-convert/Cargo.toml -- --fl2va <fl2va> --ref2va <ref2va> --video-vae <vvae> --audio-vae <avae> --h3image-dir models/h3image --dit-quant q4 --out models/h3-turbo8`（如有 Turbo/Pika LoRA 加 `--fl2va-lora` / `--ref2va-lora`），再用 `bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq` 离线烘焙原生 Q4_SQ (0=5) 权重。
    - 如检测到 RelayVSR 2x 的两个 safetensors，无需转换，直接复制到 `models/relayvsr/`。
@@ -167,11 +178,12 @@ models/
 ├── qwenimage21-q4-base-4step/                      # Qwen-Image-2.1 4-Step 主力生图
 ├── qwenimage21-q8-turbo/                           # Qwen-Image-2.1 8-Step Turbo（Q8_SQ / W8A8-INT8）
 ├── flux3-klein-q8sq/                               # FLUX.3 Klein 5.6B 高保真版（Q8_SQ DiT + Qwen3-VL-4B TE；小显存可用 flux3-klein-q4sq/）
+├── ideogram-4.6-q8sq/                              # Ideogram 4.6 全页中英排版与重打光编辑（14.26 GB：8.08 GB Q8_SQ DiT + Q4_SQ 13 层 TE + Flux2 VAE）
 ├── kandinsky-sr-2b-q8sq/                           # Kandinsky-ImageSR-2.0-Flash 2B 原生超分精修（Q8_SQ 仅 2.3 GB）
 ├── z-image-turbo/                                  # Z-Image-Turbo 9-Step 写实极速
-├── h3image-q4sq/                                   # MiniMax H3-Image 2K 生图（含共享 text_encoder / vision）
-├── h3-turbo8-q4sq/                                 # MiniMax H3-Video 8-Step 原生 Q4_SQ (0=5) 全模式
-├── h3-pika6-q4sq/                                  # MiniMax H3-Video Pika 6-Step 原生 Q4_SQ (0=5) Ref2VA 极速
+├── h3image-direct-q8sq/                            # MiniMax H3-Image 2K Pure Q8_SQ（18.74 GB DiT，含共享 text_encoder / vision；小显存可用 h3image-q4sq/）
+├── h3-turbo8-v12-q8sq/                             # MiniMax H3-Video 8-Step 双模式原生 Q8_SQ（fl2va v1.2 + ref2va v1.1；小显存可用 h3-turbo8-q4sq/）
+├── h3-pika6-direct-q8sq/                           # MiniMax H3-Video Pika 6-Step 原生 Q8_SQ / Q4_SQ Ref2VA 极速
 ├── relayvsr/                                       # RelayVSR 2x 原始 safetensors（无需转换，直接放入即可）
 │   ├── relayvsr_x2_lightx2v_int8_convrot.safetensors
 │   └── relayvsr_flash_vae_x2_fp32.safetensors
@@ -218,9 +230,16 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8 --export-q4sq models/h3-turbo8-q4sq
 # ③ RelayVSR 2x 无需转换：直接将两个官方 .safetensors 放入 models/relayvsr/ 即可由 Vulkan 引擎原生加载
 ```
 
-### 3. FLUX.3 Image Klein (5.6B) & Kandinsky-ImageSR-2.0-Flash (2B) 转换
+### 3. Ideogram 4.6、FLUX.3 Image Klein (5.6B) & Kandinsky-ImageSR-2.0-Flash (2B) 转换
 
 ```bash
+# Ideogram 4.6（BF16/FP8 原始 safetensors -> 14.26 GB：8.08 GB Q8_SQ DiT + 5.86 GB Q4_SQ Qwen3-VL-8B 13层 Tap + Flux2 VAE）
+# 无需下载 840 MB Magic Prompt LoRA（Studio 内置 DeepSeek Flash 自动生成官方结构化单行 JSON Caption）
+cargo run --release --manifest-path tools/ideogram-convert/Cargo.toml -- \
+  --src /path/to/ideogram-4.6-src \
+  --out models/ideogram-4.6-q8sq \
+  --dit-quant q8sq --te-quant q4sq
+
 # FLUX.3 Image Klein 5.6B（推荐 Q8_SQ 高写实保真；8–12 GB 显卡可选 --quant q4sq，约 3.8 GB DiT）
 cargo run --release --manifest-path tools/flux3-convert/Cargo.toml -- \
   --src /path/to/flux3-klein-src \
@@ -262,11 +281,12 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Qwen-Image 8-Step 1-Ref 编辑 (`1024×1024`, `v0.8.1`)** | `64.54 s` (冷) / `~53 s` (热态驱逐), `1,601 ms/step` | **`29.71 s` (冷) / `13.36 s` (热态 L1)**（`1,165 ms/step`，Prefill `1.05s`） | **`2.17×` (冷) / `4.0×` (热)** | `Q4_SQ` TE (`4.61 GB`) 全常驻零驱逐 | 暗场 **`28.58 dB` / `0.868`**（`ΔYAVG < 0.6%`） |
 | **Qwen-Image 8-Step Turbo 4-bit (`1024×1024`)** | `16.68 s` (`1,707 ms/step`, Q4_1) | **`12.11 s`** (`1,181 ms/step`, `q4-sq`) | **`1.45×`** (vs Q4) / **`1.79×`** (vs Q8) | `4.42 → 3.84 GB` | **`0.9376` / `26.77 dB`**（反超 Q4_1） |
 | **Qwen-Image 4-Step Base (`1024×1024`)** | `~7.2 s` (`1,800 ms/step`, Q4_1) | **`~4.3 s`** (`1,052 ms/step`, `q8-sq`) | **`1.68×`** | 8.8 GB 100% 常驻 | 手部/细节优于原版 Q4_1 |
-| **MiniMax H3-Video (`960×544 56f 8-step`)** | `85.78 s` (`11.82 s/step`, Q4_1) | **`59.93 s`** (`7.83–8.48 s/step`, `Q4_SQ`) | **`1.43× – 1.51×`** | DiT VRAM **`14,386 → 11,993 MiB`** (**-2.34 GB**) | 离线零加载开销（`28.87s`） |
+| **MiniMax H3-Video (`960×544 56f 8-step`)** | `85.78 s` (`11.82 s/step`, Q4_1) | **`59.93 s`** (`Q4_SQ` 100% 常驻) / **`35.9–37.7 s` DiT** (`4.86–4.99 s/step`, 直转 `Q8_SQ` + 块内常驻 Paged 留存) | **`1.43× – 2.37×`** | `Q4_SQ` DiT `11,993 MiB` (**-2.34 GB**)；`Q8_SQ` 块内常驻提速 `-16%` (`PSNR=inf`) | 直转 `Q8_SQ` 消除旧版二次量化误差，支持 `fl2va v1.2 + ref2va v1.1` |
 | **MiniMax H3-Video 1080P (`1792×1024 73f Pika 6-step + RelayVSR 2x`)** | ComfyUI `--sage`: `103.46 s`（早期 `h3-ncnn-vulkan` 纯 GPU `68.05 s`） | **全链路 `~50.5 s`（纯 GPU `31.0 s`**：DiT `16.76 s` + Video VAE `7.9 s` + Wan `2.66 s` + Flash 2x `3.79 s`，开启 `--spectral on --spark 0.2`） | **反超 ComfyUI `2.05×`（纯 GPU `2.20×` 提速）** | DiT VRAM 仅 **`11.0 GiB`**（`0 PCIe` 交换；124f 仅 `11.5 GiB`） | Wan / QuantGemm 优化比特级 `PSNR inf`；720p Spark `1.81×` 零漂移 |
 | **Codec-Native H3 CTU / GOP I/B (`768×448 90f 8-step`)** | 全密度基线：`45.62s` (静态) / `48.00s` (奔马) | **`35.64 s`** (`--codec-skip 0.70`, 跳过步 `2.92s`) / **`34.41 s`** (`--codec-gop 4`, Stage-1 `2.70s`) | **单步 `1.86×` / `2.11×` · 总计 `1.40×`** | **零额外显存**（24ms 合成 13 帧双向 MV B 帧） | 零块效应、零多腿鬼影、高速跟拍锐利 |
 | **Codec-Native H3 分钟级真 1080P (`20s` / `2m 1920×1088`)** | 传统单窗：OOM 无法运行 | **20s (`1920×1088` 481f)** 单 GOP `38.2s`；**真 2 分钟 1080P (`120.625s` 2,895f)** 85 GOP 单窗恒定 `33.3–36.0s` | **显存 $O(T^2) \to O(1)$** | **DiT 恒定 `11,170 MiB`**；Chunked VSR `~6.8 GB`；Audio `284 MiB` | Dual-Slot DPB + A3 动作后锁定：0 循环、人脸 100% 锐利、2 分钟首尾闭环 |
-| **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`W4A8-INT8`) | **`1.57× – 1.66×`** | 11.72 → 9.99 GB | 需配合 SmoothQuant 校准 |
+| **MiniMax H3-Image 2K (`1920×1088 6-step`)** | `17.54 s` (Q4_1) | **`10.54 – 11.16 s`** (`Direct Q4_SQ`) / **`11.66 – 13.76 s`** (`Pure Q8_SQ`) | **`1.57× – 1.66×`** | `9.99 GB` (`Q4_SQ`) / `18.74 GB` (`Pure Q8_SQ`) | 真 INT8 直转 `Pure Q8_SQ` 彻底修复 4-bit FFN 小脸/眼睛畸变 |
+| **Ideogram 4.6 (`832×1248` / `896×1344` / `768×1344` 12-step)** | 上游 BF16 `~33.1 GB`（16 GB 卡无法常驻） | **`40.1 s` DiT（`3.21 s/step` · VAE `1.36 s`）**；80 字双语海报全链路 **`70.4 s`**；参考图重打光编辑 **`81.5 s`**（`ideogram_c.dll` FFI） | **`W8A8-INT8` CoopMat 零换页** | DiT 仅 **`8.08 GB`**（`Q8_SQ` 100% 显存常驻，总盘占 `14.26 GB`） | 80 字中英数海报 **100% 零错字零乱码**；参考图重打光面部/衣着像素级一致 |
 | **FLUX.3 Klein 5.6B (`1024×1024 12-step`)** | `112.0 s` (初版 16s) | **`9.60 s`** (RTX 3060 · `W4A8` + `SageAttention` + `TaylorSeer`) | **`11.67×`** | DiT `3.8 GB` (`Q4_SQ`) / `5.8 GB` (`Q8_SQ`) | `24.69 dB`（1:1 零塑料感 · 支持 2K/4K 金字塔） |
 | **Kandinsky-ImageSR-2.0-Flash 2B (`1-step`)** | BF16 `4.04 GB` (`3.88 GB` DiT + `160 MB` VAE) | **RTX 3060 12G `2MP (1152×1728) ×1` DiT `8.00 s`（冷态全链路 `33.7 s`）**；**Apple M4 `736×1280 ×1` `19.0 s` / `×2 (3.77MP)` `77.9 s`** | **`W8A8-INT8` CoopMat + $O(N)$ NA2D** | 模型仅 **`2.3 GB`**（`Q8_SQ`），`8MP (2304×3456)` 零 OOM | **`avg_cos = 0.99994`** + 5 层小波校色（零偏色/零接缝） |
 | **Z-Image-Turbo (`1024×1024 9-step`)** | `W8A16` (Q8_0) | `W8A8-INT8` (`ZIMAGE_W8A8_INT8=1`) | 暖态 DiT **~2×** | 显存不变 | `0.9205` / `23.82 dB`（未校准） |
@@ -291,14 +311,42 @@ cargo run --release --manifest-path tools/zimage-convert/Cargo.toml -- --help
 | **Z-Image-Turbo** | ~20.6 GB | **9.19 GB** (`Q8_0`) | **-55%** | 100% 显存常驻，支持至 **4MP (`2048×2048`)** |
 | **MiniMax H3-Image** | 93.46 ~ 119.57 GB | **31.67 GB**（`Q4_SQ` DiT 仅 `9.99 GB`） | **-66% ~ -74%** | 100% 显存常驻（`0 MiB` 分页） |
 | **FLUX.3 Klein (5.6B)** | ~20.4 GB (FP8+BF16) | **~6.2 GB** (`Q4_SQ` DiT `3.8 GB`) / **~8.2 GB** (`Q8_SQ` DiT `5.8 GB`) | **-60% ~ -70%** | **8–12 GB 显卡 100% 常驻**，支持 1K/2K/4K 与 TE/DiT 拆分 |
+| **Ideogram 4.6** | ~33.1 GB (BF16 DiT + Qwen3-VL-8B + Flux2 VAE) | **14.26 GB**（`Q8_SQ` DiT `8.08 GB` + `Q4_SQ` 13 层 TE `5.86 GB` + VAE `0.32 GB`） | **-57%** | **16 GB 显卡 100% 常驻（`0 MiB` 分页）**，无需 840 MB Magic Prompt LoRA |
 | **Kandinsky-ImageSR-2.0-Flash (2B)** | 4.04 GB (BF16 DiT + FLUX.1 VAE) | **2.30 GB**（`Q8_SQ` DiT `2.14 GB` + FP16 VAE `160 MB`） | **-43%** | **8 GB 独显 / 16 GB Mac 零换页**，`8MP` 线性显存零 OOM |
 | **MiniMax H3-Video** | ~206 GB | **24.29 GB** 增量（`Q4_SQ` DiT `9.99 GB`，Video VAE `1.47 GB`） | **-87%** | **T2VA / FL2VA / Ref2VA 均 `0 MiB` 磁盘分页** |
 
 ---
 
+## 🎨 Ideogram 4.6 零 Python 引擎与全页中英排版实战指南
+
+独立纯 C++17/Vulkan 子模块 [`ideogram-ncnn-vulkan`](https://github.com/HeiSir2014/ideogram-ncnn-vulkan) 将 Ideogram 4.6 的 **34 层 `Q8_SQ` DiT（`8.08 GB` 全驻留）+ Qwen3-VL-8B 13 层多尺度 Tap（`Q4_SQ` `5.86 GB`）+ Flux2 16× VAE + 纯 C++17 `Diff Snapback`** 封装为与 Studio 统一 `qi_*` 线协议兼容的 `ideogram_c.dll` / `libideogram_c.so` / `libideogram_c.dylib`。
+
+- **为什么 Ideogram 4.6 的整页中文小字如此锐利**：相比 32× 空间压缩引擎，Ideogram 4.6 采用 **16× Flux2 空间步长（4× latent token 密度）** + 34 层 `Q8_SQ` 无损 8-bit 权重；在 `896×1344` 三引擎（Qwen-2.1-Turbo / H3-Image / Ideogram 4.6）中文全页排版对比测试中，Ideogram 4.6 在宣纸杂志微型页脚（`第 46 期 定价 ¥68.00 ISSN 2026-0460`）与 80 字中英数深色科技卡片海报中均达成 **100% 零错字、零模糊、零凭空乱码**。
+- **DeepSeek Flash 原生单行 JSON Caption（零额外显存替代 840 MB Magic Prompt LoRA）**：Studio 提示词优化器已内置 Ideogram 4.6 官方 JSON Schema——文生图自动生成 `{"caption","compositional_deconstruction","lighting","style",...}`，多图编辑自动使用 `image 1`/`image 2` 标签生成 `{"instruction_caption",...}`，并自动剥离官方会引起画幅/边框污染的 `aspect_ratio`/`target_canvas`/`bbox` 字段。在 Studio 中选中 `ideogram-4.6` 后点击一次 **「AI 润色」** 即可直接释放全部排版与构图实力。
+- **纯 C++17 `Diff Snapback` 无痕编辑保真**：命令行传 `--snapback`（或在 Studio 服务端设 `IDEOGRAM_SNAPBACK=1`），可在局部编辑后基于差值掩膜将未改动背景像素平滑回贴至原图，兼顾重打光自然度与非编辑区像素级一致。
+
+```bash
+# 独立原生 CLI（文生图 12 步，支持 Windows 原生 UTF-8 中文提示词）
+bin/ideogram-ncnn-vulkan -m models/ideogram-4.6-q8sq \
+  -p '{"caption":"极简高级中文杂志封面..."}' -s 896,1344 -l 12 -r 42 -o poster.png
+
+# 独立原生 CLI（参考图无痕重打光编辑 + 可选 --snapback）
+bin/ideogram-ncnn-vulkan -m models/ideogram-4.6-q8sq \
+  -i ref_person.png -p '{"instruction_caption":"Keep the exact woman from image 1 and relocate her into a sunlit vintage wooden bookstore..."}' \
+  -s 768,1344 -l 12 -r 42 -o edit_bookstore.png
+
+# Studio OpenAI 兼容 API（与 Qwen / FLUX.3 / H3-Image 统一接口）
+curl -s http://127.0.0.1:8787/v1/images/generations \
+  -H "Authorization: Bearer $AGI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"ideogram-4.6","prompt":"现代极简中英文科技发布会海报...","size":"896x1344"}'
+```
+
+---
+
 ## ✨ Kandinsky-ImageSR-2.0-Flash (2B) 原生超分与原地精修指南（全模型通用）
 
-内置纯 C++17/Vulkan 超分引擎 [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/)，将 **47 层 Flash DiT + `31×31` 滑窗 Neighborhood FlashAttention（$O(N)$ 线性显存）+ 4 子图零 WDDM TDR 拆分 + 边界感知 Hann Tiled FLUX.1 16ch VAE + 5 层小波校色** 打包进单个零 Python 原生二进制，**适配 Studio 内全部生图模型**（`Qwen-Image-2.1` / `FLUX.3 Klein` / `Z-Image-Turbo` / `MiniMax H3-Image`）及任意外部照片。
+内置纯 C++17/Vulkan 超分引擎 [`kandinsky-sr-ncnn-vulkan/`](kandinsky-sr-ncnn-vulkan/)，将 **47 层 Flash DiT + `31×31` 滑窗 Neighborhood FlashAttention（$O(N)$ 线性显存）+ 4 子图零 WDDM TDR 拆分 + 边界感知 Hann Tiled FLUX.1 16ch VAE + 5 层小波校色** 打包进单个零 Python 原生二进制，**适配 Studio 内全部生图模型**（`Qwen-Image-2.1` / `Ideogram 4.6` / `FLUX.3 Klein` / `Z-Image-Turbo` / `MiniMax H3-Image`）及任意外部照片。
 
 ### 1. 参数调优速查（`scale` 与 `creativity`）
 
@@ -340,8 +388,8 @@ curl -s http://127.0.0.1:8787/v1/images/upscale \
 | 显卡档位 | 图像生成推荐方案 | 视频生成（H3-Video）推荐方案 | 关键调优参数 |
 | :--- | :--- | :--- | :--- |
 | **8 GB 独显**（RTX 3060 / 4060） | `Qwen-Image dynamic-q4-sq` (`3.84 GB`) + `FLUX.3 Klein q4-sq` + `Z-Image-Turbo` + `Kandinsky-SR 2B` (`2.3 GB`) | `480×288` ~ `640×384`, 49f, `h3-turbo4` (4步) | `QI_IDLE_UNLOAD_SEC=60`、`--vram-budget 7200`、`--kv-cache-mib 2048` |
-| **12 GB 独显**（RTX 3060 12G / 4070） | `Qwen-Image q4-sq / q8-sq` + `FLUX.3 Klein q8-sq`（推荐搭配局域网 TE 拆分）+ `Kandinsky-SR 2B`（至 `8MP` 零 OOM） | `768×448` ~ `832×480`, 56f, `h3-turbo8` (`Q4_SQ`) | `--vram-budget 11200`、`--draft-scale 0.5 --draft-steps 4`、`--rough-mode 2` |
-| **16 GB 独显**（RTX 4070 Ti SUPER / 4080 / 5070 Ti / RX 9060 XT） | **全引擎 100% 常驻**：`Qwen q8-sq` (4步 4.3s) + `FLUX.3 Klein` + `H3-Image 2K` + `Z-Image 4MP` + `Kandinsky-SR 2B` | **1080P 直出黄金配方**：`896×512 → 1792×1024`（`Pika 6-Step` 或 `原生 8-Step` + `RelayVSR 2x`），`0 PCIe` 交换 | `h3-pika6-q4sq` DiT 仅 `11.0–11.5 GiB`（73f 热态 `~74.4s`，124f 批渲染 `124s/镜`），建议 `--vram-budget 14200` |
+| **12 GB 独显**（RTX 3060 12G / 4070） | `Qwen-Image q4-sq / q8-sq` + `Ideogram 4.6 Q8_SQ` (`8.08 GB` DiT) + `FLUX.3 Klein q8-sq`（推荐搭配局域网 TE 拆分）+ `Kandinsky-SR 2B`（至 `8MP` 零 OOM） | `768×448` ~ `832×480`, 56f, `h3-turbo8` (`Q4_SQ`) | `--vram-budget 11200`、`--draft-scale 0.5 --draft-steps 4`、`--rough-mode 2` |
+| **16 GB 独显**（RTX 4070 Ti SUPER / 4080 / 5070 Ti / RX 9060 XT） | **全引擎 100% 常驻**：`Qwen q8-sq` (4步 4.3s) + `Ideogram 4.6 Q8_SQ` (全页排版/编辑) + `FLUX.3 Klein` + `H3-Image 2K Pure Q8_SQ` + `Z-Image 4MP` + `Kandinsky-SR 2B` | **1080P 直出黄金配方**：`896×512 → 1792×1024`（`Pika 6-Step` 或 `原生 8-Step` + `RelayVSR 2x`），`0 PCIe` 交换 | `h3-pika6-q4sq` DiT 仅 `11.0–11.5 GiB`（73f 热态 `~74.4s`，124f 批渲染 `124s/镜`），建议 `--vram-budget 14200` |
 | **24 GB+ 独显**（RTX 3090 / 4090 / 5090） | 全引擎 `q8-sq` / `BF16` 全开，`batch > 1` 并发 | 原生 `1280×704` ~ `1344×768` 121f（5 秒+）100% 常驻直出 | `--kv-cache-mib 8192`、`--rough-mode 0`（全精度无跳过） |
 | **Apple Silicon (16~64 GB 统一内存)** | `Qwen-Image` / `FLUX.3` / `Kandinsky-SR 2B`（`×1` `19s`）/ `Z-Image`（Metal → MoltenVK）；极适合充当局域网 `encode` 文本编码节点 | 32 GB+ 统一内存可流畅运行 `h3-turbo8` (`Q4_SQ`) | 推荐设为 `QI_WORKER_ROLES=encode,full` 接入 Gateway 与 12 GB 独显协同（见下节集群配置） |
 
@@ -414,6 +462,7 @@ bin/h3-ncnn-vulkan -m models/h3-turbo8-q4sq -t t2va \
 | `QI_LORA_DIR` | Qwen-Image / Studio | 自定义运行时 LoRA 目录（默认 `models/loras`，由 `GET /v1/loras` 自动扫描注册） |
 | `QI_UPSCALE_BIN_PATH` / `QI_UPSCALE_MODEL_DIR` | Kandinsky-SR 2B | 超分二进制路径（默认 `bin/kandinsky-sr-ncnn-vulkan[.exe]`）与 `Q8_SQ` 权重目录（默认 `models/kandinsky-sr-2b-q8sq`） |
 | `FLUX3_C_DLL_PATH` | FLUX.3 Klein | 手动指定 `flux3_c` 动态库路径（默认自动探测 `bin/` 与子模块编译目录） |
+| `IDEOGRAM_C_DLL_PATH` / `IDEOGRAM_SNAPBACK` | Ideogram 4.6 | 手动指定 `ideogram_c` 动态库路径；设为 `IDEOGRAM_SNAPBACK=1` 时开启纯 C++17 差值掩膜 `Diff Snapback` 像素回贴保真 |
 | `QI_WORKER_ROLES` / `QI_WORKER_LAN_GROUP` | 分布式集群 | 设置节点角色（`full` / `encode` / `denoise,full`）与局域网组标签，开启 Qwen / FLUX.3 跨机 TE+DiT 流水线拆分 |
 | `QI_TTS_IDLE_UNLOAD_SEC` | Qwen3-TTS (`tts-server`) | TTS 空闲自动退出释放 CUDA/Metal 显存秒数（默认 `180`） |
 | `TTS_MODELS_DIR` / `TTS_DEVICE` | Qwen3-TTS | 本地权重目录（默认自动探测 `models/qwen3-tts` 与子模块目录）与设备（`cuda`/`metal`/`cpu`/`auto`） |
@@ -530,8 +579,8 @@ bun run worker
 
 | 端点 | 方法 | 用途 |
 | :--- | :---: | :--- |
-| `/v1/images/generations` | `POST` | 多模型文生图（`qwen-image-2.1-*` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`）/ 多图编辑 / ControlNet / 运行时 LoRA（`lora_path`/`lora_scale`）/ 后置精修（`sr_scale`/`sr_creativity`）/ SSE |
-| `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图编辑（支持 Qwen / FLUX.3 / H3-Image） |
+| `/v1/images/generations` | `POST` | 多模型文生图（`qwen-image-2.1-*` / `ideogram-4.6` / `flux3-klein*` / `z-image-turbo` / `minimax-h3-image`）/ 多图编辑 / ControlNet / 运行时 LoRA（`lora_path`/`lora_scale`）/ 后置精修（`sr_scale`/`sr_creativity`）/ SSE |
+| `/v1/images/edits` | `POST` | Multipart 上传 1–10 张参考图编辑（支持 Qwen / Ideogram 4.6 / FLUX.3 / H3-Image） |
 | `/v1/images/upscale` | `POST` | Kandinsky-ImageSR-2.0-Flash (2B `Q8_SQ`) 1 步细节精修（`×1` 去塑料感）与超清放大（`×2`/`×4`，适配全模型，自动保留原图拉帘对比） |
 | `/v1/images/cutout` | `POST` | BiRefNet_dynamic Vulkan 智能抠图（~165 ms） |
 | `/v1/loras` | `GET` | 扫描并返回 `models/loras/` 下可用 LoRA 清单与推荐权重 |
@@ -550,7 +599,7 @@ bun run worker
 git submodule update --init --recursive
 
 # 1. 编译 C++17 Vulkan 图像与超分引擎（Windows 用 MSVC Release；macOS / Linux 用默认 Ninja / Make）
-for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
+for eng in qwenimage-ncnn-vulkan flux3-ncnn-vulkan ideogram-ncnn-vulkan zimage-ncnn-vulkan h3image-ncnn-vulkan kandinsky-sr-ncnn-vulkan; do
   cmake -S "$eng/src" -B "$eng/build" -DCMAKE_BUILD_TYPE=Release
   cmake --build "$eng/build" --config Release -j
 done
