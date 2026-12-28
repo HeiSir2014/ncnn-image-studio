@@ -252,10 +252,12 @@ export function SplitCompareStage({
     if (e.pointerType === "touch") {
       lastTouchTimeRef.current = Date.now();
     }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // synthetic pointer events may not support capture
+    if (e.pointerType !== "touch" || zoomRef.current > 1.01 || pointersRef.current.size >= 1) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // synthetic pointer events may not support capture
+      }
     }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -342,6 +344,11 @@ export function SplitCompareStage({
       if (dx > 5 && dx >= dy * 0.8) {
         sp.mode = "split";
         setDraggingSplit(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // synthetic pointer events may not support capture
+        }
         updateSplitFromClientX(e.clientX);
       }
       return;
@@ -440,7 +447,9 @@ export function SplitCompareStage({
       onPointerUp={onStagePointerUp}
       onPointerCancel={onStagePointerCancel}
       onDoubleClick={onStageDoubleClick}
-      className={`relative touch-none select-none overflow-hidden rounded-lg ${
+      className={`relative select-none overflow-hidden rounded-lg ${
+        zoom > 1.01 || pinching || draggingSplit ? "touch-none" : "touch-pan-y"
+      } ${
         draggingSplit
           ? "cursor-ew-resize"
           : zoom > 1.01

@@ -93,7 +93,7 @@ export function ModalDialog({
           </button>
         </div>
       </div>
-      <div className="safe-bottom min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)]">{children}</div>
+      <div className="safe-bottom min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--bg-canvas)]">{children}</div>
     </dialog>
   );
 }

@@ -66,6 +66,23 @@ const BACKDROP_STYLES: Record<BackdropTone, string> = {
   checker: "bg-checker",
 };
 
+const SOURCE_LABELS: Record<HistoryRecord["source"], string> = {
+  studio: "工作台",
+  openai_gen: "API 文生图",
+  openai_edit: "API 编辑",
+  upscale: "超分精修",
+  cutout: "智能抠图",
+  video: "视频工坊",
+  tts: "语音工坊",
+};
+
+function formatLightboxTimestamp(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return "-";
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export function LightboxModal({
   record,
   currentIndex,
@@ -86,6 +103,7 @@ export function LightboxModal({
   const seenSrDoneIdRef = useRef<string | null>(null);
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedNegPrompt, setCopiedNegPrompt] = useState(false);
   const [immersive, setImmersive] = useState(false);
   const [compareRefIdx, setCompareRefIdx] = useState<number | null>(null);
   const [showRawRef, setShowRawRef] = useState(false);
@@ -279,6 +297,13 @@ export function LightboxModal({
         ? `/files/refs/${record.refFiles[compareRefIdx]}`
         : null;
   const activeSeed = record.items[safeIdx]?.seed ?? record.seed;
+  const activeTimings = record.items[safeIdx]?.timings ?? record.timings;
+  const activeWorkerId = record.items[safeIdx]?.workerId ?? record.workerId;
+  const activeBackend = record.items[safeIdx]?.backend ?? record.backend;
+  const activeBatchCount = Math.max(record.batch || 0, record.files.length || 0, 1);
+  const activeRefCount = Math.max(record.refCount || 0, record.refFiles.length || 0);
+  const isSuspiciousOneStep =
+    record.steps === 1 && record.source !== "upscale" && record.source !== "cutout" && record.source !== "tts";
 
   const currentSrActive = srState.activeItem;
 
@@ -320,7 +345,7 @@ export function LightboxModal({
         onClose();
       }}
       title={record.source === "upscale" ? "超分作品详情" : "作品检视与血缘追踪"}
-      subtitle={`${record.model}${formatRecordDimensionMeta(record) ? ` · ${formatRecordDimensionMeta(record)}` : ""}${record.seed ? ` · Seed ${record.seed}` : ""}`}
+      subtitle={`${record.model}${formatRecordDimensionMeta(record) ? ` · ${formatRecordDimensionMeta(record)}` : ""}${record.steps != null && record.steps > 0 ? ` · ${record.steps}步` : ""}${activeSeed ? ` · Seed ${activeSeed}` : ""}`}
       widthClass="w-[min(95vw,1180px)]"
       headerExtra={
         <div className="flex items-center gap-1.5">
@@ -491,7 +516,9 @@ export function LightboxModal({
             ref={stageBoxRef}
             data-testid="lightbox-stage"
             data-zoom={zoom.toFixed(2)}
-            className="relative flex h-[44dvh] min-h-[300px] flex-1 touch-none select-none items-center justify-center overflow-hidden p-3 sm:h-[52dvh] sm:p-4 lg:h-auto lg:min-h-[460px]"
+            className={`relative flex h-[44dvh] min-h-[300px] flex-1 select-none items-center justify-center overflow-hidden p-3 sm:h-[52dvh] sm:p-4 lg:h-auto lg:min-h-[460px] ${
+              zoom > 1.01 || pinching || swipePhase === "dragging" ? "touch-none" : "touch-pan-y"
+            }`}
             onDoubleClick={(e) => {
               if (compareBeforeUrl) return;
               if ((e.target as HTMLElement).closest("button")) return;
@@ -521,10 +548,14 @@ export function LightboxModal({
               if (e.pointerType === "touch") {
                 lastTouchTimeRef.current = Date.now();
               }
-              try {
-                e.currentTarget.setPointerCapture(e.pointerId);
-              } catch {
-                // synthetic pointer events may not support capture
+              // Allow native vertical scroll on mobile when 1-finger touching at 1x zoom;
+              // only capture pointer immediately for mouse/pen, zoomed pan, or 2-finger pinch.
+              if (e.pointerType !== "touch" || zoomRef.current > 1.01 || pointersRef.current.size >= 1) {
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // synthetic pointer events may not support capture
+                }
               }
               pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -608,6 +639,11 @@ export function LightboxModal({
                   const dx = e.clientX - swipeStartRef.current.x;
                   const dy = e.clientY - swipeStartRef.current.y;
                   if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // synthetic pointer events may not support capture
+                    }
                     setSwipePhase("dragging");
                     setSwipeX(dx);
                   }
@@ -916,7 +952,7 @@ export function LightboxModal({
         {/* Right: Metadata, Boards, Lineage Tree & Actions (Hidden when Immersive mode is active) */}
         {!immersive && (
         <div className="flex min-h-0 flex-col justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 lg:border-l lg:border-t-0 lg:overflow-hidden">
-          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
+          <div className="min-h-0 flex-1 space-y-3.5 lg:overflow-y-auto lg:pr-0.5">
             {/* Prompt + 1-click Copy (Legacy parity) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
@@ -939,6 +975,31 @@ export function LightboxModal({
                 {record.prompt}
               </p>
             </div>
+
+            {/* Negative Prompt (when present) */}
+            {record.negativePrompt && record.negativePrompt.trim() && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">负向提示词</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(record.negativePrompt ?? "");
+                      setCopiedNegPrompt(true);
+                      showToast("已复制负向提示词", "ok", 1800);
+                      setTimeout(() => setCopiedNegPrompt(false), 1200);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
+                  >
+                    {copiedNegPrompt ? <Check className="h-3 w-3 text-[var(--ok)]" /> : <Copy className="h-3 w-3" />}
+                    {copiedNegPrompt ? "已复制" : "复制"}
+                  </button>
+                </div>
+                <p className="max-h-24 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                  {record.negativePrompt}
+                </p>
+              </div>
+            )}
 
             {/* Reference Source Thumbnails (Click to compare before/after) */}
             {record.refFiles.length > 0 && (
@@ -974,7 +1035,22 @@ export function LightboxModal({
             <div className="grid grid-cols-2 gap-1.5 text-[11px]">
               <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
                 <div className="text-[10px] text-[var(--ink-muted)]">模型</div>
-                <div className="font-mono-num truncate font-medium">{record.model}</div>
+                <div className="font-mono-num truncate font-medium" title={record.model}>
+                  {record.model}
+                </div>
+              </div>
+              <div
+                className={`rounded border p-2 ${
+                  isSuspiciousOneStep
+                    ? "border-amber-500/50 bg-amber-500/10"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                }`}
+              >
+                <div className="text-[10px] text-[var(--ink-muted)]">推理步数 (Steps)</div>
+                <div className={`font-mono-num truncate font-medium ${isSuspiciousOneStep ? "text-amber-400" : ""}`}>
+                  {record.steps != null && record.steps > 0 ? `${record.steps} 步` : "默认"}
+                  {isSuspiciousOneStep ? "（偏低）" : ""}
+                </div>
               </div>
               <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
                 <div className="text-[10px] text-[var(--ink-muted)]">
@@ -982,13 +1058,7 @@ export function LightboxModal({
                 </div>
                 <div className="font-mono-num truncate font-medium">
                   {formatRecordDimensionMeta(record) || "-"}
-                  {record.timings?.totalMs ? ` · ${(record.timings.totalMs / 1000).toFixed(1)}s` : ""}
-                </div>
-              </div>
-              <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
-                <div className="text-[10px] text-[var(--ink-muted)]">LoRA</div>
-                <div className="font-mono-num truncate font-medium">
-                  {record.loraPath ? `${record.loraPath.replace(/\.safetensors$/i, "")} (${record.loraScale ?? "-"})` : "无"}
+                  {activeTimings?.totalMs ? ` · ${(activeTimings.totalMs / 1000).toFixed(1)}s` : ""}
                 </div>
               </div>
               <div className="flex items-center justify-between rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
@@ -1011,6 +1081,36 @@ export function LightboxModal({
                     {copiedSeed ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Copy className="h-3.5 w-3.5" />}
                   </button>
                 )}
+              </div>
+              <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                <div className="text-[10px] text-[var(--ink-muted)]">LoRA</div>
+                <div
+                  className="font-mono-num truncate font-medium"
+                  title={record.loraPath ? `${record.loraPath} (${record.loraScale ?? "-"})` : "无"}
+                >
+                  {record.loraPath ? `${record.loraPath.replace(/\.safetensors$/i, "")} (${record.loraScale ?? "-"})` : "无"}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                <div className="text-[10px] text-[var(--ink-muted)]">批次 / 参考图</div>
+                <div className="font-mono-num truncate font-medium">
+                  {activeBatchCount} 张 · {activeRefCount} 参考图
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                <div className="text-[10px] text-[var(--ink-muted)]">算力节点 / 后端</div>
+                <div
+                  className="font-mono-num truncate font-medium"
+                  title={`${activeWorkerId ?? "local"} · ${activeBackend || "-"}`}
+                >
+                  {activeWorkerId || "local"} · {activeBackend || "-"}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                <div className="text-[10px] text-[var(--ink-muted)]">来源 / 生成时间</div>
+                <div className="font-mono-num truncate font-medium">
+                  {SOURCE_LABELS[record.source] ?? record.source} · {formatLightboxTimestamp(record.createdAt)}
+                </div>
               </div>
             </div>
 
@@ -1089,16 +1189,21 @@ export function LightboxModal({
               </div>
             </div>
             {/* Stage Timings Breakdown (Legacy parity) */}
-            {record.timings && (
+            {activeTimings && (
               <details className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
                 <summary className="cursor-pointer font-medium text-[var(--ink-secondary)]">
-                  推理耗时拆解（总计 {(record.timings.totalMs / 1000).toFixed(2)}s）
+                  推理耗时拆解（总计 {(activeTimings.totalMs / 1000).toFixed(2)}s
+                  {record.steps && record.steps > 0 && activeTimings.transformerMs > 0
+                    ? ` · ${Math.round(activeTimings.transformerMs / record.steps)}ms/步`
+                    : ""}
+                  ）
                 </summary>
                 <div className="font-mono-num mt-1.5 grid grid-cols-2 gap-1 text-[11px] text-[var(--ink-muted)]">
-                  <span>TE: {Math.round(record.timings.textEncoderMs)}ms</span>
-                  <span>DiT: {Math.round(record.timings.transformerMs)}ms</span>
-                  <span>VAE Enc: {Math.round(record.timings.vaeEncoderMs)}ms</span>
-                  <span>VAE Dec: {Math.round(record.timings.vaeDecoderMs)}ms</span>
+                  <span>TE: {Math.round(activeTimings.textEncoderMs)}ms</span>
+                  <span>DiT: {Math.round(activeTimings.transformerMs)}ms</span>
+                  <span>VAE Enc: {Math.round(activeTimings.vaeEncoderMs)}ms</span>
+                  <span>VAE Dec: {Math.round(activeTimings.vaeDecoderMs)}ms</span>
+                  {activeTimings.visionMs > 0 && <span>Vision: {Math.round(activeTimings.visionMs)}ms</span>}
                 </div>
               </details>
             )}
