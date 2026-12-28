@@ -10,6 +10,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.11.0] - 2026-12-29
+
+### Added
+- **Ideogram 4.6 Zero-Python Full Stack (`ideogram-ncnn-vulkan` + `tools/ideogram-convert` + Studio `ideogram` Driver)**:
+  - Added standalone C++17 / Vulkan submodule [`ideogram-ncnn-vulkan`](https://github.com/HeiSir2014/ideogram-ncnn-vulkan) packaging Ideogram 4.6's 34-layer `Q8_SQ` DiT (**`8.08 GB` 100% resident on 16 GB GPUs, 0 paging**), Qwen3-VL-8B 13-layer multi-depth tap (`Q4_SQ` `5.86 GB`), Flux2 16× VAE (`0.32 GB`, 4× token density for crisp small text), pure-C++17 `Diff Snapback` pixel-preserving edit blend (`--snapback` / `IDEOGRAM_SNAPBACK=1`), Windows UTF-8 CJK CLI support, and wire-compatible `qi_*` C ABI (`ideogram_c.dll` / `libideogram_c.so` / `libideogram_c.dylib`).
+  - Added pure-Rust streaming converter `tools/ideogram-convert` (`~33.1 GB` BF16 → `14.26 GB` `-57%` with zero Python).
+  - Integrated native minified JSON caption schemas (`compositional_deconstruction` for T2I, `instruction_caption` with `image 1`/`image 2` tags for edits, plus automatic stripping of layout-polluting `aspect_ratio`/`target_canvas`/`bbox` keys) into Studio's DeepSeek Flash prompt optimizer — replacing the 840 MB Magic Prompt LoRA with zero extra VRAM.
+  - Verified on RTX 4070 Ti SUPER 16 GB: 12-step `832×1248` fashion cover `40.1 s` DiT (`3.21 s/step`, VAE `1.36 s`), `896×1344` 80-character bilingual Chinese/English tech poster `70.4 s` with **100% zero typos / zero blur / zero gibberish**, and `768×1344` reference-image relighting edit `81.5 s` via `ideogram_c.dll` FFI; added 4 bilingual showcase images (`docs/showcase/ideogram_01..04.webp`).
+- **MiniMax H3-Video & H3-Image Direct Genuine-INT8 → `Q8_SQ` / `Q4_SQ` & Paged Weight Retention (`h3-ncnn-vulkan`, `h3image-ncnn-vulkan`, `tools/{h3video,h3image}-convert`)**:
+  - Upgraded `tools/h3video-convert` and `tools/h3image-convert` to quantize directly from genuine INT8 source weights into `Pure Q8_SQ` (`18.74 GB`) or `Direct Q4_SQ` (`9.99 GB`), eliminating the legacy `18.5%` double-quantization error (`Q4_1 → Q4_SQ`) and resolving 4-bit FFN small-face/eye distortion on H3-Image 2K (`11.66–13.76 s` @ `1088×1344`/`1088×1920`).
+  - Implemented per-block **Paged Weight Retention** in `h3-ncnn-vulkan`, accelerating 540P 56f `Q8_SQ` DiT by **`-16%`** (`5.79 → 4.86 s/step`, bit-exact `PSNR = inf`) with full dual-mode 8-Step LoRA (`fl2va v1.2` + `ref2va v1.1`) support.
+- **Zero-Python Dual-Core Cross-Architecture Face Bank & Generic VLM Visual QC OpenAPI (`SCRFD-10G + LVFace-B ViT + AntelopeV2 glintr100 CNN`)**:
+  - Native C++17 `ncnn` + closed-form Umeyama 5-point `112×112` alignment + Rust `napi-rs` bindings running CPU-default (`0 MiB VRAM`, `~425 ms` per 2K photo, ONNX parity `cos ≥ 0.99992`).
+  - Added `/v1/faces/*` OpenAPI 3.1 endpoints (register, patch, delete, detect, dual-core verify & search with `best`/`centroid`/`max_anchor` paired per-anchor anti-spoof modes, cluster worker routing), reference-driven `/v1/vision/extract-contract` & `/v1/vision/verify`, and the Studio `/faces` workbench.
+- **Zero-Bun Standalone Compiled Worker Binary (`ncnn-studio-worker`) & Native Rust `@napi-rs/image` Thumbnails**:
+  - Shipped single-file compiled `ncnn-studio-worker` executables across Windows x64, Linux x64, and macOS arm64 with embedded `@napi-rs/image` for fast Worker-side thumbnail pre-generation and zero external Bun runtime dependency.
+- **Studio Workbench & Navigation Overhaul (`server/ui-app/`)**:
+  - Redesigned workspace layout, left navigation rail, progressive media loading, lightbox curtain zoom, background queue UX, and Ideogram 4.6 workflow advice (`image {n}` ref tags + AI JSON caption hint).
+
+### Fixed
+- Fixed swapped `h3image` (`<Picture {n}>`) / `flux3` (`<ref_image_{n-1}>`) reference tag formatting in Studio UI `advice.ts` and wired `ideogram` (`image {n}`) across Gateway `WorkerHub`, `/v1/images/generations`, `advice.ts`, and `server/ui/index.html`.
+- Hardened video FFmpeg invocation and added unit test coverage for Ideogram 4.6 model profiles and Face Bank anti-spoof modes.
+
+### Changed
+- Bumped Tauri v2 desktop client version to `0.11.0`; updated `.github/workflows/release.yml` to build, package, and ship `ideogram_c` across Windows x64, Linux x64, macOS arm64, and Tauri v2 Desktop installers.
+- Added upstream main-repository header references and GitHub Topics across all 7 native engine submodules.
+
+---
+
 ## [0.10.0] - 2026-12-26
 
 ### Added
