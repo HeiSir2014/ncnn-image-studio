@@ -490,6 +490,9 @@ export interface FaceListResponse {
   data: FaceIdentityRecord[];
 }
 
+export type FaceMatchMode = "best" | "centroid" | "max_anchor";
+export type FaceMatchedVia = "both" | "centroid" | "anchor" | "none";
+
 export interface FaceVerifyMatch {
   bbox: number[];
   det_score: number;
@@ -498,13 +501,19 @@ export interface FaceVerifyMatch {
   vit_raw_norm: number;
   cnn_raw_norm: number;
   fused: number;
+  fused_centroid: number;
   vit_centroid: number | null;
   vit_max_anchor: number | null;
   vit_min_anchor: number | null;
   cnn_centroid: number | null;
   cnn_max_anchor: number | null;
   cnn_min_anchor: number | null;
+  best_anchor_index: number | null;
+  best_anchor_fused: number | null;
+  best_anchor_vit: number | null;
+  best_anchor_cnn: number | null;
   cross_arch_gap: number;
+  matched_via?: FaceMatchedVia;
 }
 
 export interface FaceVerifyResponse {
@@ -514,6 +523,8 @@ export interface FaceVerifyResponse {
   width: number;
   height: number;
   face_count: number;
+  match_mode?: FaceMatchMode;
+  matched_via?: FaceMatchedVia;
   thresholds?: {
     fused: number;
     vit_floor: number;
@@ -521,6 +532,7 @@ export interface FaceVerifyResponse {
     expected_faces: number;
     min_face_ratio: number;
     max_face_ratio: number;
+    match_mode?: FaceMatchMode;
   };
   best_match: FaceVerifyMatch | null;
   faces: FaceVerifyMatch[];

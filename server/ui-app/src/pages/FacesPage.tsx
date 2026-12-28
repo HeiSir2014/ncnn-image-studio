@@ -13,7 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
-import type { FaceIdentityRecord, FaceVerifyResponse } from "../api/types";
+import type { FaceIdentityRecord, FaceMatchMode, FaceVerifyResponse } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
 import { showToast } from "../stores/toastStore";
 
@@ -28,6 +28,7 @@ export function FacesPage() {
   const assetSelectId = useId();
   const descInputId = useId();
   const thresholdInputId = useId();
+  const matchModeName = useId();
 
   const [query, setQuery] = useState("");
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -46,6 +47,7 @@ export function FacesPage() {
   const [verifyTarget, setVerifyTarget] = useState<FaceIdentityRecord | null>(null);
   const [probeUrl, setProbeUrl] = useState("");
   const [threshold, setThreshold] = useState("0.72");
+  const [matchMode, setMatchMode] = useState<FaceMatchMode>("best");
   const [uploadingProbe, setUploadingProbe] = useState(false);
   const [verifyResult, setVerifyResult] = useState<FaceVerifyResponse | null>(null);
 
@@ -106,6 +108,7 @@ export function FacesPage() {
         face_id: verifyTarget.id,
         image_url: probeUrl,
         threshold: Number.isFinite(parsedThreshold) ? parsedThreshold : 0.72,
+        match_mode: matchMode,
       });
     },
     onSuccess: (res) => {
@@ -600,30 +603,78 @@ export function FacesPage() {
 
             <div className="flex flex-col justify-between gap-3">
               <div className="space-y-3">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor={thresholdInputId} className="text-xs font-medium text-[var(--ink-primary)]">
-                    融合通过阈值（Fused Threshold）
-                  </label>
-                  <input
-                    id={thresholdInputId}
-                    name="threshold"
-                    type="text"
-                    inputMode="decimal"
-                    value={threshold}
-                    onChange={(e) => setThreshold(e.target.value)}
-                    className="font-mono-num rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={!probeUrl || verifyMut.isPending}
-                  onClick={() => verifyMut.mutate()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-45"
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (probeUrl && !verifyMut.isPending) verifyMut.mutate();
+                  }}
+                  className="space-y-3"
                 >
-                  <ShieldCheck className="h-4 w-4" />
-                  {verifyMut.isPending ? "双核推理中…" : "运行双核门禁核验"}
-                </button>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={thresholdInputId} className="text-xs font-medium text-[var(--ink-primary)]">
+                      融合通过阈值（Fused Threshold）
+                    </label>
+                    <input
+                      id={thresholdInputId}
+                      name="threshold"
+                      type="text"
+                      inputMode="decimal"
+                      value={threshold}
+                      onChange={(e) => setThreshold(e.target.value)}
+                      className="font-mono-num rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                    />
+                  </div>
+
+                  <fieldset className="space-y-1.5">
+                    <legend className="text-xs font-medium text-[var(--ink-primary)]">
+                      匹配策略（多发型/多角度锚点）
+                    </legend>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {(
+                        [
+                          { value: "best", label: "智能最佳（推荐）", hint: "质心或任一锚点达标即通过" },
+                          { value: "max_anchor", label: "任一锚点（Max-Anchor）", hint: "仅比对最匹配的单张实拍锚点" },
+                          { value: "centroid", label: "质心平均（Centroid）", hint: "仅比对多锚点平均质心" },
+                        ] as const
+                      ).map((opt) => {
+                        const radioId = `${matchModeName}-${opt.value}`;
+                        return (
+                          <div
+                            key={opt.value}
+                            className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${
+                              matchMode === opt.value
+                                ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                                : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                            }`}
+                          >
+                            <input
+                              id={radioId}
+                              type="radio"
+                              name={matchModeName}
+                              value={opt.value}
+                              checked={matchMode === opt.value}
+                              onChange={() => setMatchMode(opt.value)}
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
+                            />
+                            <label htmlFor={radioId} className="flex-1 cursor-pointer leading-snug">
+                              <span className="font-medium text-[var(--ink-primary)]">{opt.label}</span>
+                              <span className="block text-[10px] text-[var(--ink-muted)]">{opt.hint}</span>
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <button
+                    type="submit"
+                    disabled={!probeUrl || verifyMut.isPending}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-45"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {verifyMut.isPending ? "双核推理中…" : "运行双核门禁核验"}
+                  </button>
+                </form>
 
                 {verifyResult && (
                   <div
@@ -649,6 +700,9 @@ export function FacesPage() {
                         {verifyResult.passed ? "门禁通过（PASS）" : "门禁拦截（REJECT）"}
                       </span>
                       <span className="font-mono-num text-[11px] text-[var(--ink-muted)]">
+                        {verifyResult.matched_via && verifyResult.matched_via !== "none"
+                          ? `${verifyResult.matched_via} · `
+                          : ""}
                         {Math.round(verifyResult.timings_ms.totalMs)} ms
                       </span>
                     </div>
@@ -656,27 +710,44 @@ export function FacesPage() {
                     {verifyResult.best_match && (
                       <dl className="font-mono-num grid grid-cols-2 gap-1.5 text-[11px]">
                         <div className="rounded bg-[var(--bg-panel)]/80 px-2 py-1">
-                          <dt className="text-[10px] text-[var(--ink-muted)]">Fused 融合分</dt>
+                          <dt className="text-[10px] text-[var(--ink-muted)]">Fused 有效融合分</dt>
                           <dd className="text-sm font-semibold text-[var(--ink-primary)]">
                             {verifyResult.best_match.fused.toFixed(4)}
                           </dd>
                         </div>
                         <div className="rounded bg-[var(--bg-panel)]/80 px-2 py-1">
-                          <dt className="text-[10px] text-[var(--ink-muted)]">人脸画幅占比</dt>
+                          <dt className="text-[10px] text-[var(--ink-muted)]">
+                            最佳单锚点
+                            {verifyResult.best_match.best_anchor_index !== null
+                              ? ` (#${verifyResult.best_match.best_anchor_index + 1})`
+                              : ""}
+                          </dt>
                           <dd className="text-sm font-semibold text-[var(--ink-primary)]">
-                            {(verifyResult.best_match.face_height_ratio * 100).toFixed(1)}%
+                            {verifyResult.best_match.best_anchor_fused?.toFixed(4) ?? "—"}
                           </dd>
                         </div>
                         <div className="rounded bg-[var(--bg-panel)]/80 px-2 py-1">
                           <dt className="text-[10px] text-[var(--ink-muted)]">LVFace-B (ViT)</dt>
                           <dd className="font-medium text-[var(--ink-primary)]">
                             {verifyResult.best_match.vit_centroid?.toFixed(4) ?? "—"}
+                            {verifyResult.best_match.best_anchor_vit !== null
+                              ? ` / ${verifyResult.best_match.best_anchor_vit.toFixed(3)}`
+                              : ""}
                           </dd>
                         </div>
                         <div className="rounded bg-[var(--bg-panel)]/80 px-2 py-1">
                           <dt className="text-[10px] text-[var(--ink-muted)]">glintr100 (CNN)</dt>
                           <dd className="font-medium text-[var(--ink-primary)]">
                             {verifyResult.best_match.cnn_centroid?.toFixed(4) ?? "—"}
+                            {verifyResult.best_match.best_anchor_cnn !== null
+                              ? ` / ${verifyResult.best_match.best_anchor_cnn.toFixed(3)}`
+                              : ""}
+                          </dd>
+                        </div>
+                        <div className="col-span-2 flex items-center justify-between rounded bg-[var(--bg-panel)]/80 px-2 py-1">
+                          <dt className="text-[10px] text-[var(--ink-muted)]">人脸画幅占比</dt>
+                          <dd className="font-semibold text-[var(--ink-primary)]">
+                            {(verifyResult.best_match.face_height_ratio * 100).toFixed(1)}%
                           </dd>
                         </div>
                       </dl>

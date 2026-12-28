@@ -278,4 +278,149 @@ describe("Dual-Core Face Bank routes (/v1/faces/*)", () => {
     expect(handleGetFace("concurrent_a", cfg).status).toBe(200);
     expect(handleGetFace("concurrent_b", cfg).status).toBe(200);
   });
+
+  it("supports match_mode ('best' | 'centroid' | 'max_anchor') with paired per-anchor anti-spoof protection", async () => {
+    const imgAnchor0 = Buffer.concat([PNG_1X1_A, Buffer.from("anchor-0-updo")]);
+    const imgAnchor1 = Buffer.concat([PNG_1X1_A, Buffer.from("anchor-1-wavy")]);
+    const imgProbeWavy = Buffer.concat([PNG_1X1_A, Buffer.from("probe-wavy-match")]);
+    const imgProbeSpoof = Buffer.concat([PNG_1X1_A, Buffer.from("probe-cross-anchor-spoof")]);
+
+    const embMap = new Map<string, { vit: number[]; cnn: number[] }>([
+      // Two distinct hairstyle anchors of the same person (~60 deg apart in synthetic 2D space -> centroid ~0.866)
+      [imgAnchor0.toString("base64"), { vit: unitVec(1, 0), cnn: unitVec(1, 0) }],
+      [imgAnchor1.toString("base64"), { vit: unitVec(0.5, 0.866), cnn: unitVec(0.5, 0.866) }],
+      // Probe matches anchor #1 very closely (~0.99), but centroid only ~0.86
+      [imgProbeWavy.toString("base64"), { vit: unitVec(0.45, 0.893), cnn: unitVec(0.45, 0.893) }],
+      // Anti-spoof probe: ViT aligns with anchor #0 (1.0), CNN aligns with anchor #1 (1.0), but neither anchor passes both!
+      [imgProbeSpoof.toString("base64"), { vit: unitVec(1, 0), cnn: unitVec(0.5, 0.866) }],
+    ]);
+
+    const multiRunner: FaceRunner = async ({ imageBuffer }) => {
+      const pair = embMap.get(imageBuffer.toString("base64")) ?? { vit: unitVec(0, 1), cnn: unitVec(0, 1) };
+      return {
+        packId: "face-dual-lvfaceb-glintr100-ncnn",
+        width: 1440,
+        height: 1920,
+        hasVit: true,
+        hasCnn: true,
+        faces: [
+          {
+            bbox: [400, 180, 660, 460],
+            detScore: 0.95,
+            faceHeightRatio: 0.145,
+            landmarks: [460, 280, 580, 280, 520, 340, 470, 390, 570, 390],
+            vitEmbedding: pair.vit,
+            vitRawNorm: 18.0,
+            cnnEmbedding: pair.cnn,
+            cnnRawNorm: 22.0,
+          },
+        ],
+        timings: { loadMs: 0, decodeMs: 1, detectMs: 10, vitMs: 20, cnnMs: 20, totalMs: 51 },
+      };
+    };
+
+    const toDataUrl = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
+
+    const reg = await handleRegisterFace(
+      new Request("http://localhost/v1/faces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "multi_style_model",
+          name: "Multi Style",
+          images: [toDataUrl(imgAnchor0), toDataUrl(imgAnchor1)],
+          overwrite: true,
+        }),
+      }),
+      multiRunner,
+      cfg
+    );
+    expect(reg.status).toBe(201);
+
+    // At threshold=0.92, centroid (~0.85) fails, while paired anchor #1 (~0.998) passes under match_mode='best' and 'max_anchor'.
+    const bestResp = await handleVerifyFace(
+      new Request("http://localhost/v1/faces/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          face_id: "multi_style_model",
+          image: toDataUrl(imgProbeWavy),
+          threshold: 0.92,
+          vit_floor: 0.88,
+          cnn_floor: 0.88,
+          match_mode: "best",
+        }),
+      }),
+      multiRunner,
+      cfg
+    );
+    const bestJson = (await bestResp.json()) as {
+      passed: boolean;
+      matched_via: string;
+      best_match: { best_anchor_index: number; best_anchor_fused: number; fused_centroid: number; fused: number };
+    };
+    expect(bestJson.passed).toBe(true);
+    expect(bestJson.matched_via).toBe("anchor");
+    expect(bestJson.best_match.best_anchor_index).toBe(1);
+    expect(bestJson.best_match.best_anchor_fused).toBeGreaterThan(0.99);
+    expect(bestJson.best_match.fused_centroid).toBeLessThan(0.92);
+    expect(bestJson.best_match.fused).toBe(bestJson.best_match.best_anchor_fused);
+
+    const centroidResp = await handleVerifyFace(
+      new Request("http://localhost/v1/faces/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          face_id: "multi_style_model",
+          image: toDataUrl(imgProbeWavy),
+          threshold: 0.92,
+          vit_floor: 0.88,
+          cnn_floor: 0.88,
+          match_mode: "centroid",
+        }),
+      }),
+      multiRunner,
+      cfg
+    );
+    const centroidJson = (await centroidResp.json()) as { passed: boolean; matched_via: string };
+    expect(centroidJson.passed).toBe(false);
+    expect(centroidJson.matched_via).toBe("none");
+
+    // Cross-anchor spoof must FAIL: anchor 0 has ViT=1.0 but CNN=0.5; anchor 1 has ViT=0.5 but CNN=1.0.
+    const spoofResp = await handleVerifyFace(
+      new Request("http://localhost/v1/faces/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          face_id: "multi_style_model",
+          image: toDataUrl(imgProbeSpoof),
+          threshold: 0.72,
+          vit_floor: 0.60,
+          cnn_floor: 0.76,
+          match_mode: "max_anchor",
+        }),
+      }),
+      multiRunner,
+      cfg
+    );
+    const spoofJson = (await spoofResp.json()) as { passed: boolean; fail_reasons: string[] };
+    expect(spoofJson.passed).toBe(false);
+    expect(spoofJson.fail_reasons.some((r) => r.includes("below_floor"))).toBe(true);
+
+    // Invalid match_mode rejected with 400.
+    const badModeResp = await handleVerifyFace(
+      new Request("http://localhost/v1/faces/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          face_id: "multi_style_model",
+          image: toDataUrl(imgProbeWavy),
+          match_mode: "invalid_mode",
+        }),
+      }),
+      multiRunner,
+      cfg
+    );
+    expect(badModeResp.status).toBe(400);
+  });
 });

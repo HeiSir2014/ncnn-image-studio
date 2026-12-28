@@ -432,6 +432,7 @@ export const api = {
     expected_faces?: number;
     min_face_ratio?: number;
     max_face_ratio?: number;
+    match_mode?: "best" | "centroid" | "max_anchor";
   }): Promise<FaceVerifyResponse> {
     return requestJson("/v1/faces/verify", {
       method: "POST",

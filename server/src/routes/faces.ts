@@ -7,6 +7,8 @@ import type { FaceDetectOptions, FaceDetectResult } from "../types";
 import { errorResponse, jsonResponse, resolveImageInputToBuffer } from "../utils";
 
 export type FaceRunner = (options: FaceDetectOptions) => Promise<FaceDetectResult>;
+export type FaceMatchMode = "best" | "centroid" | "max_anchor";
+export type FaceMatchedVia = "both" | "centroid" | "anchor" | "none";
 
 export interface SavedFaceRecord {
   id: string;
@@ -73,6 +75,19 @@ function parseBoundedNumber(
     return { error: `Invalid numeric parameter '${fieldName}': expected finite number in [${min}, ${max}]` };
   }
   return { value: n };
+}
+
+function parseMatchMode(raw: unknown): { value: FaceMatchMode } | { error: string } {
+  if (raw === undefined || raw === null || raw === "") {
+    return { value: "best" };
+  }
+  if (typeof raw === "string") {
+    const norm = raw.trim().toLowerCase();
+    if (norm === "best" || norm === "centroid" || norm === "max_anchor") {
+      return { value: norm };
+    }
+  }
+  return { error: "Invalid parameter 'match_mode': expected one of 'best', 'centroid', 'max_anchor'" };
 }
 
 function facesDir(cfg: ServerConfig): string {
@@ -273,64 +288,116 @@ function serializeFaceRecord(rec: SavedFaceRecord) {
   };
 }
 
+function computeFusedPair(
+  cosVit: number | null,
+  cosCnn: number | null,
+  vitWeight: number,
+  cnnWeight: number
+): number | null {
+  if (cosVit !== null && cosCnn !== null) {
+    const wSum = vitWeight + cnnWeight;
+    return (cosVit * vitWeight + cosCnn * cnnWeight) / (wSum > 0 ? wSum : 1);
+  }
+  if (cosVit !== null) return cosVit;
+  if (cosCnn !== null) return cosCnn;
+  return null;
+}
+
+function computeCalibratedGap(cosVit: number | null, cosCnn: number | null): number {
+  // LVFace-B naturally sits ~0.14 lower than glintr100 on the same face; flag sharp cross-architecture disagreement.
+  return cosVit !== null && cosCnn !== null ? Math.abs(cosCnn - 0.14 - cosVit) : 0;
+}
+
 function scoreFaceAgainstEmbeddings(
   face: {
     vitEmbedding?: number[] | null;
     cnnEmbedding?: number[] | null;
   },
   target: StoredFaceEmbeddings,
+  matchMode: FaceMatchMode = "best",
   vitWeight = DEFAULT_VIT_WEIGHT,
   cnnWeight = DEFAULT_CNN_WEIGHT
 ) {
   let cosVitCentroid: number | null = null;
   let cosVitMax: number | null = null;
   let cosVitMin: number | null = null;
+  const vitPerAnchor: number[] = [];
   if (face.vitEmbedding && target.vitCentroid) {
     cosVitCentroid = dot(face.vitEmbedding, target.vitCentroid);
-    const vals = target.vitAnchors.map((a) => dot(face.vitEmbedding!, a));
-    if (vals.length > 0) {
-      cosVitMax = Math.max(...vals);
-      cosVitMin = Math.min(...vals);
+    for (const a of target.vitAnchors) {
+      vitPerAnchor.push(dot(face.vitEmbedding, a));
+    }
+    if (vitPerAnchor.length > 0) {
+      cosVitMax = Math.max(...vitPerAnchor);
+      cosVitMin = Math.min(...vitPerAnchor);
     }
   }
 
   let cosCnnCentroid: number | null = null;
   let cosCnnMax: number | null = null;
   let cosCnnMin: number | null = null;
+  const cnnPerAnchor: number[] = [];
   if (face.cnnEmbedding && target.cnnCentroid) {
     cosCnnCentroid = dot(face.cnnEmbedding, target.cnnCentroid);
-    const vals = target.cnnAnchors.map((a) => dot(face.cnnEmbedding!, a));
-    if (vals.length > 0) {
-      cosCnnMax = Math.max(...vals);
-      cosCnnMin = Math.min(...vals);
+    for (const a of target.cnnAnchors) {
+      cnnPerAnchor.push(dot(face.cnnEmbedding, a));
+    }
+    if (cnnPerAnchor.length > 0) {
+      cosCnnMax = Math.max(...cnnPerAnchor);
+      cosCnnMin = Math.min(...cnnPerAnchor);
     }
   }
 
-  let fused = 0;
-  if (cosVitCentroid !== null && cosCnnCentroid !== null) {
-    const wSum = vitWeight + cnnWeight;
-    fused = (cosVitCentroid * vitWeight + cosCnnCentroid * cnnWeight) / (wSum > 0 ? wSum : 1);
-  } else if (cosVitCentroid !== null) {
-    fused = cosVitCentroid;
-  } else if (cosCnnCentroid !== null) {
-    fused = cosCnnCentroid;
+  const fusedCentroid = computeFusedPair(cosVitCentroid, cosCnnCentroid, vitWeight, cnnWeight) ?? 0;
+  const centroidGap = computeCalibratedGap(cosVitCentroid, cosCnnCentroid);
+
+  // Pair ViT and CNN on the SAME anchor index so cross-architecture consensus cannot cherry-pick across anchors.
+  const anchorCount = Math.max(vitPerAnchor.length, cnnPerAnchor.length);
+  let bestAnchorIndex: number | null = null;
+  let bestAnchorFused: number | null = null;
+  let bestAnchorVit: number | null = null;
+  let bestAnchorCnn: number | null = null;
+  let bestAnchorGap = 0;
+
+  for (let i = 0; i < anchorCount; i++) {
+    const v = i < vitPerAnchor.length ? vitPerAnchor[i] : null;
+    const c = i < cnnPerAnchor.length ? cnnPerAnchor[i] : null;
+    const f = computeFusedPair(v, c, vitWeight, cnnWeight);
+    if (f !== null && (bestAnchorFused === null || f > bestAnchorFused)) {
+      bestAnchorIndex = i;
+      bestAnchorFused = f;
+      bestAnchorVit = v;
+      bestAnchorCnn = c;
+      bestAnchorGap = computeCalibratedGap(v, c);
+    }
   }
 
-  // LVFace-B naturally sits ~0.14 lower than glintr100 on the same face; flag sharp cross-architecture disagreement.
-  const calibratedGap =
-    cosVitCentroid !== null && cosCnnCentroid !== null
-      ? Math.abs(cosCnnCentroid - 0.14 - cosVitCentroid)
-      : 0;
+  let effectiveFused = fusedCentroid;
+  let effectiveGap = centroidGap;
+  if (matchMode === "max_anchor" && bestAnchorFused !== null) {
+    effectiveFused = bestAnchorFused;
+    effectiveGap = bestAnchorGap;
+  } else if (matchMode === "best" && bestAnchorFused !== null && bestAnchorFused > fusedCentroid) {
+    effectiveFused = bestAnchorFused;
+    effectiveGap = bestAnchorGap;
+  }
 
   return {
-    fused: Number(fused.toFixed(4)),
+    fused: Number(effectiveFused.toFixed(4)),
+    fused_centroid: Number(fusedCentroid.toFixed(4)),
     vit_centroid: cosVitCentroid !== null ? Number(cosVitCentroid.toFixed(4)) : null,
     vit_max_anchor: cosVitMax !== null ? Number(cosVitMax.toFixed(4)) : null,
     vit_min_anchor: cosVitMin !== null ? Number(cosVitMin.toFixed(4)) : null,
     cnn_centroid: cosCnnCentroid !== null ? Number(cosCnnCentroid.toFixed(4)) : null,
     cnn_max_anchor: cosCnnMax !== null ? Number(cosCnnMax.toFixed(4)) : null,
     cnn_min_anchor: cosCnnMin !== null ? Number(cosCnnMin.toFixed(4)) : null,
-    cross_arch_gap: Number(calibratedGap.toFixed(4)),
+    best_anchor_index: bestAnchorIndex,
+    best_anchor_fused: bestAnchorFused !== null ? Number(bestAnchorFused.toFixed(4)) : null,
+    best_anchor_vit: bestAnchorVit !== null ? Number(bestAnchorVit.toFixed(4)) : null,
+    best_anchor_cnn: bestAnchorCnn !== null ? Number(bestAnchorCnn.toFixed(4)) : null,
+    cross_arch_gap: Number(effectiveGap.toFixed(4)),
+    _centroid_gap: Number(centroidGap.toFixed(4)),
+    _anchor_gap: Number(bestAnchorGap.toFixed(4)),
   };
 }
 
@@ -823,6 +890,8 @@ export async function handleVerifyFace(
   if ("error" in minRatioParsed) return errorResponse(minRatioParsed.error, 400);
   const maxRatioParsed = parseBoundedNumber(params.max_face_ratio, DEFAULT_MAX_FACE_RATIO, 0.0, 1.0, "max_face_ratio");
   if ("error" in maxRatioParsed) return errorResponse(maxRatioParsed.error, 400);
+  const matchModeParsed = parseMatchMode(params.match_mode);
+  if ("error" in matchModeParsed) return errorResponse(matchModeParsed.error, 400);
 
   const threshold = thresholdParsed.value;
   const vitFloor = vitFloorParsed.value;
@@ -830,6 +899,7 @@ export async function handleVerifyFace(
   const expectedFaces = Math.round(expectedFacesParsed.value);
   const minFaceRatio = minRatioParsed.value;
   const maxFaceRatio = maxRatioParsed.value;
+  const matchMode = matchModeParsed.value;
   if (minFaceRatio > maxFaceRatio) {
     return errorResponse("Invalid parameters: min_face_ratio cannot exceed max_face_ratio", 400);
   }
@@ -849,6 +919,8 @@ export async function handleVerifyFace(
       width: det.width,
       height: det.height,
       face_count: 0,
+      match_mode: matchMode,
+      matched_via: "none" as FaceMatchedVia,
       best_match: null,
       faces: [],
       fail_reasons: failReasons.length > 0 ? failReasons : ["no_face_detected"],
@@ -857,8 +929,37 @@ export async function handleVerifyFace(
     });
   }
 
-  const scoredFaces = det.faces.map((f) => {
-    const scores = scoreFaceAgainstEmbeddings(f, targetEmb!);
+  const scoredFacesRaw = det.faces.map((f) => {
+    const scores = scoreFaceAgainstEmbeddings(f, targetEmb!, matchMode);
+    const centroidPass =
+      scores.fused_centroid >= threshold &&
+      (scores.vit_centroid === null || scores.vit_centroid >= vitFloor) &&
+      (scores.cnn_centroid === null || scores.cnn_centroid >= cnnFloor);
+    const anchorPass =
+      scores.best_anchor_fused !== null &&
+      scores.best_anchor_fused >= threshold &&
+      (scores.best_anchor_vit === null || scores.best_anchor_vit >= vitFloor) &&
+      (scores.best_anchor_cnn === null || scores.best_anchor_cnn >= cnnFloor);
+
+    let matchedVia: FaceMatchedVia = "none";
+    if (matchMode === "centroid") {
+      matchedVia = centroidPass ? "centroid" : "none";
+    } else if (matchMode === "max_anchor") {
+      matchedVia = anchorPass ? "anchor" : "none";
+    } else {
+      if (centroidPass && anchorPass) matchedVia = "both";
+      else if (centroidPass) matchedVia = "centroid";
+      else if (anchorPass) matchedVia = "anchor";
+    }
+
+    const effectiveGap =
+      matchedVia === "anchor"
+        ? scores._anchor_gap
+        : matchedVia === "centroid"
+          ? scores._centroid_gap
+          : scores.cross_arch_gap;
+
+    const { _centroid_gap: _cg, _anchor_gap: _ag, ...publicScores } = scores;
     return {
       bbox: f.bbox.map((v) => Number(v.toFixed(1))),
       det_score: Number(f.detScore.toFixed(4)),
@@ -866,11 +967,18 @@ export async function handleVerifyFace(
       landmarks: f.landmarks.map((v) => Number(v.toFixed(1))),
       vit_raw_norm: Number(f.vitRawNorm.toFixed(2)),
       cnn_raw_norm: Number(f.cnnRawNorm.toFixed(2)),
-      ...scores,
+      ...publicScores,
+      cross_arch_gap: effectiveGap,
+      matched_via: matchedVia,
     };
   });
-  scoredFaces.sort((a, b) => b.fused - a.fused);
-  const best = scoredFaces[0];
+  scoredFacesRaw.sort((a, b) => {
+    const aPass = a.matched_via !== "none" ? 1 : 0;
+    const bPass = b.matched_via !== "none" ? 1 : 0;
+    if (aPass !== bPass) return bPass - aPass;
+    return b.fused - a.fused;
+  });
+  const best = scoredFacesRaw[0];
 
   if (best.face_height_ratio < minFaceRatio) {
     failReasons.push(`face_too_small: ratio ${best.face_height_ratio} < ${minFaceRatio}`);
@@ -878,14 +986,23 @@ export async function handleVerifyFace(
   if (best.face_height_ratio > maxFaceRatio) {
     failReasons.push(`face_too_large: ratio ${best.face_height_ratio} > ${maxFaceRatio}`);
   }
-  if (best.fused < threshold) {
-    failReasons.push(`fused_below_threshold: ${best.fused} < ${threshold}`);
-  }
-  if (best.vit_centroid !== null && best.vit_centroid < vitFloor) {
-    failReasons.push(`vit_below_floor: ${best.vit_centroid} < ${vitFloor}`);
-  }
-  if (best.cnn_centroid !== null && best.cnn_centroid < cnnFloor) {
-    failReasons.push(`cnn_below_floor: ${best.cnn_centroid} < ${cnnFloor}`);
+
+  if (best.matched_via === "none") {
+    const useAnchorDiag =
+      matchMode === "max_anchor" ||
+      (matchMode === "best" && best.best_anchor_fused !== null && best.best_anchor_fused > best.fused_centroid);
+    const diagFused = useAnchorDiag && best.best_anchor_fused !== null ? best.best_anchor_fused : best.fused_centroid;
+    const diagVit = useAnchorDiag ? best.best_anchor_vit : best.vit_centroid;
+    const diagCnn = useAnchorDiag ? best.best_anchor_cnn : best.cnn_centroid;
+    if (diagFused < threshold) {
+      failReasons.push(`fused_below_threshold: ${diagFused} < ${threshold}`);
+    }
+    if (diagVit !== null && diagVit < vitFloor) {
+      failReasons.push(`vit_below_floor: ${diagVit} < ${vitFloor}`);
+    }
+    if (diagCnn !== null && diagCnn < cnnFloor) {
+      failReasons.push(`cnn_below_floor: ${diagCnn} < ${cnnFloor}`);
+    }
   }
   if (best.cross_arch_gap > 0.16) {
     warnings.push(`high_cross_arch_disagreement: calibrated gap ${best.cross_arch_gap}`);
@@ -894,10 +1011,13 @@ export async function handleVerifyFace(
   const passed = failReasons.length === 0;
   logger?.debug("faces", "face verification completed", {
     target: targetLabel,
+    matchMode,
+    matchedVia: best.matched_via,
     passed,
     fused: best.fused,
     vit: best.vit_centroid,
     cnn: best.cnn_centroid,
+    bestAnchorFused: best.best_anchor_fused,
     totalMs: Math.round(det.timings.totalMs),
   });
 
@@ -908,6 +1028,8 @@ export async function handleVerifyFace(
     width: det.width,
     height: det.height,
     face_count: det.faces.length,
+    match_mode: matchMode,
+    matched_via: best.matched_via,
     thresholds: {
       fused: threshold,
       vit_floor: vitFloor,
@@ -915,9 +1037,10 @@ export async function handleVerifyFace(
       expected_faces: expectedFaces,
       min_face_ratio: minFaceRatio,
       max_face_ratio: maxFaceRatio,
+      match_mode: matchMode,
     },
     best_match: best,
-    faces: scoredFaces,
+    faces: scoredFacesRaw,
     fail_reasons: failReasons,
     warnings,
     timings_ms: det.timings,
@@ -938,12 +1061,15 @@ export async function handleSearchFaces(
   const { imageBuffer, params } = parsed;
   const topKParsed = parseBoundedNumber(params.top_k, 5, 1, 20, "top_k");
   if ("error" in topKParsed) return errorResponse(topKParsed.error, 400);
+  const matchModeParsed = parseMatchMode(params.match_mode);
+  if ("error" in matchModeParsed) return errorResponse(matchModeParsed.error, 400);
   const topK = Math.round(topKParsed.value);
+  const matchMode = matchModeParsed.value;
   const prefix = typeof params.prefix === "string" ? params.prefix.trim().toLowerCase() : "";
 
   const det = await runFace({ imageBuffer, scoreThreshold: 0.45, maxFaces: 4, extractEmbeddings: true });
   if (det.faces.length === 0) {
-    return jsonResponse({ pack_id: det.packId, face_count: 0, matches: [], timings_ms: det.timings });
+    return jsonResponse({ pack_id: det.packId, face_count: 0, match_mode: matchMode, matches: [], timings_ms: det.timings });
   }
   const queryFace = det.faces[0];
   let saved = loadSavedFaces(cfg);
@@ -953,7 +1079,7 @@ export async function handleSearchFaces(
   for (const rec of saved) {
     const emb = loadFaceEmbeddings(cfg, rec);
     if (!emb) continue;
-    const sc = scoreFaceAgainstEmbeddings(queryFace, emb);
+    const { _centroid_gap: _cg, _anchor_gap: _ag, ...sc } = scoreFaceAgainstEmbeddings(queryFace, emb, matchMode);
     matches.push({
       id: rec.id,
       name: rec.name,
@@ -967,6 +1093,7 @@ export async function handleSearchFaces(
   return jsonResponse({
     pack_id: det.packId,
     face_count: det.faces.length,
+    match_mode: matchMode,
     matches: matches.slice(0, topK),
     timings_ms: det.timings,
   });
