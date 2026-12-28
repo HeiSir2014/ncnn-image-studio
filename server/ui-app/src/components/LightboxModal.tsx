@@ -14,6 +14,7 @@ import {
   Heart,
   Image as ImageIcon,
   ImagePlus,
+  Link2,
   Maximize2,
   Minimize2,
   RefreshCw,
@@ -24,7 +25,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
+import { api, resolveMediaUrl, resolvePublicMediaUrl, resolveThumbUrl } from "../api/client";
 import type { BoardRecord, HistoryRecord } from "../api/types";
 import { formatRecordDimensionMeta } from "../lib/mediaMeta";
 import {
@@ -104,6 +105,8 @@ export function LightboxModal({
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedNegPrompt, setCopiedNegPrompt] = useState(false);
+  const [copiedTaskId, setCopiedTaskId] = useState(false);
+  const [copiedImageUrl, setCopiedImageUrl] = useState(false);
   const [immersive, setImmersive] = useState(false);
   const [compareRefIdx, setCompareRefIdx] = useState<number | null>(null);
   const [showRawRef, setShowRawRef] = useState(false);
@@ -290,6 +293,7 @@ export function LightboxModal({
   const rawRefUrl = record.refFiles[0] ? `/files/refs/${record.refFiles[0]}` : null;
   const stageUrl = showRawRef && rawRefUrl ? rawRefUrl : baseUrl;
   const activeUrl = srResultUrl || baseUrl;
+  const publicImageUrl = activeUrl ? resolvePublicMediaUrl(activeUrl) : "";
   const compareBeforeUrl =
     srResultUrl
       ? baseUrl
@@ -365,6 +369,21 @@ export function LightboxModal({
             <Heart className={`h-3.5 w-3.5 ${record.favorite ? "fill-current" : ""}`} />
             {record.favorite ? "已收藏" : "收藏"}
           </button>
+          {publicImageUrl && (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(publicImageUrl);
+                setCopiedImageUrl(true);
+                showToast("已复制图片唯一链接（可直接喂给 Agent / API）", "ok", 1800);
+                setTimeout(() => setCopiedImageUrl(false), 1200);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              {copiedImageUrl ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Link2 className="h-3.5 w-3.5" />}
+              {copiedImageUrl ? "已复制" : "复制链接"}
+            </button>
+          )}
           <a
             href={activeUrl}
             download
@@ -1030,6 +1049,56 @@ export function LightboxModal({
                 </div>
               </div>
             )}
+
+            {/* Agent Reference IDs (Task ID & Unique Online Image URL) */}
+            <div className="space-y-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[var(--ink-muted)]">Task ID（Agent 查询 /v1/tasks/:id）</div>
+                  <div className="font-mono-num truncate font-medium text-[var(--ink-primary)]" title={record.id}>
+                    {record.id}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(record.id);
+                    setCopiedTaskId(true);
+                    showToast(`已复制 Task ID：${record.id}`, "ok", 1800);
+                    setTimeout(() => setCopiedTaskId(false), 1200);
+                  }}
+                  aria-label="复制 Task ID"
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  {copiedTaskId ? <Check className="h-3 w-3 text-[var(--ok)]" /> : <Copy className="h-3 w-3" />}
+                  {copiedTaskId ? "已复制" : "复制"}
+                </button>
+              </div>
+              {publicImageUrl && (
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-1.5">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-[var(--ink-muted)]">图片唯一链接（可直接用于参考图 / Agent）</div>
+                    <div className="font-mono-num truncate font-medium text-[var(--accent)]" title={publicImageUrl}>
+                      {publicImageUrl}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(publicImageUrl);
+                      setCopiedImageUrl(true);
+                      showToast("已复制图片唯一链接", "ok", 1800);
+                      setTimeout(() => setCopiedImageUrl(false), 1200);
+                    }}
+                    aria-label="复制图片链接"
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    {copiedImageUrl ? <Check className="h-3 w-3 text-[var(--ok)]" /> : <Link2 className="h-3 w-3" />}
+                    {copiedImageUrl ? "已复制" : "复制"}
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Structured Params */}
             <div className="grid grid-cols-2 gap-1.5 text-[11px]">

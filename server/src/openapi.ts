@@ -1208,6 +1208,19 @@ export function buildOpenApiSpec(
           },
         },
       },
+      "/v1/tasks/{id}": {
+        get: {
+          tags: ["History"],
+          summary: "Get a single generation task by Task ID (returns full public image_urls, ref_urls, steps, seed, prompt & timings for Agent reuse)",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "Unique Task ID (UUID)" }],
+          responses: {
+            "200": {
+              description: "Task record with task_id, status, prompt, steps, seed, image_urls[] (full absolute online URLs), ref_urls[], and per-item metadata",
+            },
+            "404": { description: "Task not found" },
+          },
+        },
+      },
       "/api/history": {
         get: {
           tags: ["History"],

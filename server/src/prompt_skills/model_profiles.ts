@@ -137,6 +137,7 @@ const IDEOGRAM_PROFILE: ImageModelPromptProfile = {
   2. **有参考图（编辑/多图合成 Edit Schema，字段顺序严格固定，\`image 1\` 为被编辑主图）**：
      \`{"instruction_caption":{"high_level_instruction":"<一句概括核心编辑目标与光影融合方向>","content_change_instructions":[{"type":"<如 background|clothing|object|lighting>","desc":"<具体要新增或替换的内容与自然位置，严禁写坐标/bbox>"}],"content_that_stay_the_same":[{"type":"<如 subject|face|hair|skin_tone|pose|clothing>","desc":"<必须与 image 1 保持完全一致的主体部位与细节>"}],"style_change_instructions":[{"type":"<如 lighting|color_grading|atmosphere>","desc":"<为匹配新场景需要调整的光照方向、色温、阴影与环境色溢>"}],"style_that_stay_the_same":[{"type":"<如 photography_style|white_balance|lens|realism>","desc":"<保持与 image 1 一致的实拍质感、白平衡、镜头光学与画质风格>"}]}}\`
      - 规则：严格保留 \`instruction_caption\` 内上述 5 个字段名与顺序，每个列表项只含 \`"type"\` 和 \`"desc"\`；严禁出现 \`target_canvas\`、\`bbox\` 或坐标数字，方位一律用自然英文表述。
+- **精炼长度红线**：JSON 整体须高信息密度、精炼克制（控制在 **150–260 个英文单词 / ≤350 tokens** 以内），每个条目用 1–2 句精准短语直击核心，严禁同义词堆砌或超长散文式描写，兼顾出图速度与指令遵循度。
 - **东亚人像防发红/偏橘红线（与 Flux2 VAE 同源先验纠偏，极其重要）**：Ideogram 4.6 复用 Flux2 VAE 隐空间，在欧美摄影先验下极易把东亚人像的脸颊、眼眶、鼻尖与脖颈拉成偏红/橘黄或浓重腮红！
   - **除非用户明确要求夕阳暖金光、腮红妆或暖黄胶片色调**，否则凡涉及东亚/中国写实人像：
     - 文生图必须在人物与背景描述中显式锁定 **clean fair cool-neutral East Asian skin tone, balanced neutral daylight white balance, natural subtle lip color, without warm orange or reddish facial blush cast**；

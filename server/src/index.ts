@@ -1438,6 +1438,33 @@ if (cfg.role === "worker") {
             : errorResponse("History record not found", 404, "not_found_error");
         }
 
+        // Single-task lookup by Task ID (for AI Agents & Studio deep linking)
+        if (
+          req.method === "GET" &&
+          (url.pathname.startsWith("/v1/tasks/") ||
+            (url.pathname.startsWith("/api/history/") && !url.pathname.slice("/api/history/".length).includes("/")))
+        ) {
+          const prefix = url.pathname.startsWith("/v1/tasks/") ? "/v1/tasks/" : "/api/history/";
+          const id = decodeURIComponent(url.pathname.slice(prefix.length)).trim();
+          const rec = id ? history.getById(id) : null;
+          if (!rec) {
+            return errorResponse("Task not found", 404, "not_found_error");
+          }
+          const baseOrigin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+          const imageUrls = rec.files.map((f) => `${baseOrigin}/files/${f}`);
+          const refUrls = rec.refFiles.map((f) => `${baseOrigin}/files/refs/${f}`);
+          return jsonResponse({
+            ...rec,
+            task_id: rec.id,
+            image_urls: imageUrls,
+            ref_urls: refUrls,
+            items: rec.items.map((it) => ({
+              ...it,
+              url: `${baseOrigin}/files/${it.file}`,
+            })),
+          });
+        }
+
         // Studio v2 Recipes API
         if (req.method === "GET" && url.pathname === "/api/recipes") {
           return jsonResponse({ items: history.listRecipes() });

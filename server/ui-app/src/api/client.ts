@@ -81,6 +81,21 @@ export function resolveMediaUrl(pathOrUrl: string): string {
   return `${base}${sep}dt=${encodeURIComponent(desktopToken)}`;
 }
 
+/**
+ * Resolves a static media path (`/files/...`) to a clean, permanent absolute URL
+ * (`https://<host>/files/...`) suitable for copying into AI Agents or API payloads.
+ */
+export function resolvePublicMediaUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return "";
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  const resolved = resolveApiUrl(pathOrUrl);
+  if (/^https?:\/\//i.test(resolved)) return resolved;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}${resolved.startsWith("/") ? "" : "/"}${resolved}`;
+  }
+  return resolved;
+}
+
 const THUMB_STATIC_MEDIA_RE = /\.(png|jpe?g|webp|bmp|mp4|webm)$/i;
 const THUMB_REF_IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
 

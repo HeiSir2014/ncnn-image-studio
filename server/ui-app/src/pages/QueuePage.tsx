@@ -7,6 +7,7 @@ import {
   Download,
   Image as ImageIcon,
   ImagePlus,
+  Link2,
   Pause,
   PencilLine,
   Play,
@@ -16,7 +17,7 @@ import {
   Trash2,
   Volume2,
 } from "lucide-react";
-import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
+import { api, resolveMediaUrl, resolvePublicMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HealthResponse, HistoryRecord } from "../api/types";
 import { LightboxModal } from "../components/LightboxModal";
 import { ModalDialog } from "../components/ModalDialog";
@@ -639,6 +640,18 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                     <span className="font-mono-num truncate text-xs font-medium text-[var(--ink-primary)]">
                       {rec.model}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(rec.id);
+                        showToast(`已复制 Task ID：${rec.id}`, "ok", 1800);
+                      }}
+                      title={`点击复制完整 Task ID：${rec.id}`}
+                      className="font-mono-num inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                    >
+                      <Copy className="h-2.5 w-2.5" />
+                      #{rec.id.slice(0, 8)}
+                    </button>
                     {rec.loraPath && (
                       <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
                         {rec.loraPath.replace(/\.safetensors$/i, "")} · {rec.loraScale ?? "-"}
@@ -671,6 +684,21 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                           className="rounded-md border border-[var(--danger)]/40 px-2.5 py-1 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                         >
                           取消
+                        </button>
+                      )}
+                      {rec.status === "done" && firstFile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fullUrl = resolvePublicMediaUrl(`/files/${firstFile}`);
+                            void navigator.clipboard.writeText(fullUrl);
+                            showToast("已复制唯一文件链接", "ok", 1800);
+                          }}
+                          title={`复制完整链接：${resolvePublicMediaUrl(`/files/${firstFile}`)}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          复制链接
                         </button>
                       )}
                       {rec.status === "done" && firstFile && !isVideo && !isTts && (
