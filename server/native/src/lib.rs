@@ -4,6 +4,7 @@ mod audio_codec;
 mod c_abi;
 mod cli_backend;
 mod cutout_abi;
+mod face_abi;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -19,6 +20,7 @@ use napi_derive::napi;
 use c_abi::{CApiBackend, QiTimings};
 use cli_backend::CliBackend;
 use cutout_abi::{CutoutCApiBackend, InternalCutoutRequest, InternalCutoutResponse};
+use face_abi::{FaceCApiBackend, InternalFaceRequest, InternalFaceResponse};
 
 #[napi(object)]
 #[derive(Clone)]
@@ -932,6 +934,290 @@ impl Task for CutoutTask {
                 total_ms: output.timings.total_ms,
             },
             model: "birefnet_dynamic_ncnn_fp16".to_string(),
+        })
+    }
+}
+
+/* ── Dual-Core Face Engine (SCRFD-10G + LVFace-B ViT + glintr100 CNN) ────── */
+
+#[napi(object)]
+pub struct FaceEngineConfig {
+    pub model_dir: String,
+    pub dll_path: String,
+    /// GPU index (-1 = CPU default for zero VRAM contention, >=0 = Vulkan GPU)
+    pub gpu_id: Option<i32>,
+    pub num_threads: Option<i32>,
+    pub keep_resident: Option<bool>,
+    pub idle_unload_sec: Option<u32>,
+}
+
+#[napi(object)]
+pub struct FaceDetectOptions {
+    pub image_buffer: Buffer,
+    pub score_threshold: Option<f64>,
+    pub nms_threshold: Option<f64>,
+    pub max_faces: Option<i32>,
+    pub extract_embeddings: Option<bool>,
+}
+
+#[napi(object)]
+pub struct DetectedFaceItem {
+    pub bbox: Vec<f64>,
+    pub det_score: f64,
+    pub face_height_ratio: f64,
+    pub landmarks: Vec<f64>,
+    pub vit_embedding: Option<Vec<f64>>,
+    pub vit_raw_norm: f64,
+    pub cnn_embedding: Option<Vec<f64>>,
+    pub cnn_raw_norm: f64,
+}
+
+#[napi(object)]
+pub struct FaceTimings {
+    pub load_ms: f64,
+    pub decode_ms: f64,
+    pub detect_ms: f64,
+    pub vit_ms: f64,
+    pub cnn_ms: f64,
+    pub total_ms: f64,
+}
+
+#[napi(object)]
+pub struct FaceDetectResult {
+    pub pack_id: String,
+    pub width: i32,
+    pub height: i32,
+    pub has_vit: bool,
+    pub has_cnn: bool,
+    pub faces: Vec<DetectedFaceItem>,
+    pub timings: FaceTimings,
+}
+
+#[napi(object)]
+pub struct FaceEngineStatus {
+    pub model_dir: String,
+    pub queued_jobs: u32,
+    pub ready: bool,
+    pub models_loaded: bool,
+    pub idle_unload_sec: u32,
+}
+
+struct FaceJob {
+    req: InternalFaceRequest,
+    reply: mpsc::Sender<std::result::Result<InternalFaceResponse, String>>,
+    _guard: QueueGuard,
+}
+
+enum FaceCommand {
+    Detect(Box<FaceJob>),
+    Unload(mpsc::Sender<()>),
+}
+
+#[napi]
+pub struct FaceEngine {
+    model_dir: String,
+    tx: mpsc::Sender<FaceCommand>,
+    queued: Arc<AtomicUsize>,
+    models_loaded: Arc<AtomicBool>,
+    idle_unload_sec: u32,
+}
+
+#[napi]
+impl FaceEngine {
+    #[napi(constructor)]
+    pub fn new(config: FaceEngineConfig) -> Result<Self> {
+        let model_dir = config.model_dir.clone();
+        let idle_unload_sec = config.idle_unload_sec.unwrap_or(600);
+
+        let (init_tx, init_rx) = mpsc::channel::<std::result::Result<(), String>>();
+        let (job_tx, job_rx) = mpsc::channel::<FaceCommand>();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let models_loaded = Arc::new(AtomicBool::new(false));
+        let loaded_worker = Arc::clone(&models_loaded);
+
+        thread::Builder::new()
+            .name("ncnn-face-worker".to_string())
+            .spawn(move || {
+                let dll = PathBuf::from(&config.dll_path);
+                let mut backend = match FaceCApiBackend::load(
+                    &dll,
+                    &config.model_dir,
+                    config.gpu_id.unwrap_or(-1),
+                    config.num_threads.unwrap_or(0),
+                    config.keep_resident.unwrap_or(true),
+                ) {
+                    Ok(b) => {
+                        let _ = init_tx.send(Ok(()));
+                        b
+                    }
+                    Err(e) => {
+                        let _ = init_tx.send(Err(e));
+                        return;
+                    }
+                };
+
+                loop {
+                    let next_cmd = if idle_unload_sec > 0 && loaded_worker.load(Ordering::SeqCst) {
+                        match job_rx.recv_timeout(Duration::from_secs(idle_unload_sec as u64)) {
+                            Ok(cmd) => Some(cmd),
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                if backend.is_loaded() {
+                                    emit_native_log(
+                                        1,
+                                        "rust",
+                                        "face",
+                                        &format!("idle for {}s, unloading face engine models", idle_unload_sec),
+                                    );
+                                    backend.unload();
+                                }
+                                loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                                continue;
+                            }
+                            Err(mpsc::RecvTimeoutError::Disconnected) => None,
+                        }
+                    } else {
+                        job_rx.recv().ok()
+                    };
+
+                    let Some(cmd) = next_cmd else {
+                        break;
+                    };
+
+                    match cmd {
+                        FaceCommand::Detect(job) => {
+                            let res = backend.detect(&job.req);
+                            loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                            let _ = job.reply.send(res);
+                        }
+                        FaceCommand::Unload(done_tx) => {
+                            backend.unload();
+                            loaded_worker.store(backend.is_loaded(), Ordering::SeqCst);
+                            let _ = done_tx.send(());
+                        }
+                    }
+                }
+            })
+            .map_err(|e| Error::from_reason(format!("failed to spawn face worker thread: {e}")))?;
+
+        match init_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                model_dir,
+                tx: job_tx,
+                queued,
+                models_loaded,
+                idle_unload_sec,
+            }),
+            Ok(Err(e)) => Err(Error::from_reason(e)),
+            Err(e) => Err(Error::from_reason(format!("face worker init channel closed: {e}"))),
+        }
+    }
+
+    #[napi]
+    pub fn status(&self) -> FaceEngineStatus {
+        FaceEngineStatus {
+            model_dir: self.model_dir.clone(),
+            queued_jobs: self.queued.load(Ordering::SeqCst) as u32,
+            ready: true,
+            models_loaded: self.models_loaded.load(Ordering::SeqCst),
+            idle_unload_sec: self.idle_unload_sec,
+        }
+    }
+
+    #[napi]
+    pub fn unload(&self) -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(FaceCommand::Unload(tx))
+            .map_err(|e| Error::from_reason(format!("face worker unavailable: {e}")))?;
+        rx.recv()
+            .map_err(|e| Error::from_reason(format!("face worker failed during unload: {e}")))
+    }
+
+    #[napi(ts_return_type = "Promise<FaceDetectResult>")]
+    pub fn detect(&self, options: FaceDetectOptions) -> AsyncTask<FaceTask> {
+        let internal_req = InternalFaceRequest {
+            image_data: options.image_buffer.to_vec(),
+            score_threshold: options.score_threshold.unwrap_or(0.5) as f32,
+            nms_threshold: options.nms_threshold.unwrap_or(0.4) as f32,
+            max_faces: options.max_faces.unwrap_or(16),
+            extract_embeddings: options.extract_embeddings.unwrap_or(true),
+        };
+
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        let guard = QueueGuard(Arc::clone(&self.queued));
+        AsyncTask::new(FaceTask {
+            tx: self.tx.clone(),
+            guard: Some(guard),
+            req: Some(internal_req),
+        })
+    }
+}
+
+pub struct FaceTask {
+    tx: mpsc::Sender<FaceCommand>,
+    guard: Option<QueueGuard>,
+    req: Option<InternalFaceRequest>,
+}
+
+#[napi]
+impl Task for FaceTask {
+    type Output = InternalFaceResponse;
+    type JsValue = FaceDetectResult;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let req = self
+            .req
+            .take()
+            .ok_or_else(|| Error::from_reason("face request already consumed"))?;
+        let guard = self
+            .guard
+            .take()
+            .ok_or_else(|| Error::from_reason("face queue guard already consumed"))?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if let Err(e) = self.tx.send(FaceCommand::Detect(Box::new(FaceJob {
+            req,
+            reply: reply_tx,
+            _guard: guard,
+        }))) {
+            return Err(Error::from_reason(format!("face worker unavailable: {e}")));
+        }
+
+        match reply_rx.recv() {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(msg)) => Err(Error::from_reason(msg)),
+            Err(e) => Err(Error::from_reason(format!("face worker crashed: {e}"))),
+        }
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(FaceDetectResult {
+            pack_id: output.pack_id,
+            width: output.width,
+            height: output.height,
+            has_vit: output.has_vit,
+            has_cnn: output.has_cnn,
+            faces: output
+                .faces
+                .into_iter()
+                .map(|f| DetectedFaceItem {
+                    bbox: vec![f.x1, f.y1, f.x2, f.y2],
+                    det_score: f.det_score,
+                    face_height_ratio: f.face_height_ratio,
+                    landmarks: f.landmarks,
+                    vit_embedding: f.vit_embedding,
+                    vit_raw_norm: f.vit_raw_norm,
+                    cnn_embedding: f.cnn_embedding,
+                    cnn_raw_norm: f.cnn_raw_norm,
+                })
+                .collect(),
+            timings: FaceTimings {
+                load_ms: output.timings.load_ms,
+                decode_ms: output.timings.decode_ms,
+                detect_ms: output.timings.detect_ms,
+                vit_ms: output.timings.vit_ms,
+                cnn_ms: output.timings.cnn_ms,
+                total_ms: output.timings.total_ms,
+            },
         })
     }
 }

@@ -1767,6 +1767,131 @@ export function buildOpenApiSpec(
           responses: { "200": { description: "`{ ok: true, item }`" } },
         },
       },
+      "/v1/faces": {
+        get: {
+          tags: ["Face Bank"],
+          summary: "List registered dual-core Face Identities (supports ?prefix= and ?asset_id=)",
+          responses: { "200": { description: "List of saved face identities with anchor thumbnails & consistency scores" } },
+        },
+        post: {
+          tags: ["Face Bank"],
+          summary: "Register or update a Face Identity from 1-8 anchor photos (SCRFD-10G + LVFace-B ViT + glintr100 CNN)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name", "images"],
+                  properties: {
+                    id: { type: "string", description: "Optional stable ID (e.g. studio_model_a)" },
+                    name: { type: "string" },
+                    description: { type: "string" },
+                    asset_id: { type: "string" },
+                    overwrite: { type: "boolean", default: false },
+                    images: { type: "array", items: { type: "string" }, description: "1-8 anchor image URLs, /files/refs/... paths, or data URLs" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "201": { description: "Registered face identity record" } },
+        },
+      },
+      "/v1/faces/{id}": {
+        get: {
+          tags: ["Face Bank"],
+          summary: "Get a single saved Face Identity by ID",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Face identity record" }, "404": { description: "Not found" } },
+        },
+        patch: {
+          tags: ["Face Bank"],
+          summary: "Update face identity metadata or add/remove anchor images and recompute dual-core centroids",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Updated face identity record" }, "404": { description: "Not found" } },
+        },
+        delete: {
+          tags: ["Face Bank"],
+          summary: "Delete a saved Face Identity",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "`{ ok: true, id }`" } },
+        },
+      },
+      "/v1/faces/detect": {
+        post: {
+          tags: ["Face Bank"],
+          summary: "Stateless face detection, 5-point landmarks, head-height ratio, and optional dual-core embeddings",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["image"],
+                  properties: {
+                    image: { type: "string" },
+                    include_embeddings: { type: "boolean", default: false },
+                    score_threshold: { type: "number", default: 0.5 },
+                    max_faces: { type: "integer", default: 16 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Detected face bounding boxes, ratios, landmarks, and quality norms" } },
+        },
+      },
+      "/v1/faces/verify": {
+        post: {
+          tags: ["Face Bank"],
+          summary: "Dual-core cross-architecture Face Identity Gate (LVFace-B ViT + glintr100 CNN consensus)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["image"],
+                  properties: {
+                    image: { type: "string" },
+                    face_id: { type: "string", description: "Registered face_id from /v1/faces" },
+                    reference_images: { type: "array", items: { type: "string" }, description: "Alternative ad-hoc anchor images when face_id is omitted" },
+                    threshold: { type: "number", default: 0.72 },
+                    vit_floor: { type: "number", default: 0.60 },
+                    cnn_floor: { type: "number", default: 0.76 },
+                    expected_faces: { type: "integer", default: 1 },
+                    min_face_ratio: { type: "number", default: 0.05 },
+                    max_face_ratio: { type: "number", default: 0.38 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Pass/fail verification result with vit/cnn/fused scores and fail_reasons" } },
+        },
+      },
+      "/v1/faces/search": {
+        post: {
+          tags: ["Face Bank"],
+          summary: "Identify top-K matching registered faces for a query image",
+          responses: { "200": { description: "Ranked matching face identities" } },
+        },
+      },
+      "/v1/vision/extract-contract": {
+        post: {
+          tags: ["Vision QA"],
+          summary: "Extract a garment-agnostic structural verification contract (GarmentContract) from reference product photos",
+          responses: { "200": { description: "Structured GarmentContract JSON" } },
+        },
+      },
+      "/v1/vision/verify": {
+        post: {
+          tags: ["Vision QA"],
+          summary: "Compare a generated candidate image against reference product photos & GarmentContract with self-healing corrective_prompt_patch",
+          responses: { "200": { description: "Structured QC report with pass/fail, scores, failed_critical, and corrective_prompt_patch" } },
+        },
+      },
     },
   };
 }

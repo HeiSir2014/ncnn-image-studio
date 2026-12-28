@@ -152,6 +152,69 @@ export interface NativeCutoutEngine {
   cutout(options: CutoutOptions): Promise<CutoutResult>;
 }
 
+export interface FaceEngineConfig {
+  modelDir: string;
+  dllPath: string;
+  gpuId?: number;
+  numThreads?: number;
+  keepResident?: boolean;
+  idleUnloadSec?: number;
+}
+
+export interface FaceDetectOptions {
+  imageBuffer: Buffer;
+  scoreThreshold?: number;
+  nmsThreshold?: number;
+  maxFaces?: number;
+  extractEmbeddings?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface DetectedFaceItem {
+  bbox: number[];
+  detScore: number;
+  faceHeightRatio: number;
+  landmarks: number[];
+  vitEmbedding?: number[] | null;
+  vitRawNorm: number;
+  cnnEmbedding?: number[] | null;
+  cnnRawNorm: number;
+}
+
+export interface FaceTimings {
+  loadMs: number;
+  decodeMs: number;
+  detectMs: number;
+  vitMs: number;
+  cnnMs: number;
+  totalMs: number;
+}
+
+export interface FaceDetectResult {
+  packId: string;
+  width: number;
+  height: number;
+  hasVit: boolean;
+  hasCnn: boolean;
+  faces: DetectedFaceItem[];
+  timings: FaceTimings;
+  workerId?: string;
+}
+
+export interface FaceEngineStatus {
+  modelDir: string;
+  queuedJobs: number;
+  ready: boolean;
+  modelsLoaded: boolean;
+  idleUnloadSec: number;
+}
+
+export interface NativeFaceEngine {
+  status(): FaceEngineStatus;
+  unload(): void;
+  detect(options: FaceDetectOptions): Promise<FaceDetectResult>;
+}
+
 export type UpscaleScale = 1 | 2 | 4;
 
 export interface UpscaleProgressEvent {

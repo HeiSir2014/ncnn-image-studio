@@ -356,6 +356,11 @@ export class ModelManager {
         fs.existsSync(path.join(modelsDir, sub, "transformer", "ref2va", "transformer-core.ncnn.bin"))
     );
     const cutoutInstalled = hasCutoutModelFiles(path.join(modelsDir, "birefnet-dynamic"));
+    const facePackDir = path.join(modelsDir, "face-dual-lvfaceb-glintr100-ncnn");
+    const faceInstalled =
+      fs.existsSync(path.join(facePackDir, "det_10g.ncnn.bin")) &&
+      (fs.existsSync(path.join(facePackDir, "lvface_b.ncnn.bin")) ||
+        fs.existsSync(path.join(facePackDir, "glintr100.ncnn.bin")));
 
     const packs: ModelPackCatalogItem[] = [
       {
@@ -429,6 +434,16 @@ export class ModelManager {
         approxSizeGb: 0.4,
         minVramGb: 4,
         status: cutoutInstalled ? "installed" : "missing",
+      },
+      {
+        id: "face-dual-lvfaceb-glintr100",
+        name: "双核跨架构人脸资产引擎（LVFace-B ViT + glintr100 CNN）",
+        description: "原生 C++17 ncnn 人脸检测与双核身份门禁（默认 CPU 零显存，放入 models/face-dual-lvfaceb-glintr100-ncnn 即可自动识别）。",
+        recommended: false,
+        downloadable: false,
+        approxSizeGb: 0.35,
+        minVramGb: 0,
+        status: faceInstalled ? "installed" : "missing",
       },
     ];
 
@@ -530,6 +545,8 @@ export class ModelManager {
       removeIfExists("h3-turbo8");
     } else if (packId === "birefnet-cutout") {
       removeIfExists("birefnet-dynamic");
+    } else if (packId === "face-dual-lvfaceb-glintr100") {
+      removeIfExists("face-dual-lvfaceb-glintr100-ncnn");
     } else {
       throw new Error(`未知模型包: ${packId}`);
     }

@@ -7,6 +7,7 @@ export type StudioRoute =
   | "workbench"
   | "gallery"
   | "assets"
+  | "faces"
   | "video"
   | "storyboard"
   | "tts"
@@ -102,6 +103,7 @@ export function routeFromPathname(pathname?: string): StudioRoute {
   const p = pathname ?? (typeof window !== "undefined" ? window.location.pathname : "/");
   if (p === "/gallery") return "gallery";
   if (p === "/assets") return "assets";
+  if (p === "/faces") return "faces";
   if (p === "/video") return "video";
   if (p === "/storyboard") return "storyboard";
   if (p === "/tts") return "tts";
@@ -185,6 +187,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
             workbench: "/",
             gallery: "/gallery",
             assets: "/assets",
+            faces: "/faces",
             video: "/video",
             storyboard: "/storyboard",
             tts: "/tts",

@@ -29,6 +29,18 @@ import {
   saveDeepSeekSettings,
 } from "./optimizer";
 import { handleImageCutout, type CutoutRunner } from "./routes/cutout";
+import {
+  handleDeleteFace,
+  handleDetectFaces,
+  handleGetFace,
+  handleListFaces,
+  handleRegisterFace,
+  handleSearchFaces,
+  handleUpdateFace,
+  handleVerifyFace,
+  type FaceRunner,
+} from "./routes/faces";
+import { handleExtractGarmentContract, handleVerifyCandidateVisual } from "./routes/vision_qa";
 import { cancelActiveUpscaleJob, handleImageUpscale } from "./routes/upscale";
 import { cancelActiveJob, handleOpenAIEdits, handleOpenAIGenerations } from "./routes/openai";
 import {
@@ -41,7 +53,7 @@ import {
   type TtsExecutor,
 } from "./routes/tts";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
-import type { NativeCutoutEngine, UpscaleRunner } from "./types";
+import type { NativeCutoutEngine, NativeFaceEngine, UpscaleRunner } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
 let cfg = loadConfig();
@@ -120,6 +132,52 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
   );
 }
 
+function hasFaceModelFiles(dir: string): boolean {
+  if (!dir || !fs.existsSync(dir)) return false;
+  const hasDet =
+    fs.existsSync(path.join(dir, "det_10g.ncnn.param")) &&
+    fs.existsSync(path.join(dir, "det_10g.ncnn.bin"));
+  const hasVit =
+    fs.existsSync(path.join(dir, "lvface_b.ncnn.param")) &&
+    fs.existsSync(path.join(dir, "lvface_b.ncnn.bin"));
+  const hasCnn =
+    (fs.existsSync(path.join(dir, "glintr100.ncnn.param")) &&
+      fs.existsSync(path.join(dir, "glintr100.ncnn.bin"))) ||
+    (fs.existsSync(path.join(dir, "w600k_r50.ncnn.param")) &&
+      fs.existsSync(path.join(dir, "w600k_r50.ncnn.bin")));
+  return hasDet && (hasVit || hasCnn);
+}
+
+async function createLocalFaceEngine(): Promise<NativeFaceEngine | null> {
+  if (!hasFaceModelFiles(cfg.faceModelDir)) {
+    logger.debug("faces", "Face engine model files not found; /v1/faces engine disabled on this node", {
+      faceModelDir: cfg.faceModelDir,
+    });
+    return null;
+  }
+  try {
+    const { createNativeFaceEngine } = await import("./native");
+    const engine = createNativeFaceEngine({
+      modelDir: cfg.faceModelDir,
+      dllPath: cfg.dllPath,
+      gpuId: cfg.faceGpuId,
+      keepResident: true,
+      idleUnloadSec: Math.max(cfg.idleUnloadSec, 600),
+    });
+    logger.info("faces", "Dual-core ncnn FaceEngine initialized (zero VRAM CPU default)", {
+      faceModelDir: cfg.faceModelDir,
+      gpuId: cfg.faceGpuId,
+    });
+    return engine;
+  } catch (err) {
+    logger.warn("faces", "failed to initialize FaceEngine; /v1/faces disabled", {
+      error: err instanceof Error ? err.message : String(err),
+      faceModelDir: cfg.faceModelDir,
+    });
+    return null;
+  }
+}
+
 async function createLocalCutoutEngine(): Promise<NativeCutoutEngine | null> {
   if (cfg.backend !== "c_api") return null;
   if (!hasCutoutModelFiles(cfg.cutoutModelDir)) {
@@ -155,6 +213,7 @@ async function createLocalCutoutEngine(): Promise<NativeCutoutEngine | null> {
 if (cfg.role === "worker") {
   const registry = await createLocalRegistry();
   const cutoutEngine = await createLocalCutoutEngine();
+  const faceEngine = await createLocalFaceEngine();
   const h3VideoRunner = new H3VideoRunner({
     binPath: cfg.h3VideoBinPath,
     modelDir: cfg.h3VideoModelDir,
@@ -202,6 +261,7 @@ if (cfg.role === "worker") {
     cfg,
     registry,
     cutoutEngine,
+    faceEngine,
     upscaleRunner: upscaleRunner.available ? upscaleRunner : null,
     h3VideoRunner: h3VideoRunner.available ? h3VideoRunner : null,
     ttsRunner: ttsRunner.available ? ttsRunner : null,
@@ -217,6 +277,7 @@ if (cfg.role === "worker") {
     ttsRunner.unload();
     registry.unloadActive();
     cutoutEngine?.unload();
+    faceEngine?.unload();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
@@ -245,6 +306,7 @@ if (cfg.role === "worker") {
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   let localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
+  let localFace = await createLocalFaceEngine();
   let localUpscaleRunner =
     cfg.role === "standalone"
       ? new KandinskySrRunner({
@@ -639,6 +701,7 @@ if (cfg.role === "worker") {
           "/matrix",
           "/queue",
           "/assets",
+          "/faces",
           "/video",
           "/storyboard",
           "/tts",
@@ -2232,6 +2295,70 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-design") {
           return await handleVoiceDesign(req, getTtsExecutor(), effectiveCfg, logger, history);
+        }
+
+        const runFace: FaceRunner | null = localFace
+          ? (opts) => localFace!.detect(opts)
+          : hub && hub.hasFaceWorker()
+            ? (opts) => hub.dispatchFace(opts)
+            : null;
+
+        if (req.method === "GET" && url.pathname === "/v1/faces") {
+          return handleListFaces(req, effectiveCfg, Boolean(runFace));
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/faces") {
+          return await handleRegisterFace(req, runFace, effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/faces/detect") {
+          return await handleDetectFaces(req, runFace, effectiveCfg);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/faces/verify") {
+          return await handleVerifyFace(req, runFace, effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/faces/search") {
+          return await handleSearchFaces(req, runFace, effectiveCfg);
+        }
+
+        if (req.method === "GET" && url.pathname.startsWith("/v1/faces/")) {
+          let faceId = "";
+          try {
+            faceId = decodeURIComponent(url.pathname.slice("/v1/faces/".length));
+          } catch {
+            return errorResponse("Invalid URL encoding in face id", 400);
+          }
+          return handleGetFace(faceId, effectiveCfg);
+        }
+
+        if (req.method === "PATCH" && url.pathname.startsWith("/v1/faces/")) {
+          let faceId = "";
+          try {
+            faceId = decodeURIComponent(url.pathname.slice("/v1/faces/".length));
+          } catch {
+            return errorResponse("Invalid URL encoding in face id", 400);
+          }
+          return await handleUpdateFace(faceId, req, runFace, effectiveCfg, logger);
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/v1/faces/")) {
+          let faceId = "";
+          try {
+            faceId = decodeURIComponent(url.pathname.slice("/v1/faces/".length));
+          } catch {
+            return errorResponse("Invalid URL encoding in face id", 400);
+          }
+          return await handleDeleteFace(faceId, effectiveCfg);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/vision/extract-contract") {
+          return await handleExtractGarmentContract(req, effectiveCfg, logger);
+        }
+
+        if (req.method === "POST" && url.pathname === "/v1/vision/verify") {
+          return await handleVerifyCandidateVisual(req, effectiveCfg, logger);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-clone") {

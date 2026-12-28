@@ -32,6 +32,9 @@ export type ClusterMessageType =
   | "cutout.mask"
   | "cutout.result"
   | "cutout.error"
+  | "face.dispatch"
+  | "face.result"
+  | "face.error"
   | "upscale.dispatch"
   | "upscale.progress"
   | "upscale.result"
@@ -111,6 +114,7 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   activeJobId?: string | null;
   controlnetAvailable?: boolean;
   cutoutAvailable?: boolean;
+  faceAvailable?: boolean;
   upscaleAvailable?: boolean;
   ttsAvailable?: boolean;
   ttsCapabilities?: TtsCapabilities;
@@ -262,6 +266,26 @@ export interface CutoutResultHeader extends EnvelopeHeader {
 
 export interface CutoutErrorHeader extends EnvelopeHeader {
   type: "cutout.error";
+  jobId: string;
+  message: string;
+}
+
+export interface FaceDispatchHeader extends EnvelopeHeader {
+  type: "face.dispatch";
+  jobId: string;
+  scoreThreshold?: number;
+  nmsThreshold?: number;
+  maxFaces?: number;
+  extractEmbeddings?: boolean;
+}
+
+export interface FaceResultHeader extends EnvelopeHeader {
+  type: "face.result";
+  jobId: string;
+}
+
+export interface FaceErrorHeader extends EnvelopeHeader {
+  type: "face.error";
   jobId: string;
   message: string;
 }

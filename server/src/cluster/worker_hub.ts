@@ -14,6 +14,8 @@ import type {
   CutoutOptions,
   CutoutResult,
   EngineStatus,
+  FaceDetectOptions,
+  FaceDetectResult,
   GeneratedImage,
   GenerateOptions,
   GenerateResult,
@@ -30,6 +32,9 @@ import {
   type CutoutMaskHeader,
   type CutoutResultHeader,
   type EnvelopeHeader,
+  type FaceDispatchHeader,
+  type FaceErrorHeader,
+  type FaceResultHeader,
   type JobCancelHeader,
   type JobConditionHeader,
   type JobControlHeader,
@@ -147,6 +152,14 @@ interface PendingTts {
   createdAt: number;
 }
 
+interface PendingFace {
+  jobId: string;
+  resolve: (result: FaceDetectResult) => void;
+  reject: (err: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  createdAt: number;
+}
+
 interface WorkerSession {
   workerId: string;
   sessionId: string;
@@ -178,6 +191,7 @@ interface WorkerSession {
   activeJobId?: string | null;
   controlnetAvailable: boolean;
   cutoutAvailable: boolean;
+  faceAvailable: boolean;
   upscaleAvailable: boolean;
   ttsAvailable: boolean;
   ttsCapabilities?: TtsCapabilities;
@@ -207,6 +221,7 @@ interface WorkerSession {
   pendingJobs: Map<string, PendingJob>;
   pendingEncodes: Map<string, PendingEncode>;
   pendingCutouts: Map<string, PendingCutout>;
+  pendingFaces: Map<string, PendingFace>;
   pendingUpscales: Map<string, PendingUpscale>;
   pendingVideos: Map<string, PendingVideo>;
   pendingTts: Map<string, PendingTts>;
@@ -397,6 +412,11 @@ export class WorkerHub {
       cj.reject(new Error(reason));
     }
     session.pendingCutouts.clear();
+    for (const fj of session.pendingFaces.values()) {
+      if (fj.timer) clearTimeout(fj.timer);
+      fj.reject(new Error(reason));
+    }
+    session.pendingFaces.clear();
     for (const uj of session.pendingUpscales.values()) {
       if (uj.signal && uj.onAbort) {
         uj.signal.removeEventListener("abort", uj.onAbort);
@@ -497,6 +517,7 @@ export class WorkerHub {
       if (header.activeJobId !== undefined) session.activeJobId = header.activeJobId ? String(header.activeJobId) : null;
       if (typeof header.controlnetAvailable === "boolean") session.controlnetAvailable = header.controlnetAvailable;
       if (typeof header.cutoutAvailable === "boolean") session.cutoutAvailable = header.cutoutAvailable;
+      if (typeof header.faceAvailable === "boolean") session.faceAvailable = header.faceAvailable;
       if (typeof header.upscaleAvailable === "boolean") session.upscaleAvailable = header.upscaleAvailable;
       if (typeof header.ttsAvailable === "boolean") session.ttsAvailable = header.ttsAvailable;
       if (header.ttsCapabilities && typeof header.ttsCapabilities === "object") {
@@ -550,6 +571,10 @@ export class WorkerHub {
       this.onCutoutResult(session, header as CutoutResultHeader, payload);
     } else if (header.type === "cutout.error") {
       this.onCutoutError(session, header as CutoutErrorHeader);
+    } else if (header.type === "face.result") {
+      this.onFaceResult(session, header as FaceResultHeader, payload);
+    } else if (header.type === "face.error") {
+      this.onFaceError(session, header as FaceErrorHeader);
     } else if (header.type === "upscale.progress") {
       this.onUpscaleProgress(session, header as UpscaleProgressHeader);
     } else if (header.type === "upscale.result") {
@@ -624,6 +649,7 @@ export class WorkerHub {
       existing.activeJobId = hello.activeJobId ?? existing.activeJobId;
       existing.controlnetAvailable = Boolean(hello.controlnetAvailable);
       existing.cutoutAvailable = Boolean(hello.cutoutAvailable);
+      existing.faceAvailable = Boolean(hello.faceAvailable);
       existing.upscaleAvailable = Boolean(hello.upscaleAvailable);
       existing.ttsAvailable = Boolean(hello.ttsAvailable);
       if (hello.ttsCapabilities) existing.ttsCapabilities = hello.ttsCapabilities;
@@ -683,6 +709,7 @@ export class WorkerHub {
         activeJobId: hello.activeJobId ?? null,
         controlnetAvailable: Boolean(hello.controlnetAvailable),
         cutoutAvailable: Boolean(hello.cutoutAvailable),
+        faceAvailable: Boolean(hello.faceAvailable),
         upscaleAvailable: Boolean(hello.upscaleAvailable),
         ttsAvailable: Boolean(hello.ttsAvailable),
         ttsCapabilities: hello.ttsCapabilities,
@@ -714,6 +741,7 @@ export class WorkerHub {
         pendingJobs: new Map(),
         pendingEncodes: new Map(),
         pendingCutouts: new Map(),
+        pendingFaces: new Map(),
         pendingUpscales: new Map(),
         pendingVideos: new Map(),
         pendingTts: new Map(),
@@ -1331,6 +1359,7 @@ export class WorkerHub {
       outboxSize: s.outbox.size,
       controlnetAvailable: s.controlnetAvailable,
       cutoutAvailable: s.cutoutAvailable,
+      faceAvailable: s.faceAvailable,
       upscaleAvailable: s.upscaleAvailable,
       ttsAvailable: s.ttsAvailable,
       ttsCapabilities: s.ttsCapabilities ?? null,
@@ -1352,6 +1381,7 @@ export class WorkerHub {
     const avgRttMs = rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : null;
     const controlnetAvailable = workers.some((w) => w.state === "online" && w.controlnetAvailable);
     const cutoutAvailable = workers.some((w) => w.state === "online" && w.cutoutAvailable);
+    const faceAvailable = workers.some((w) => w.state === "online" && w.faceAvailable);
     const upscaleAvailable = workers.some((w) => w.state === "online" && w.upscaleAvailable);
     const ttsAvailable = workers.some((w) => w.state === "online" && w.ttsAvailable);
     const ttsCapabilities =
@@ -1388,6 +1418,7 @@ export class WorkerHub {
       graceMs: this.graceMs,
       controlnetAvailable,
       cutoutAvailable,
+      faceAvailable,
       upscaleAvailable,
       videoAvailable,
       ttsAvailable,
@@ -2028,6 +2059,85 @@ export class WorkerHub {
     }
 
     throw lastError ?? new Error("Cutout dispatch failed");
+  }
+
+  private onFaceResult(session: WorkerSession, header: FaceResultHeader, payload: Buffer): void {
+    const pending = session.pendingFaces.get(header.jobId);
+    if (!pending) return;
+    if (pending.timer) clearTimeout(pending.timer);
+    session.pendingFaces.delete(header.jobId);
+    try {
+      const parsed = JSON.parse(payload.toString("utf8")) as FaceDetectResult;
+      pending.resolve(parsed);
+    } catch (err) {
+      pending.reject(new Error(`Invalid face.result JSON from worker: ${err instanceof Error ? err.message : String(err)}`));
+    }
+  }
+
+  private onFaceError(session: WorkerSession, header: FaceErrorHeader): void {
+    const pending = session.pendingFaces.get(header.jobId);
+    if (!pending) return;
+    if (pending.timer) clearTimeout(pending.timer);
+    session.pendingFaces.delete(header.jobId);
+    pending.reject(new Error(header.message || "Worker face detection failed"));
+  }
+
+  hasFaceWorker(): boolean {
+    for (const s of this.sessions.values()) {
+      if (s.state === "online" && !s.draining && s.faceAvailable) return true;
+    }
+    return false;
+  }
+
+  async dispatchFace(options: FaceDetectOptions): Promise<FaceDetectResult> {
+    const tried = new Set<string>();
+    let lastError: Error | null = null;
+    const timeoutMs = 30_000;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const candidates: WorkerSession[] = [];
+      for (const s of this.sessions.values()) {
+        if (s.state !== "online" || s.draining || !s.faceAvailable) continue;
+        if (tried.has(s.workerId)) continue;
+        candidates.push(s);
+      }
+      if (candidates.length === 0) {
+        if (lastError) throw lastError;
+        throw new Error("No online worker with dual-core FaceEngine available");
+      }
+      candidates.sort((a, b) => a.pendingFaces.size - b.pendingFaces.size || (a.rttMs ?? 20) - (b.rttMs ?? 20));
+      const session = candidates[0];
+      tried.add(session.workerId);
+      const jobId = crypto.randomUUID();
+
+      try {
+        return await new Promise<FaceDetectResult>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            if (session.pendingFaces.delete(jobId)) {
+              reject(new Error(`Worker '${session.workerId}' face detection timed out after ${timeoutMs}ms`));
+            }
+          }, timeoutMs);
+          session.pendingFaces.set(jobId, { jobId, resolve, reject, timer, createdAt: Date.now() });
+          const hdr: FaceDispatchHeader = {
+            type: "face.dispatch",
+            jobId,
+            scoreThreshold: options.scoreThreshold,
+            nmsThreshold: options.nmsThreshold,
+            maxFaces: options.maxFaces,
+            extractEmbeddings: options.extractEmbeddings ?? true,
+          };
+          this.sendReliable(session, hdr, options.imageBuffer);
+        });
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        this.logger?.warn("cluster", "face worker failed; attempting failover to next worker", {
+          failedWorker: session.workerId,
+          error: lastError.message,
+        });
+      }
+    }
+
+    throw lastError ?? new Error("Face detection dispatch failed");
   }
 
   private onUpscaleProgress(session: WorkerSession, header: UpscaleProgressHeader): void {

@@ -466,3 +466,70 @@ export interface SettingsResponse {
   hfEndpoint?: string;
   role: string;
 }
+
+export interface FaceIdentityRecord {
+  id: string;
+  name: string;
+  description: string;
+  asset_id: string | null;
+  pack_id: string;
+  anchor_count: number;
+  thumbnail_url: string | null;
+  anchor_urls: string[];
+  has_vit: boolean;
+  has_cnn: boolean;
+  vit_anchor_consistency: number | null;
+  cnn_anchor_consistency: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FaceListResponse {
+  object: "list";
+  engine_available: boolean;
+  data: FaceIdentityRecord[];
+}
+
+export interface FaceVerifyMatch {
+  bbox: number[];
+  det_score: number;
+  face_height_ratio: number;
+  landmarks: number[];
+  vit_raw_norm: number;
+  cnn_raw_norm: number;
+  fused: number;
+  vit_centroid: number | null;
+  vit_max_anchor: number | null;
+  vit_min_anchor: number | null;
+  cnn_centroid: number | null;
+  cnn_max_anchor: number | null;
+  cnn_min_anchor: number | null;
+  cross_arch_gap: number;
+}
+
+export interface FaceVerifyResponse {
+  passed: boolean;
+  face_id: string | null;
+  pack_id: string;
+  width: number;
+  height: number;
+  face_count: number;
+  thresholds?: {
+    fused: number;
+    vit_floor: number;
+    cnn_floor: number;
+    expected_faces: number;
+    min_face_ratio: number;
+    max_face_ratio: number;
+  };
+  best_match: FaceVerifyMatch | null;
+  faces: FaceVerifyMatch[];
+  fail_reasons: string[];
+  warnings: string[];
+  timings_ms: {
+    detectMs: number;
+    vitMs: number;
+    cnnMs: number;
+    totalMs: number;
+  };
+}

@@ -4,7 +4,9 @@ import { createRequire } from "node:module";
 import type {
   CutoutEngineConfig,
   EngineConfig,
+  FaceEngineConfig,
   NativeCutoutEngine,
+  NativeFaceEngine,
   NativeLogEntry,
   NativeQwenEngine,
 } from "./types";
@@ -14,6 +16,7 @@ const require = createRequire(import.meta.url);
 interface NativeAddonModule {
   QwenEngine: new (config: EngineConfig) => NativeQwenEngine;
   CutoutEngine?: new (config: CutoutEngineConfig) => NativeCutoutEngine;
+  FaceEngine?: new (config: FaceEngineConfig) => NativeFaceEngine;
   setLogHandler?: (cb: ((entry: NativeLogEntry) => void) | null) => void;
   encodePcm16ToOpus?: (pcm: Buffer, sampleRate: number, bitrateBps?: number) => Buffer;
   encodePcm16ToMp3?: (pcm: Buffer, sampleRate: number, bitrateKbps?: number) => Buffer;
@@ -70,6 +73,14 @@ export function createNativeCutoutEngine(config: CutoutEngineConfig): NativeCuto
     throw new Error("Native addon does not export CutoutEngine (rebuild server/native)");
   }
   return new addon.CutoutEngine(config);
+}
+
+export function createNativeFaceEngine(config: FaceEngineConfig): NativeFaceEngine {
+  const addon = loadAddon();
+  if (typeof addon.FaceEngine !== "function") {
+    throw new Error("Native addon does not export FaceEngine (rebuild server/native)");
+  }
+  return new addon.FaceEngine(config);
 }
 
 export function encodePcm16ToOpus(pcm: Buffer, sampleRate = 24000, bitrateBps = 32000): Buffer {

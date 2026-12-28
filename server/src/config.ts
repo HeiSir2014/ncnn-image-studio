@@ -51,6 +51,8 @@ export interface ServerConfig {
   ttsIdleUnloadSec: number;
   ttsExternalUrl?: string;
   cutoutModelDir: string;
+  faceModelDir: string;
+  faceGpuId: number;
   upscaleBinPath: string;
   upscaleModelDir: string;
   gpuId?: number;
@@ -685,6 +687,10 @@ export function loadConfig(): ServerConfig {
       process.env.QI_CUTOUT_MODEL_DIR ??
       process.env.BIREFNET_MODEL_DIR ??
       path.join(modelsDir, "birefnet-dynamic"),
+    faceModelDir:
+      process.env.QI_FACE_MODEL_DIR ??
+      path.join(modelsDir, "face-dual-lvfaceb-glintr100-ncnn"),
+    faceGpuId: process.env.QI_FACE_GPU_ID !== undefined ? Number(process.env.QI_FACE_GPU_ID) : -1,
     upscaleBinPath,
     upscaleModelDir,
     gpuId: process.env.QI_GPU_ID !== undefined ? Number(process.env.QI_GPU_ID) : undefined,

@@ -3,6 +3,9 @@ import type {
   ClusterWorkersResponse,
   CutoutResponse,
   DashboardResponse,
+  FaceIdentityRecord,
+  FaceListResponse,
+  FaceVerifyResponse,
   GenerateRequestPayload,
   HealthResponse,
   HistoryListResponse,
@@ -391,6 +394,50 @@ export const api = {
   listStudioAssets(kind?: string): Promise<{ items: StudioAssetRecord[] }> {
     const qs = kind ? `?kind=${encodeURIComponent(kind)}` : "";
     return requestJson(`/api/studio-assets${qs}`);
+  },
+
+  listFaces(params?: { prefix?: string; asset_id?: string }): Promise<FaceListResponse> {
+    const sp = new URLSearchParams();
+    if (params?.prefix) sp.set("prefix", params.prefix);
+    if (params?.asset_id) sp.set("asset_id", params.asset_id);
+    const qs = sp.toString();
+    return requestJson(`/v1/faces${qs ? `?${qs}` : ""}`);
+  },
+
+  registerFace(payload: {
+    id?: string;
+    name: string;
+    description?: string;
+    asset_id?: string;
+    overwrite?: boolean;
+    images: string[];
+  }): Promise<FaceIdentityRecord> {
+    return requestJson("/v1/faces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteFace(id: string): Promise<{ ok: boolean; id: string }> {
+    return requestJson(`/v1/faces/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  verifyFace(payload: {
+    face_id: string;
+    image_url: string;
+    threshold?: number;
+    vit_floor?: number;
+    cnn_floor?: number;
+    expected_faces?: number;
+    min_face_ratio?: number;
+    max_face_ratio?: number;
+  }): Promise<FaceVerifyResponse> {
+    return requestJson("/v1/faces/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   },
 
   saveStudioAsset(payload: {

@@ -11,7 +11,7 @@ import { GpuScheduler } from "../gpu_scheduler";
 import type { HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import { isInternalLora } from "../lora_catalog";
-import type { NativeCutoutEngine } from "../types";
+import type { NativeCutoutEngine, NativeFaceEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import { SystemMetricsSampler } from "./sys_metrics";
 import {
@@ -23,6 +23,9 @@ import {
   type CutoutMaskHeader,
   type CutoutResultHeader,
   type EnvelopeHeader,
+  type FaceDispatchHeader,
+  type FaceErrorHeader,
+  type FaceResultHeader,
   type JobCancelHeader,
   type JobConditionHeader,
   type JobControlHeader,
@@ -72,6 +75,7 @@ export class WorkerAgent {
   private readonly cfg: ServerConfig;
   private readonly registry: EngineRegistry;
   private readonly cutoutEngine: NativeCutoutEngine | null;
+  private readonly faceEngine: NativeFaceEngine | null;
   private readonly upscaleRunner: KandinskySrRunner | null;
   private readonly h3VideoRunner: H3VideoRunner | null;
   private readonly ttsRunner: Qwen3TtsRunner | null;
@@ -242,6 +246,7 @@ export class WorkerAgent {
     cfg: ServerConfig;
     registry: EngineRegistry;
     cutoutEngine?: NativeCutoutEngine | null;
+    faceEngine?: NativeFaceEngine | null;
     upscaleRunner?: KandinskySrRunner | null;
     h3VideoRunner?: H3VideoRunner | null;
     ttsRunner?: Qwen3TtsRunner | null;
@@ -251,6 +256,7 @@ export class WorkerAgent {
     this.cfg = opts.cfg;
     this.registry = opts.registry;
     this.cutoutEngine = opts.cutoutEngine ?? null;
+    this.faceEngine = opts.faceEngine ?? null;
     this.upscaleRunner = opts.upscaleRunner ?? null;
     this.h3VideoRunner = opts.h3VideoRunner ?? null;
     this.ttsRunner = opts.ttsRunner ?? null;
@@ -355,6 +361,7 @@ export class WorkerAgent {
           outboxSize: this.outbox.size,
           controlnetAvailable: extras.controlnetAvailable,
           cutoutAvailable: Boolean(this.cutoutEngine),
+          faceAvailable: Boolean(this.faceEngine),
           upscaleAvailable: Boolean(this.upscaleRunner?.available),
           ttsAvailable: Boolean(this.ttsRunner?.available),
           ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
@@ -591,6 +598,7 @@ export class WorkerAgent {
         activeJobId: this.gpuScheduler.activeJobId,
         controlnetAvailable: extras.controlnetAvailable,
         cutoutAvailable: Boolean(this.cutoutEngine),
+        faceAvailable: Boolean(this.faceEngine),
         upscaleAvailable: Boolean(this.upscaleRunner?.available),
         ttsAvailable: Boolean(this.ttsRunner?.available),
         ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
@@ -833,6 +841,14 @@ export class WorkerAgent {
       void this.gpuScheduler
         .schedule({ id: reqHdr.jobId, kind: "cutout" }, () => this.executeCutout(reqHdr, imgCopy))
         .catch(() => {});
+      return;
+    }
+
+    if (header.type === "face.dispatch") {
+      const reqHdr = header as FaceDispatchHeader;
+      const imgCopy = Buffer.from(payload);
+      // FaceEngine defaults to CPU (0 MiB VRAM), so execute directly without waiting on GPU diffusion jobs.
+      void this.executeFace(reqHdr, imgCopy).catch(() => {});
       return;
     }
 
@@ -1416,6 +1432,38 @@ export class WorkerAgent {
         jobId: job.jobId,
         message: msg,
       } as CutoutErrorHeader);
+    }
+  }
+
+  private async executeFace(job: FaceDispatchHeader, imagePayload: Buffer): Promise<void> {
+    if (!this.faceEngine) {
+      this.sendReliable({
+        type: "face.error",
+        jobId: job.jobId,
+        message: "Dual-core FaceEngine is not available on this worker",
+      } as FaceErrorHeader);
+      return;
+    }
+    try {
+      const result = await this.faceEngine.detect({
+        imageBuffer: imagePayload,
+        scoreThreshold: job.scoreThreshold,
+        nmsThreshold: job.nmsThreshold,
+        maxFaces: job.maxFaces,
+        extractEmbeddings: job.extractEmbeddings ?? true,
+      });
+      const payloadBuf = Buffer.from(JSON.stringify(result), "utf8");
+      const resHdr: FaceResultHeader = {
+        type: "face.result",
+        jobId: job.jobId,
+      };
+      this.sendReliable(resHdr, undefined, payloadBuf);
+    } catch (err) {
+      this.sendReliable({
+        type: "face.error",
+        jobId: job.jobId,
+        message: err instanceof Error ? err.message : String(err),
+      } as FaceErrorHeader);
     }
   }
 

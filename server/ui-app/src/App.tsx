@@ -18,6 +18,7 @@ import {
   Mic,
   Moon,
   Scissors,
+  ScanFace,
   Settings,
   Sparkles,
   Sun,
@@ -37,6 +38,7 @@ import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { showToast } from "./stores/toastStore";
 
 const AssetsPage = lazyWithRetry(() => import("./pages/AssetsPage").then((m) => ({ default: m.AssetsPage })));
+const FacesPage = lazyWithRetry(() => import("./pages/FacesPage").then((m) => ({ default: m.FacesPage })));
 const CutoutPage = lazyWithRetry(() => import("./pages/CutoutPage").then((m) => ({ default: m.CutoutPage })));
 const DocsPage = lazyWithRetry(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
 const GalleryPage = lazyWithRetry(() => import("./pages/GalleryPage").then((m) => ({ default: m.GalleryPage })));
@@ -188,6 +190,7 @@ export function App() {
   ];
 
   const moreMenuItems: Array<{ id: StudioRoute; label: string; shortLabel: string; icon: React.ReactNode }> = [
+    { id: "faces", label: "双核人脸资产库", shortLabel: "人脸库", icon: <ScanFace className="h-3.5 w-3.5" /> },
     { id: "tts", label: "Qwen3 语音工坊", shortLabel: "语音", icon: <Mic className="h-3.5 w-3.5" /> },
     { id: "cutout", label: "BiRefNet 智能抠图", shortLabel: "抠图", icon: <Scissors className="h-3.5 w-3.5" /> },
     { id: "legacy-3dbox", label: "3D 白模导演舞台", shortLabel: "3D舞台", icon: <Box className="h-3.5 w-3.5" /> },
@@ -211,6 +214,7 @@ export function App() {
   const mobileSheetItems: Array<{ id: StudioRoute; label: string; desc: string; icon: React.ReactNode }> = [
     { id: "video", label: "H3 音画视频", desc: "文生/首尾帧/角色参考", icon: <Film className="h-4 w-4" /> },
     { id: "assets", label: "角色/场景资产库", desc: "@角色锚点与音色绑定", icon: <Users className="h-4 w-4" /> },
+    { id: "faces", label: "双核人脸资产库", desc: "LVFace-B + glintr100 门禁", icon: <ScanFace className="h-4 w-4" /> },
     { id: "matrix", label: "X/Y/Z 矩阵实验室", desc: "Prompt S/R 与批量跑批", icon: <Grid3x3 className="h-4 w-4" /> },
     { id: "tts", label: "Qwen3 语音工坊", desc: "情感合成与声纹克隆", icon: <Mic className="h-4 w-4" /> },
     { id: "cutout", label: "BiRefNet 抠图", desc: "发丝级透明通道抠图", icon: <Scissors className="h-4 w-4" /> },
@@ -432,6 +436,7 @@ export function App() {
           )}
           {wb.route === "gallery" && <GalleryPage health={health} />}
           {wb.route === "assets" && <AssetsPage />}
+          {wb.route === "faces" && <FacesPage />}
           {wb.route === "video" && (
             <VideoPage health={health} recentHistory={historyQuery.data?.items ?? []} />
           )}
