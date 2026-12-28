@@ -207,7 +207,14 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         }
       },
 
-      patch: (partial) => set(partial),
+      patch: (partial) =>
+        set((s) => {
+          const next = { ...partial };
+          if (typeof partial.model === "string" && partial.model !== s.model && !("steps" in partial)) {
+            next.steps = null;
+          }
+          return next;
+        }),
 
       clearDraft: () => {
         set({
@@ -321,7 +328,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           useCustomSize: validSize,
           customWidth: validSize ? Math.min(2048, rec.width) : s.customWidth,
           customHeight: validSize ? Math.min(2048, rec.height) : s.customHeight,
-          steps: rec.steps ?? null,
+          steps: isImageModel && rec.steps && rec.steps >= 2 ? rec.steps : null,
           seed: rec.seed ? String(rec.seed) : "",
           loraPath: rec.loraPath ?? null,
           loraScale: rec.loraScale ?? 0.85,

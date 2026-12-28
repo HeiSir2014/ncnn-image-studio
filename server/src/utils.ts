@@ -425,6 +425,9 @@ export function validateSteps(
   if (isFixedQwen8StepTurbo && n !== 8) {
     throw new Error("Qwen 8-Step Turbo requires steps=8 (or omit steps to use the default 8-step schedule)");
   }
+  if (family === "ideogram" && n < 4) {
+    throw new Error("Ideogram 4.6 requires steps >= 4 (or omit steps to use the default 12-step schedule)");
+  }
   return n;
 }
 

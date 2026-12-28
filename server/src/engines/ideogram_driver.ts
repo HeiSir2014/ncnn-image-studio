@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveAppRootDir } from "../config";
 import { createNativeEngine } from "../native";
-import type { EngineConfig } from "../types";
+import type { EngineConfig, GenerateOptions } from "../types";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver, EngineDriverFactory } from "./driver";
 
 const IDEOGRAM_CAPABILITIES: EngineCapabilities = {
@@ -11,6 +11,30 @@ const IDEOGRAM_CAPABILITIES: EngineCapabilities = {
   supportsNegativePrompt: false,
   refTagFormat: "image {n}",
 };
+
+/**
+ * Defensive normalization for Ideogram 4.6 generation requests:
+ * 1. Guards against accidental low step counts (e.g. stale steps=1 carried over from 1-step SR records
+ *    or an older Gateway) by falling back to the model's default 12-step schedule.
+ * 2. Translates Qwen/H3/FLUX reference tags (`<image1>`, `<Picture 1>`, `<ref_image_0>`) into
+ *    Ideogram's native `image 1`, `image 2`, ... syntax when users reuse cross-model prompts.
+ */
+export function normalizeIdeogramOptions(opts: GenerateOptions, defaultSteps = 12): GenerateOptions {
+  const safeDefault = defaultSteps >= 4 ? defaultSteps : 12;
+  const normalizedSteps = opts.steps !== undefined && opts.steps < 4 ? safeDefault : opts.steps;
+  const normalizedPrompt = opts.prompt
+    .replace(/<image\s*(\d+)>/gi, "image $1")
+    .replace(/<Picture\s*(\d+)>/gi, "image $1")
+    .replace(/<ref_image_(\d+)>/gi, (_m, n) => `image ${Number(n) + 1}`);
+  if (normalizedSteps === opts.steps && normalizedPrompt === opts.prompt) {
+    return opts;
+  }
+  return {
+    ...opts,
+    steps: normalizedSteps,
+    prompt: normalizedPrompt,
+  };
+}
 
 function resolveIdeogramDllPath(baseDllPath?: string): string {
   const filename =
@@ -56,7 +80,7 @@ export function createIdeogramDriverFactory(baseConfig: Omit<EngineConfig, "mode
       status: () => native.status(),
       unload: () => native.unload(),
       cancelCurrent: () => native.cancelCurrent?.(),
-      generate: (opts) => native.generate(opts),
+      generate: (opts) => native.generate(normalizeIdeogramOptions(opts, descriptor.defaultSteps)),
     };
   };
 }
