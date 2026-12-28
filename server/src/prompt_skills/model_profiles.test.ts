@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { autoFormatIdeogramPromptIfNeeded, isIdeogramJsonPrompt } from "../optimizer";
 import { AESTHETICS_DESIGN_SKILL } from "./aesthetics_skill";
 import { isDistilledModelPreset, resolveImageModelProfile } from "./model_profiles";
 
@@ -70,5 +71,26 @@ describe("model_profiles & aesthetics_skill", () => {
     expect(ideo.systemGuide).toContain("instruction_caption");
     expect(ideo.systemGuide).toContain("aspect_ratio");
     expect(ideo.systemGuide).toContain("bbox");
+    expect(ideo.systemGuide).toContain("东亚人像防发红/偏橘红线");
+    expect(ideo.systemGuide).toContain("cool-neutral East Asian skin tone");
+    expect(ideo.systemGuide).toContain("white_balance");
+  });
+
+  test("Ideogram auto-JSON detector passes native JSON through without extra LLM calls", async () => {
+    const nativeEditJson = JSON.stringify({
+      instruction_caption: {
+        high_level_instruction: "Refine details of image 1 while preserving neutral fair skin tone.",
+      },
+    });
+    expect(isIdeogramJsonPrompt(nativeEditJson)).toBe(true);
+    expect(isIdeogramJsonPrompt("以 image 1 为参考图进行精修")).toBe(false);
+    expect(isIdeogramJsonPrompt('{"unrelated":1}')).toBe(false);
+
+    const passthrough = await autoFormatIdeogramPromptIfNeeded({
+      prompt: nativeEditJson,
+      modelId: "ideogram-4.6",
+    });
+    expect(passthrough.autoFormatted).toBe(false);
+    expect(passthrough.prompt).toBe(nativeEditJson);
   });
 });

@@ -135,9 +135,9 @@ export function computeWorkflowAdvice(params: {
   if (preset?.family === "ideogram" && trimmed.length >= 6 && !trimmed.startsWith("{")) {
     tips.push({
       id: "ideogram-json-caption",
-      tone: "tip",
-      title: "Ideogram 4.6 原生 JSON 排版模式 · 推荐点「AI 润色」",
-      detail: "DeepSeek Flash 会自动输出 Ideogram 官方单行结构化 JSON Caption（内置逐字排版与光影拆解），复杂海报与参考图重打光效果更稳。",
+      tone: "info",
+      title: "Ideogram 4.6 原生 JSON 自动转换已启用",
+      detail: "直接点击生成会自动经 DeepSeek 转为官方单行结构化 JSON Caption（已内置东亚人像防发红与原图肤色锁）；也可先点「AI 润色」预览微调。",
     });
   }
 

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Transformer } from "@napi-rs/image";
 import { isCompiledBinary, resolveAppRootDir } from "./config";
 import { AESTHETICS_DESIGN_SKILL } from "./prompt_skills/aesthetics_skill";
 import { resolveImageModelProfile, type ImageModelPromptProfile } from "./prompt_skills/model_profiles";
@@ -618,6 +619,118 @@ export async function optimizePromptWithDeepSeek(input: OptimizePromptInput): Pr
       const reason2 = err2 instanceof Error ? err2.message : String(err2);
       throw new Error(`DeepSeek 两次优化均未返回合规结构（第一次：${reason1}；第二次：${reason2}）`);
     }
+  }
+}
+
+export function isIdeogramJsonPrompt(prompt: string): boolean {
+  const trimmed = prompt.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    return (
+      "instruction_caption" in parsed ||
+      "compositional_deconstruction" in parsed ||
+      "high_level_description" in parsed ||
+      "caption" in parsed
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function refBufferToCompactDataUrl(buf: Buffer): Promise<string> {
+  try {
+    const jpg = await new Transformer(buf).resize(768).jpeg(82);
+    return `data:image/jpeg;base64,${Buffer.from(jpg).toString("base64")}`;
+  } catch {
+    const isPng = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+    const mime = isPng ? "image/png" : isWebp ? "image/webp" : "image/jpeg";
+    return `data:${mime};base64,${buf.toString("base64")}`;
+  }
+}
+
+export interface AutoFormatIdeogramInput {
+  prompt: string;
+  modelId: string;
+  modelLabel?: string;
+  refBuffers?: Buffer[];
+  width?: number;
+  height?: number;
+  onUsage?: (usage: OptimizePromptUsage, refCount: number, errorMessage?: string) => void;
+  onWarn?: (message: string) => void;
+}
+
+/**
+ * Automatically converts natural-language prompts into Ideogram 4.6's native minified JSON
+ * caption (`compositional_deconstruction` for T2I, `instruction_caption` for editing) via
+ * DeepSeek Flash when `DEEPSEEK_API_KEY` is configured.
+ * - Already-JSON Ideogram prompts pass through immediately with zero LLM overhead.
+ * - Set `IDEOGRAM_AUTO_JSON=0` to disable automatic conversion.
+ * - Gracefully falls back to the original prompt if DeepSeek is unavailable or errors out.
+ */
+export async function autoFormatIdeogramPromptIfNeeded(
+  input: AutoFormatIdeogramInput
+): Promise<{ prompt: string; autoFormatted: boolean; durationMs?: number }> {
+  const raw = input.prompt.trim();
+  if (!raw || process.env.IDEOGRAM_AUTO_JSON === "0" || isIdeogramJsonPrompt(raw)) {
+    return { prompt: input.prompt, autoFormatted: false };
+  }
+  if (!loadDeepSeekSettings()) {
+    return { prompt: input.prompt, autoFormatted: false };
+  }
+  const refs = (input.refBuffers ?? []).slice(0, 10);
+  const t0 = performance.now();
+  try {
+    const refImageDataUrls =
+      refs.length > 0 ? await Promise.all(refs.map((b) => refBufferToCompactDataUrl(b))) : undefined;
+    const aspect =
+      refs.length > 0
+        ? FOLLOW_REF
+        : input.width && input.height
+          ? `${input.width}x${input.height}`
+          : "1:1";
+    const result = await optimizePromptWithDeepSeek({
+      prompt: raw,
+      aspect,
+      refImageDataUrls,
+      language: "en",
+      modelFamily: "ideogram",
+      modelId: input.modelId,
+      modelLabel: input.modelLabel,
+      enableWebSearch: false,
+    });
+    if (result.usage) {
+      input.onUsage?.(result.usage, refs.length);
+    }
+    if (isIdeogramJsonPrompt(result.prompt)) {
+      return {
+        prompt: result.prompt,
+        autoFormatted: true,
+        durationMs: result.usage?.durationMs ?? Math.round(performance.now() - t0),
+      };
+    }
+    return { prompt: input.prompt, autoFormatted: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    input.onWarn?.(`Ideogram auto-JSON fallback to raw prompt: ${msg}`);
+    input.onUsage?.(
+      {
+        model: loadDeepSeekSettings()?.model ?? DEFAULT_MODEL,
+        promptTokens: 0,
+        completionTokens: 0,
+        reasoningTokens: 0,
+        cacheHitTokens: 0,
+        cacheMissTokens: 0,
+        totalTokens: 0,
+        costCny: 0,
+        durationMs: Math.round(performance.now() - t0),
+      },
+      refs.length,
+      msg
+    );
+    return { prompt: input.prompt, autoFormatted: false };
   }
 }
 

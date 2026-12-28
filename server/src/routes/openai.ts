@@ -4,6 +4,7 @@ import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../conf
 import type { HistoryItemMeta, HistoryStore } from "../history";
 import type { RotatingLogger } from "../logger";
 import { getKnownLoraMeta, isInternalLora, supportsRuntimeStyleLora } from "../lora_catalog";
+import { autoFormatIdeogramPromptIfNeeded } from "../optimizer";
 import { sharedThumbnailEngine } from "../thumb";
 import type { GenerateOptions, GeneratedImage, NativeQwenEngine, StageTimings, UpscaleRunner, UpscaleScale } from "../types";
 import { parseUpscaleCreativity, parseUpscaleScale } from "./upscale";
@@ -768,12 +769,41 @@ export async function handleOpenAIGenerations(
       return errorResponse(e instanceof Error ? e.message : String(e), 400);
     }
 
-    const effectivePrompt =
+    let effectivePrompt =
       body.background === "transparent"
         ? /transparent|透明/i.test(promptWithAssets)
           ? `${promptWithAssets.trim()}, no backdrop, no floor reflection, no checkerboard pattern`
           : `${promptWithAssets.trim()}, on a transparent background, no backdrop, no floor reflection, no checkerboard pattern`
         : promptWithAssets;
+    if (preset.family === "ideogram") {
+      const formatted = await autoFormatIdeogramPromptIfNeeded({
+        prompt: effectivePrompt,
+        modelId: preset.id,
+        modelLabel: preset.label,
+        refBuffers: isEdit ? refBuffers : undefined,
+        width,
+        height,
+        onUsage: (usage, refCount, errorMessage) => {
+          history.recordOptimizerUsage({
+            ...usage,
+            refCount,
+            status: errorMessage ? "error" : "done",
+            errorMessage,
+          });
+        },
+        onWarn: (msg) => logger?.warn("http", msg, { model: preset.id }),
+      });
+      if (formatted.autoFormatted) {
+        effectivePrompt = formatted.prompt;
+        logger?.info("http", "auto-formatted Ideogram 4.6 native JSON caption", {
+          model: preset.id,
+          isEdit,
+          refs: refBuffers.length,
+          durationMs: formatted.durationMs,
+        });
+      }
+    }
+    const effectiveNegPrompt = preset.family === "ideogram" ? undefined : body.negative_prompt;
 
     const source = req.headers.get("x-client-source") === "studio" ? "studio" : isEdit ? "openai_edit" : "openai_gen";
     const refFiles = isEdit ? history.saveRefBuffers(refBuffers) : [];
@@ -819,8 +849,8 @@ export async function handleOpenAIGenerations(
       source,
       model: preset.id,
       backend: cfg.backend,
-      prompt: body.prompt,
-      negativePrompt: body.negative_prompt,
+      prompt: preset.family === "ideogram" ? effectivePrompt : body.prompt,
+      negativePrompt: effectiveNegPrompt,
       width,
       height,
       steps,
@@ -855,7 +885,7 @@ export async function handleOpenAIGenerations(
         eventPrefix: isEdit ? "image_edit" : "image_generation",
         baseOptions: {
           prompt: effectivePrompt,
-          negativePrompt: body.negative_prompt,
+          negativePrompt: effectiveNegPrompt,
           guidanceScale: guidanceVal,
           width,
           height,
@@ -876,7 +906,7 @@ export async function handleOpenAIGenerations(
         outputFormat,
         width,
         height,
-        prompt: body.prompt,
+        prompt: preset.family === "ideogram" ? effectivePrompt : body.prompt,
         srScale,
         srCreativity,
         runUpscale,
@@ -902,7 +932,7 @@ export async function handleOpenAIGenerations(
         cfg,
         baseOptions: {
           prompt: effectivePrompt,
-          negativePrompt: body.negative_prompt,
+          negativePrompt: effectiveNegPrompt,
           guidanceScale: guidanceVal,
           width,
           height,
@@ -1190,15 +1220,42 @@ export async function handleOpenAIEdits(
     } catch (e) {
       return errorResponse(e instanceof Error ? e.message : String(e), 400);
     }
-    const negVal = form.get("negative_prompt") ? String(form.get("negative_prompt")) : undefined;
+    const negVal = preset.family === "ideogram" ? undefined : form.get("negative_prompt") ? String(form.get("negative_prompt")) : undefined;
     const streamVal = form.get("stream") === "true" || form.get("stream") === "1";
     const bgForm = form.get("background") ? String(form.get("background")).trim().toLowerCase() : "auto";
-    const effectiveEditPrompt =
+    let effectiveEditPrompt =
       bgForm === "transparent"
         ? /transparent|透明/i.test(prompt)
           ? `${prompt}, no backdrop, no floor reflection, no checkerboard pattern`
           : `${prompt}, on a transparent background, no backdrop, no floor reflection, no checkerboard pattern`
         : prompt;
+    if (preset.family === "ideogram") {
+      const formatted = await autoFormatIdeogramPromptIfNeeded({
+        prompt: effectiveEditPrompt,
+        modelId: preset.id,
+        modelLabel: preset.label,
+        refBuffers,
+        width,
+        height,
+        onUsage: (usage, refCount, errorMessage) => {
+          history.recordOptimizerUsage({
+            ...usage,
+            refCount,
+            status: errorMessage ? "error" : "done",
+            errorMessage,
+          });
+        },
+        onWarn: (msg) => logger?.warn("http", msg, { model: preset.id }),
+      });
+      if (formatted.autoFormatted) {
+        effectiveEditPrompt = formatted.prompt;
+        logger?.info("http", "auto-formatted Ideogram 4.6 native JSON edit caption", {
+          model: preset.id,
+          refs: refBuffers.length,
+          durationMs: formatted.durationMs,
+        });
+      }
+    }
 
     const refFiles = refBuffers.length > 0 ? history.saveRefBuffers(refBuffers) : [];
     let localControlImagePath: string | undefined;
@@ -1247,7 +1304,7 @@ export async function handleOpenAIEdits(
       source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
       model: preset.id,
       backend: cfg.backend,
-      prompt,
+      prompt: preset.family === "ideogram" ? effectiveEditPrompt : prompt,
       negativePrompt: negVal,
       width,
       height,
@@ -1304,7 +1361,7 @@ export async function handleOpenAIEdits(
         outputFormat,
         width,
         height,
-        prompt,
+        prompt: preset.family === "ideogram" ? effectiveEditPrompt : prompt,
         srScale,
         srCreativity,
         runUpscale,
