@@ -329,6 +329,73 @@ input[type="range"].studio-range::-moz-range-thumb {
   cursor: pointer;
 }
 
+/* Native brand-consistent video scrub & volume slider (modern-web-guidance: slider) */
+input[type="range"].studio-video-range {
+  --slider-track-size: 4px;
+  --slider-thumb-size: 13px;
+  --slider-fill-color: var(--accent);
+  --slider-track-color: rgba(255, 255, 255, 0.25);
+  --slider-progress: 0%;
+  appearance: none;
+  block-size: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].studio-video-range:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+input[type="range"].studio-video-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+input[type="range"].studio-video-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--slider-fill-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+input[type="range"].studio-video-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: var(--slider-track-color);
+}
+
+input[type="range"].studio-video-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  background: var(--slider-fill-color);
+}
+
+input[type="range"].studio-video-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--slider-fill-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
 /* Top-layer manual popover toast region (modern-web-guidance: persistent-toast-notifications) */
 .studio-toast-popover[popover] {
   inset: auto;
@@ -349,6 +416,12 @@ input[type="range"].studio-range::-moz-range-thumb {
   width: min(92vw, 26rem);
   transition: opacity 160ms ease, display 160ms ease, overlay 160ms ease;
   transition-behavior: allow-discrete;
+}
+
+@media (min-width: 1024px) {
+  .studio-toast-popover[popover] {
+    top: 1rem;
+  }
 }
 
 .studio-toast-popover[popover]:is(:popover-open, .\:popover-open) {
@@ -372,6 +445,112 @@ input[type="range"].studio-range::-moz-range-thumb {
 
 .mobile-bottom-sheet {
   animation: studio-sheet-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Viewport-aware top-layer popovers (modern-web-guidance: viewport-aware-dropdowns) */
+@layer components {
+  .studio-anchored-popover[popover] {
+    padding: 0;
+    color: var(--ink-primary);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.38);
+    max-inline-size: calc(100dvw - 1rem);
+    max-block-size: min(76dvh, 34rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.studio-anchored-popover[popover]:not(:is(:popover-open, .\:popover-open)) {
+  display: none;
+}
+
+@supports (position-area: block-end) {
+  .studio-anchored-popover[popover] {
+    inset: auto;
+    margin: 0;
+    height: auto;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  .studio-anchored-popover[popover].studio-pop-bottom-start {
+    position-area: block-end span-inline-end;
+    margin-block-start: 0.375rem;
+  }
+
+  .studio-anchored-popover[popover].studio-pop-bottom-end {
+    position-area: block-end span-inline-start;
+    margin-block-start: 0.375rem;
+  }
+
+  .studio-anchored-popover[popover].studio-pop-top-start {
+    position-area: block-start span-inline-end;
+    margin-block-end: 0.375rem;
+  }
+
+  .studio-anchored-popover[popover].studio-pop-top-end {
+    position-area: block-start span-inline-start;
+    margin-block-end: 0.375rem;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .studio-anchored-popover[popover] {
+    position: fixed;
+    margin: 0;
+    inset: auto;
+  }
+}
+
+/* Auto-sizing Chat UI prompt textarea (modern-web-guidance: form-fields-automatically-fit-contents) */
+.studio-prompt-input {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 3.75lh;
+  max-block-size: 11lh;
+}
+
+.studio-prompt-input--compact {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 2.2lh;
+  max-block-size: 7.5lh;
+}
+
+/* Minimal Chat-UI composer shell with soft double-border halo */
+.studio-composer-shell {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 0 0 4px light-dark(rgba(15, 23, 42, 0.035), rgba(255, 255, 255, 0.035)),
+    0 12px 32px light-dark(rgba(15, 23, 42, 0.07), rgba(0, 0, 0, 0.32));
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.studio-composer-shell:focus-within {
+  border-color: var(--accent-border);
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    0 14px 36px light-dark(rgba(79, 70, 229, 0.1), rgba(0, 0, 0, 0.4));
+}
+
+@keyframes studio-hovercard-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.studio-hovercard-enter {
+  animation: studio-hovercard-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -74,7 +74,7 @@ interface WorkbenchStoreState {
   promptHistory: PromptHistoryEntry[];
   lastOptimizeDiff: OptimizeDiffState | null;
   stage: StageState;
-  leftPaneWidth: number;
+  sidebarCollapsed: boolean;
   rightPaneWidth: number;
   rightPaneCollapsed: boolean;
   videoDraftFirstFrame: string | null;
@@ -86,6 +86,8 @@ interface WorkbenchStoreState {
   clearDraft: () => void;
   setStage: (partial: Partial<StageState>) => void;
   addRefImage: (slot: RefImageSlot) => void;
+  replaceRefImage: (id: string, url: string, name?: string) => void;
+  appendRefImage: (imageUrl: string, opts?: { name?: string; navigate?: boolean }) => void;
   removeRefImage: (id: string) => void;
   moveRefImage: (fromIndex: number, toIndex: number) => void;
   clearRefImages: () => void;
@@ -173,8 +175,8 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         liveStatus: null,
         liveJobId: null,
       },
-      leftPaneWidth: 320,
-      rightPaneWidth: 288,
+      sidebarCollapsed: false,
+      rightPaneWidth: 272,
       rightPaneCollapsed: false,
       videoDraftFirstFrame: null,
       videoDraftPrompt: "",
@@ -230,6 +232,36 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           return { refImages: [...s.refImages, slot] };
         }),
 
+      replaceRefImage: (id, url, name) =>
+        set((s) => ({
+          refImages: s.refImages.map((r) =>
+            r.id === id ? { ...r, url, name: name ?? r.name } : r
+          ),
+        })),
+
+      appendRefImage: (imageUrl, opts) => {
+        const current = get().refImages;
+        const existingIdx = current.findIndex((r) => r.url === imageUrl);
+        if (existingIdx >= 0) {
+          if (opts?.navigate) get().setRoute("workbench");
+          showToast(`该图已在参考图槽位 #${existingIdx + 1}`, "info", 1800);
+          return;
+        }
+        if (current.length >= 10) {
+          showToast("参考图最多支持 10 张", "warn");
+          return;
+        }
+        const name = opts?.name || imageUrl.slice(imageUrl.lastIndexOf("/") + 1) || "ref.png";
+        const nextIdx = current.length + 1;
+        set({
+          refImages: [...current, { id: crypto.randomUUID(), url: imageUrl, name }],
+        });
+        if (opts?.navigate) {
+          get().setRoute("workbench");
+        }
+        showToast(`已追加为参考图 #${nextIdx}（保留原有参考图）`, "ok", 2000);
+      },
+
       removeRefImage: (id) =>
         set((s) => ({
           refImages: s.refImages.filter((r) => r.id !== id),
@@ -267,16 +299,28 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         })),
 
       applyHistoryRecord: (rec) => {
+        if (rec.source === "tts") {
+          get().setRoute("tts");
+          showToast("已前往语音工坊查看语音记录", "info");
+          return;
+        }
+        if (rec.source === "video") {
+          set({ videoDraftPrompt: rec.prompt });
+          get().setRoute("video");
+          showToast("已将视频提示词载入视频工坊", "ok");
+          return;
+        }
         const cleanPrompt = rec.prompt.replace(/^\[超分[^\]]*\]\s*/g, "").trim();
-        const isImageModel = rec.source !== "upscale" && rec.source !== "cutout" && rec.source !== "video" && rec.source !== "tts";
+        const isImageModel = rec.source !== "upscale" && rec.source !== "cutout";
+        const validSize = rec.width > 0 && rec.height > 0 && rec.width <= 16384 && rec.height <= 16384;
         set((s) => ({
           route: "workbench",
           model: isImageModel ? rec.model : s.model,
           prompt: cleanPrompt,
           negativePrompt: rec.negativePrompt ?? "",
-          useCustomSize: rec.width > 0 && rec.height > 0,
-          customWidth: rec.width > 0 ? Math.min(2048, rec.width) : s.customWidth,
-          customHeight: rec.height > 0 ? Math.min(2048, rec.height) : s.customHeight,
+          useCustomSize: validSize,
+          customWidth: validSize ? Math.min(2048, rec.width) : s.customWidth,
+          customHeight: validSize ? Math.min(2048, rec.height) : s.customHeight,
           steps: rec.steps ?? null,
           seed: rec.seed ? String(rec.seed) : "",
           loraPath: rec.loraPath ?? null,
@@ -308,11 +352,14 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
           prompt: promptHint !== undefined ? promptHint : s.prompt,
           stage: {
             ...s.stage,
+            activeRecordId: null,
+            activeImageUrl: null,
             compareBeforeUrl: imageUrl,
+            compareMode: false,
           },
         }));
         get().setRoute("workbench");
-        showToast("已送入工作台参考槽，可直接输入编辑指令", "info");
+        showToast("已设为工作台编辑底图（#1），可直接输入编辑指令", "info");
       },
 
       sendToVideo: (imageUrl, promptHint) => {
@@ -394,7 +441,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         controlImageUrl: isPersistableMediaUrl(s.controlImageUrl) ? s.controlImageUrl : null,
         controlScale: s.controlScale,
         promptHistory: s.promptHistory,
-        leftPaneWidth: s.leftPaneWidth,
+        sidebarCollapsed: s.sidebarCollapsed,
         rightPaneWidth: s.rightPaneWidth,
       }),
     }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { Database } from "bun:sqlite";
+import { sharedThumbnailEngine } from "./thumb";
 import type { StageTimings } from "./types";
 
 export interface HistoryItemMeta {
@@ -537,6 +538,7 @@ export class HistoryStore {
           .get(`%"${name}"%`);
         if (!stillUsed) {
           freed += this.unlinkWithSize(path.join(this.refsDir, name));
+          freed += this.unlinkWithSize(path.join(this.staticDir, "thumbs", `refs_${name}.jpg`));
         }
       }
     } catch {
@@ -708,6 +710,7 @@ export class HistoryStore {
           id
         );
     }
+    sharedThumbnailEngine.warmFilesAsync(this.staticDir, files, "static");
     this.emit("completed", id);
   }
 

@@ -13,9 +13,10 @@ import {
   Upload,
   User,
 } from "lucide-react";
-import { api, resolveMediaUrl } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { StudioAssetKind, StudioAssetRecord } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
+import { SmartImage } from "../components/SmartImage";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -215,8 +216,9 @@ export function AssetsPage() {
                   onClick={() => openEdit(a)}
                   className="relative aspect-[4/4] cursor-pointer overflow-hidden bg-[var(--bg-stage)]"
                 >
-                  <img
-                    src={resolveMediaUrl(a.imageUrl)}
+                  <SmartImage
+                    src={resolveThumbUrl(a.imageUrl)}
+                    fallbackSrc={resolveMediaUrl(a.imageUrl)}
                     alt={a.name}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                   />
@@ -269,7 +271,13 @@ export function AssetsPage() {
                   <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--border-hairline)] pt-2">
                     <button
                       type="button"
-                      onClick={() => wb.sendToEdit(a.imageUrl, undefined, a.promptSnippet || undefined)}
+                      onClick={() => {
+                        wb.appendRefImage(a.imageUrl, { name: a.name, navigate: true });
+                        if (a.promptSnippet && !wb.prompt.trim()) {
+                          wb.patch({ prompt: a.promptSnippet });
+                        }
+                      }}
+                      title="追加到工作台参考图槽位（保留已有参考图，方便多角色/场景组合）"
                       className="inline-flex items-center justify-center gap-1 rounded-md bg-[var(--accent-soft)] py-1.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
                     >
                       <ImagePlus className="h-3 w-3" />

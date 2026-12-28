@@ -8,6 +8,7 @@ import {
   FolderPlus,
   Heart,
   ImagePlus,
+  Paintbrush,
   RotateCcw,
   Search,
   Sparkles,
@@ -15,11 +16,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HealthResponse, HistoryRecord } from "../api/types";
 import { CompareDiffModal } from "../components/CompareDiffModal";
 import { LightboxModal } from "../components/LightboxModal";
+import { SmartImage } from "../components/SmartImage";
+import { formatRecordDimensionMeta } from "../lib/mediaMeta";
 import { showToast } from "../stores/toastStore";
+import { selectUpscaleStateForImage, useUpscaleStore } from "../stores/upscaleStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface GalleryPageProps {
@@ -47,33 +51,20 @@ export function GalleryPage({ health }: GalleryPageProps) {
   const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [cardSrBusyIds, setCardSrBusyIds] = useState<Record<string, string>>({});
   const [cols, setCols] = useState(4);
+  const upscale = useUpscaleStore();
 
   const upscaleAvailable = Boolean(health?.upscaleAvailable ?? health?.cluster?.upscaleAvailable);
 
-  const runCardInPlaceUpscale = async (rec: HistoryRecord, thumbUrl: string) => {
-    if (cardSrBusyIds[rec.id] || !upscaleAvailable) return;
-    setCardSrBusyIds((m) => ({ ...m, [rec.id]: "超清 ×2 中…" }));
-    try {
-      await api.upscaleImage({
-        image_url: thumbUrl,
-        scale: 2,
-        creativity: 4,
-        parent_id: rec.id,
-        prompt: rec.prompt,
-      });
-      void qc.invalidateQueries({ queryKey: ["history"] });
-      showToast("Kandinsky-SR ×2 超分完成，已写入画廊", "ok");
-    } catch (err) {
-      showToast(`超分失败：${err instanceof Error ? err.message : String(err)}`, "error");
-    } finally {
-      setCardSrBusyIds((m) => {
-        const next = { ...m };
-        delete next[rec.id];
-        return next;
-      });
-    }
+  const enqueueCardUpscale = (rec: HistoryRecord, thumbUrl: string) => {
+    if (!upscaleAvailable) return;
+    upscale.enqueue({
+      sourceRecordId: rec.id,
+      sourceUrl: thumbUrl,
+      scale: 2,
+      creativity: 4,
+      prompt: rec.prompt,
+    });
   };
 
   useEffect(() => {
@@ -377,9 +368,11 @@ export function GalleryPage({ health }: GalleryPageProps) {
                   className="grid gap-3 pb-3"
                 >
                   {rowItems.map((rec) => {
-                    const thumbUrl = `/files/${rec.files[0]}`;
+                    const fullUrl = `/files/${rec.files[0]}`;
                     const pickedIdx = compareIds.indexOf(rec.id);
                     const picked = pickedIdx >= 0;
+                    const srState = selectUpscaleStateForImage(upscale.items, fullUrl, rec.id);
+                    const srActive = srState.activeItem;
                     return (
                       <div
                         key={rec.id}
@@ -390,11 +383,11 @@ export function GalleryPage({ health }: GalleryPageProps) {
                             : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                         }`}
                       >
-                        <div className="relative aspect-[4/5] overflow-hidden bg-[var(--bg-stage)]">
-                          <img
-                            src={thumbUrl}
+                        <div className="relative aspect-[4/5] overflow-hidden bg-[var(--bg-surface)]">
+                          <SmartImage
+                            src={resolveThumbUrl(fullUrl)}
+                            fallbackSrc={resolveMediaUrl(fullUrl)}
                             alt={rec.prompt}
-                            loading="lazy"
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                           />
                           <div className="absolute left-2 top-2 flex flex-wrap gap-1">
@@ -421,7 +414,7 @@ export function GalleryPage({ health }: GalleryPageProps) {
                               toggleSelectPick(rec.id);
                             }}
                             title="勾选进行双图对比或批量整理"
-                            className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity ${
+                            className={`absolute right-2 top-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity ${
                               picked
                                 ? "bg-[var(--accent)] text-white opacity-100"
                                 : "bg-black/65 text-white opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
@@ -431,72 +424,105 @@ export function GalleryPage({ health }: GalleryPageProps) {
                             {picked ? `#${pickedIdx + 1}` : "选择"}
                           </button>
 
-                          {cardSrBusyIds[rec.id] && (
-                            <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-center gap-1.5 rounded-lg bg-black/80 px-2.5 py-1.5 text-xs font-medium text-[var(--ok)] backdrop-blur">
-                              <Sparkles className="h-3.5 w-3.5 animate-spin" />
-                              {cardSrBusyIds[rec.id]}
+                          {srActive && (
+                            <div className="absolute inset-x-2 top-1/2 flex -translate-y-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-black/80 px-2.5 py-1.5 text-xs font-medium text-[var(--ok)] backdrop-blur">
+                              <Sparkles className={`h-3.5 w-3.5 shrink-0 ${srActive.status === "running" ? "animate-spin" : "animate-pulse"}`} />
+                              {srActive.status === "running"
+                                ? `超清 ×${srActive.scale} 中…`
+                                : `超分排队 #${srState.queuePosition}`}
                             </div>
                           )}
 
-                          {/* Quick Action Bar (Always accessible on touch, hover-reveal on desktop; includes 1-click in-place SR) */}
-                          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
-                            <div className="flex items-center gap-1">
+                          {/* Single-row horizontal quick action bar (zero vertical wrap & zero overlap even on 171px mobile cards) */}
+                          <div
+                            data-testid="gallery-card-actions"
+                            className="absolute inset-x-0 bottom-0 flex flex-nowrap items-center justify-between gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-1.5 pb-1.5 pt-5 opacity-100 transition-opacity sm:px-2 sm:pb-2 lg:opacity-0 lg:group-hover:opacity-100"
+                          >
+                            <div className="flex shrink-0 flex-nowrap items-center gap-1">
                               {upscaleAvailable && rec.source !== "upscale" && (
                                 <button
                                   type="button"
-                                  disabled={Boolean(cardSrBusyIds[rec.id])}
+                                  disabled={Boolean(srActive)}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    void runCardInPlaceUpscale(rec, thumbUrl);
+                                    enqueueCardUpscale(rec, fullUrl);
                                   }}
-                                  title="原地后台 Kandinsky-SR ×2 超分（不跳出画廊）"
-                                  className="inline-flex items-center gap-1 rounded bg-[var(--ok)]/90 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur hover:bg-[var(--ok)] disabled:opacity-50"
+                                  title={
+                                    srActive
+                                      ? srActive.status === "running"
+                                        ? "当前图片正在超分中"
+                                        : `当前图片已在超分队列第 ${srState.queuePosition} 位`
+                                      : "加入 Kandinsky-SR ×2 超分队列（可连续多图排队）"
+                                  }
+                                  className="inline-flex h-6 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md bg-[var(--ok)]/90 px-1.5 text-[10px] font-semibold text-white backdrop-blur hover:bg-[var(--ok)] disabled:opacity-60 sm:h-7 sm:gap-1 sm:px-2 sm:text-[11px]"
                                 >
-                                  <Sparkles className="h-3 w-3" />
-                                  超分
+                                  <Sparkles className="h-3 w-3 shrink-0" />
+                                  {srActive ? (
+                                    <span>{srActive.status === "running" ? "SR…" : `#${srState.queuePosition}`}</span>
+                                  ) : (
+                                    <>
+                                      <span className="sm:hidden">SR</span>
+                                      <span className="hidden sm:inline">超分</span>
+                                    </>
+                                  )}
                                 </button>
                               )}
+                            </div>
+                            <div className="flex shrink-0 flex-nowrap items-center gap-1">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   wb.applyHistoryRecord(rec);
                                 }}
-                                title="复用参数"
-                                className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
+                                title="复用全部参数到工作台"
+                                aria-label="复用参数"
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/75 text-white backdrop-blur transition-colors hover:bg-[var(--accent)] sm:h-7 sm:w-7"
                               >
-                                <RotateCcw className="h-3 w-3" />
-                                复用
+                                <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                               </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  wb.sendToEdit(thumbUrl, rec.id);
+                                  wb.appendRefImage(fullUrl);
                                 }}
-                                title="送去编辑"
-                                className="hidden items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)] sm:inline-flex"
+                                title="追加为工作台参考图（保留现有参考图）"
+                                aria-label="追加为参考图"
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/75 text-white backdrop-blur transition-colors hover:bg-[var(--accent)] sm:h-7 sm:w-7"
                               >
-                                <ImagePlus className="h-3 w-3" />
-                                编辑
+                                <ImagePlus className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  wb.sendToEdit(fullUrl, rec.id);
+                                }}
+                                title="作为编辑底图送去工作台精修"
+                                aria-label="送去编辑"
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/75 text-white backdrop-blur transition-colors hover:bg-[var(--accent)] sm:h-7 sm:w-7"
+                              >
+                                <Paintbrush className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void api.toggleFavorite(rec.id).then((res) => {
+                                    void qc.invalidateQueries({ queryKey: ["history"] });
+                                    showToast(res.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
+                                  });
+                                }}
+                                title={rec.favorite ? "取消收藏" : "收藏作品"}
+                                aria-label="收藏作品"
+                                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-black/75 backdrop-blur transition-colors sm:h-7 sm:w-7 ${
+                                  rec.favorite ? "text-rose-400" : "text-white hover:text-rose-300"
+                                }`}
+                              >
+                                <Heart className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${rec.favorite ? "fill-current" : ""}`} />
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void api.toggleFavorite(rec.id).then((res) => {
-                                  void qc.invalidateQueries({ queryKey: ["history"] });
-                                  showToast(res.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
-                                });
-                              }}
-                              aria-label="收藏作品"
-                              className={`rounded bg-black/75 p-1 backdrop-blur ${
-                                rec.favorite ? "text-rose-400" : "text-white hover:text-rose-300"
-                              }`}
-                            >
-                              <Heart className={`h-3.5 w-3.5 ${rec.favorite ? "fill-current" : ""}`} />
-                            </button>
                           </div>
                         </div>
                         <div className="space-y-1 p-2.5">
@@ -505,9 +531,7 @@ export function GalleryPage({ health }: GalleryPageProps) {
                           </p>
                           <div className="flex items-center justify-between font-mono-num text-[10px] text-[var(--ink-muted)]">
                             <span className="truncate">{rec.model}</span>
-                            <span>
-                              {rec.width}×{rec.height}
-                            </span>
+                            {formatRecordDimensionMeta(rec) && <span>{formatRecordDimensionMeta(rec)}</span>}
                           </div>
                         </div>
                       </div>

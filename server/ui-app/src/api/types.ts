@@ -303,6 +303,15 @@ export interface StoryboardShot {
   assetIds: string[];
   voiceId?: string | null;
   dialogue?: string;
+  imageModel?: string;
+  imageResolution?: "512" | "1K" | "2K";
+  aspectRatio?: string;
+  videoModel?: string;
+  videoResolution?: "360P" | "480P" | "720P" | "1080P";
+  seed?: string;
+  lastKeyframeSig?: string;
+  lastVideoSig?: string;
+  lastAudioSig?: string;
   firstFrameUrl?: string | null;
   videoUrl?: string | null;
   audioUrl?: string | null;

@@ -3,6 +3,7 @@ import { Columns2, LayoutGrid, ZoomIn } from "lucide-react";
 import { resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
 import { ModalDialog } from "./ModalDialog";
+import { SplitCompareStage } from "./SplitCompareStage";
 
 interface CompareDiffModalProps {
   open: boolean;
@@ -20,7 +21,6 @@ const BACKDROPS = {
 
 export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModalProps) {
   const [mode, setMode] = useState<"side" | "curtain">("side");
-  const [splitPct, setSplitPct] = useState(50);
   const [syncZoom2x, setSyncZoom2x] = useState(false);
   const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null);
   const [backdrop, setBackdrop] = useState<keyof typeof BACKDROPS>("dark");
@@ -72,18 +72,20 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setSyncZoom2x((z) => !z)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
-              syncZoom2x
-                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
-            }`}
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-            同步 2× 放大镜
-          </button>
+          {mode === "side" && (
+            <button
+              type="button"
+              onClick={() => setSyncZoom2x((z) => !z)}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                syncZoom2x
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+              }`}
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+              同步 2× 放大镜
+            </button>
+          )}
           <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
@@ -155,35 +157,17 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
             ))}
           </div>
         ) : (
-          <div className={`flex justify-center rounded-lg border border-[var(--border-hairline)] p-3 ${BACKDROPS[backdrop].cls}`}>
-            <div className="relative inline-block max-h-[54vh] overflow-hidden rounded-md select-none">
-              <img src={resolveMediaUrl(rightUrl)} alt="Compare B" className="block max-h-[52vh] max-w-full object-contain" />
-              <div
-                className="pointer-events-none absolute inset-0 overflow-hidden"
-                style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-              >
-                <img src={resolveMediaUrl(leftUrl)} alt="Compare A" className="block h-full w-full object-contain" />
-              </div>
-              <div
-                className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.9)]"
-                style={{ left: `${splitPct}%` }}
-              />
-              <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-white">
-                A · {left.model}
-              </span>
-              <span className="pointer-events-none absolute right-2 top-2 rounded bg-[var(--accent)]/90 px-2 py-0.5 text-[10px] text-white">
-                B · {right.model}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={splitPct}
-                aria-label="双图卷帘位置"
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
-              />
-            </div>
+          <div className={`rounded-lg border border-[var(--border-hairline)] p-3 ${BACKDROPS[backdrop].cls}`}>
+            <SplitCompareStage
+              beforeSrc={resolveMediaUrl(leftUrl)}
+              afterSrc={resolveMediaUrl(rightUrl)}
+              beforeAlt="Compare A"
+              afterAlt="Compare B"
+              beforeLabel={`A · ${left.model}`}
+              afterLabel={`B · ${right.model}`}
+              ariaLabel="双图卷帘位置"
+              className="h-[54vh] min-h-[320px] w-full"
+            />
           </div>
         )}
 

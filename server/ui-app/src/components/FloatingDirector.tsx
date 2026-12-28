@@ -281,9 +281,13 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
                     {resultReasoning}
                   </p>
                 )}
-                <div className="max-h-36 overflow-y-auto rounded-lg bg-[var(--bg-panel)] p-2.5 text-xs leading-relaxed text-[var(--ink-primary)]">
-                  {resultPrompt}
-                </div>
+                <textarea
+                  rows={5}
+                  value={resultPrompt}
+                  onChange={(e) => setResultPrompt(e.target.value)}
+                  aria-label="编辑生成的导演提示词"
+                  className="w-full resize-y rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 text-xs leading-relaxed text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                />
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {mode === "qa" && activeImageUrl ? (
                     <button

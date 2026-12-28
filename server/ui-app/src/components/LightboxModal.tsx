@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Columns2,
   Copy,
+  Crop,
   Download,
   Eye,
   FolderPlus,
@@ -23,12 +24,26 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { api, resolveMediaUrl } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { BoardRecord, HistoryRecord } from "../api/types";
+import { formatRecordDimensionMeta } from "../lib/mediaMeta";
+import {
+  clampPan,
+  clampZoom,
+  computeDoubleTapZoom,
+  computeFittedRect,
+  computeFocalZoom,
+  computeWheelNextZoom,
+  MAX_ZOOM,
+} from "../lib/zoomMath";
 import { useQueueStore } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
+import { selectUpscaleStateForImage, useUpscaleStore } from "../stores/upscaleStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
+import { CanvasEditorModal } from "./CanvasEditorModal";
 import { ModalDialog } from "./ModalDialog";
+import { SmartImage } from "./SmartImage";
+import { SplitCompareStage } from "./SplitCompareStage";
 
 interface LightboxModalProps {
   record: HistoryRecord | null;
@@ -65,10 +80,10 @@ export function LightboxModal({
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
   const queue = useQueueStore();
+  const upscale = useUpscaleStore();
   const [srCreativity, setSrCreativity] = useState(4);
-  const [srBusy, setSrBusy] = useState<string | null>(null);
   const [srResultUrl, setSrResultUrl] = useState<string | null>(null);
-  const [splitPct, setSplitPct] = useState(50);
+  const seenSrDoneIdRef = useRef<string | null>(null);
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [immersive, setImmersive] = useState(false);
@@ -85,21 +100,29 @@ export function LightboxModal({
   const [pinching, setPinching] = useState(false);
   const [backdrop, setBackdrop] = useState<BackdropTone>("dark");
   const [coverSaved, setCoverSaved] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(false);
 
-  // Multi-pointer refs for 2-finger pinch-to-zoom, 1-finger pan, directional swipe prev/next, and double-tap zoom
+  // Multi-pointer refs for 2-finger pinch-to-zoom, 1-finger pan, directional swipe prev/next, and focal double-tap zoom
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const singleNaturalRef = useRef<{ width: number; height: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{
     dist: number;
     zoom: number;
     panX: number;
     panY: number;
-    midX: number;
-    midY: number;
+    midOffsetX: number;
+    midOffsetY: number;
   } | null>(null);
   const panOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const hadPinchRef = useRef(false);
   const lastTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastTouchTimeRef = useRef(0);
   const pendingEnterRef = useRef<"entering-from-right" | "entering-from-left" | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
@@ -168,12 +191,12 @@ export function LightboxModal({
         onNavigate(1);
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
-        setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))));
+        setZoom((z) => clampZoom(z + 0.5));
       } else if (e.key === "-" || e.key === "_") {
         e.preventDefault();
         setZoom((z) => {
-          const next = Math.max(1, Number((z - 0.25).toFixed(2)));
-          if (next <= 1) setPan({ x: 0, y: 0 });
+          const next = clampZoom(z - 0.5);
+          if (next <= 1.001) setPan({ x: 0, y: 0 });
           return next;
         });
       } else if (e.key === "0") {
@@ -185,16 +208,67 @@ export function LightboxModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [record, onNavigate]);
 
+  const compareActiveForWheel = Boolean(
+    srResultUrl || (record && compareRefIdx != null && record.refFiles[compareRefIdx])
+  );
+
+  // Non-passive cursor-anchored wheel zoom for single-image inspection mode
+  useEffect(() => {
+    const el = stageBoxRef.current;
+    if (!el || !record || compareActiveForWheel) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const viewport = { width: rect.width, height: rect.height };
+      const content = computeFittedRect(viewport, singleNaturalRef.current);
+      const nextZoom = computeWheelNextZoom(zoomRef.current, e.deltaY, e.ctrlKey);
+      const res = computeFocalZoom({
+        currentZoom: zoomRef.current,
+        targetZoom: nextZoom,
+        pan: panRef.current,
+        pointerOffset: {
+          x: e.clientX - (rect.left + rect.width / 2),
+          y: e.clientY - (rect.top + rect.height / 2),
+        },
+        viewport,
+        content,
+      });
+      setZoom(res.zoom);
+      setPan(res.pan);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [record, compareActiveForWheel]);
+
   const { data: lineage } = useQuery({
     queryKey: ["lineage", record?.id],
     queryFn: () => api.getLineage(record!.id),
     enabled: Boolean(record?.id),
   });
 
+  const safeIdxForHook = record && activeFileIdx < record.files.length ? activeFileIdx : 0;
+  const baseUrlForHook = record && record.files[safeIdxForHook] ? `/files/${record.files[safeIdxForHook]}` : "";
+  const srState = selectUpscaleStateForImage(upscale.items, baseUrlForHook || null, record?.id ?? null);
+
+  // Track already-finished upscale id when switching images so we only auto-open compare for newly finished jobs
+  useEffect(() => {
+    seenSrDoneIdRef.current = srState.latestDoneItem?.id ?? null;
+  }, [record?.id, baseUrlForHook]);
+
+  useEffect(() => {
+    const done = srState.latestDoneItem;
+    if (!done || !done.resultUrl || done.id === seenSrDoneIdRef.current) return;
+    seenSrDoneIdRef.current = done.id;
+    setSrResultUrl(done.resultUrl);
+    if (record?.id) {
+      void qc.invalidateQueries({ queryKey: ["lineage", record.id] });
+    }
+  }, [srState.latestDoneItem, record?.id, qc]);
+
   if (!record) return null;
 
-  const safeIdx = activeFileIdx < record.files.length ? activeFileIdx : 0;
-  const baseUrl = record.files[safeIdx] ? `/files/${record.files[safeIdx]}` : "";
+  const safeIdx = safeIdxForHook;
+  const baseUrl = baseUrlForHook;
   const rawRefUrl = record.refFiles[0] ? `/files/refs/${record.refFiles[0]}` : null;
   const stageUrl = showRawRef && rawRefUrl ? rawRefUrl : baseUrl;
   const activeUrl = srResultUrl || baseUrl;
@@ -206,26 +280,17 @@ export function LightboxModal({
         : null;
   const activeSeed = record.items[safeIdx]?.seed ?? record.seed;
 
-  const handleInPlaceUpscale = async (scale: 1 | 2) => {
-    if (!baseUrl || srBusy) return;
-    setSrBusy(`Kandinsky-SR ×${scale} 处理中…`);
-    try {
-      const res = await api.upscaleImage({
-        image_url: baseUrl,
-        scale,
-        creativity: srCreativity,
-        parent_id: record.id,
-        prompt: record.prompt,
-      });
-      const out = res.data?.[0]?.url;
-      if (out) {
-        setSrResultUrl(out);
-        void qc.invalidateQueries({ queryKey: ["history"] });
-        void qc.invalidateQueries({ queryKey: ["lineage", record.id] });
-      }
-    } finally {
-      setSrBusy(null);
-    }
+  const currentSrActive = srState.activeItem;
+
+  const handleInPlaceUpscale = (scale: 1 | 2) => {
+    if (!baseUrl) return;
+    upscale.enqueue({
+      sourceRecordId: record.id,
+      sourceUrl: baseUrl,
+      scale,
+      creativity: srCreativity,
+      prompt: record.prompt,
+    });
   };
 
   const toggleBoardMembership = async (boardId: string) => {
@@ -255,7 +320,7 @@ export function LightboxModal({
         onClose();
       }}
       title={record.source === "upscale" ? "超分作品详情" : "作品检视与血缘追踪"}
-      subtitle={`${record.model} · ${record.width}×${record.height}${record.seed ? ` · Seed ${record.seed}` : ""}`}
+      subtitle={`${record.model}${formatRecordDimensionMeta(record) ? ` · ${formatRecordDimensionMeta(record)}` : ""}${record.seed ? ` · Seed ${record.seed}` : ""}`}
       widthClass="w-[min(95vw,1180px)]"
       headerExtra={
         <div className="flex items-center gap-1.5">
@@ -286,12 +351,18 @@ export function LightboxModal({
         </div>
       }
     >
-      <div className={immersive ? "grid grid-cols-1" : "grid grid-cols-1 lg:grid-cols-[1fr_340px]"}>
+      <div
+        className={
+          immersive
+            ? "grid grid-cols-1 lg:h-[min(82dvh,780px)] lg:overflow-hidden"
+            : "grid grid-cols-1 lg:h-[min(82dvh,780px)] lg:grid-cols-[1fr_340px] lg:overflow-hidden"
+        }
+      >
         {/* Left: Optical Stage with wheel zoom, drag pan, backdrop tones & zero-jump in-place SR */}
-        <div className={`flex flex-col ${BACKDROP_STYLES[backdrop]}`}>
+        <div className={`flex min-h-0 flex-col ${BACKDROP_STYLES[backdrop]}`}>
           {/* Optical Controls Strip */}
-          <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur">
-            <div className="flex shrink-0 items-center gap-1">
+          <div className="no-scrollbar flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur sm:flex-nowrap sm:overflow-x-auto">
+            <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               {(
                 [
                   { id: "dark", label: "深黑" },
@@ -351,7 +422,13 @@ export function LightboxModal({
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                onClick={() =>
+                  setZoom((z) => {
+                    const next = clampZoom(z - 0.5);
+                    if (next <= 1.001) setPan({ x: 0, y: 0 });
+                    return next;
+                  })
+                }
                 aria-label="缩小"
                 className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
               >
@@ -363,13 +440,14 @@ export function LightboxModal({
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
                 }}
+                title="点击还原适应默认大小 (100%)"
                 className="font-mono-num rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 {Math.round(zoom * 100)}%
               </button>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                onClick={() => setZoom((z) => clampZoom(z + 0.5))}
                 aria-label="放大"
                 className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
               >
@@ -410,20 +488,39 @@ export function LightboxModal({
           </div>
 
           <div
-            className="relative flex min-h-[36dvh] max-h-[54dvh] flex-1 touch-none select-none items-center justify-center overflow-hidden p-3 sm:p-4 lg:min-h-[460px] lg:max-h-none"
-            onWheel={(e) => {
-              e.preventDefault();
-              const delta = e.deltaY < 0 ? 0.2 : -0.2;
-              setZoom((z) => {
-                const next = Math.max(1, Math.min(4, Number((z + delta).toFixed(2))));
-                if (next <= 1) setPan({ x: 0, y: 0 });
-                return next;
+            ref={stageBoxRef}
+            data-testid="lightbox-stage"
+            data-zoom={zoom.toFixed(2)}
+            className="relative flex h-[44dvh] min-h-[300px] flex-1 touch-none select-none items-center justify-center overflow-hidden p-3 sm:h-[52dvh] sm:p-4 lg:h-auto lg:min-h-[460px]"
+            onDoubleClick={(e) => {
+              if (compareBeforeUrl) return;
+              if ((e.target as HTMLElement).closest("button")) return;
+              if (Date.now() - lastTouchTimeRef.current < 450) return;
+              const box = stageBoxRef.current;
+              if (!box) return;
+              const rect = box.getBoundingClientRect();
+              const viewport = { width: rect.width, height: rect.height };
+              const content = computeFittedRect(viewport, singleNaturalRef.current);
+              const res = computeDoubleTapZoom({
+                currentZoom: zoomRef.current,
+                pan: panRef.current,
+                pointerOffset: {
+                  x: e.clientX - (rect.left + rect.width / 2),
+                  y: e.clientY - (rect.top + rect.height / 2),
+                },
+                viewport,
+                content,
               });
+              setZoom(res.zoom);
+              setPan(res.pan);
             }}
             onPointerDown={(e) => {
               if (compareBeforeUrl) return;
               // Ignore clicks on overlay buttons (e.g., filmstrip thumbnails)
               if ((e.target as HTMLElement).closest("button")) return;
+              if (e.pointerType === "touch") {
+                lastTouchTimeRef.current = Date.now();
+              }
               try {
                 e.currentTarget.setPointerCapture(e.pointerId);
               } catch {
@@ -433,14 +530,15 @@ export function LightboxModal({
 
               if (pointersRef.current.size === 2) {
                 const [p1, p2] = Array.from(pointersRef.current.values());
+                const rect = e.currentTarget.getBoundingClientRect();
                 const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
                 pinchStartRef.current = {
                   dist,
-                  zoom,
-                  panX: pan.x,
-                  panY: pan.y,
-                  midX: (p1.x + p2.x) / 2,
-                  midY: (p1.y + p2.y) / 2,
+                  zoom: zoomRef.current,
+                  panX: panRef.current.x,
+                  panY: panRef.current.y,
+                  midOffsetX: (p1.x + p2.x) / 2 - (rect.left + rect.width / 2),
+                  midOffsetY: (p1.y + p2.y) / 2 - (rect.top + rect.height / 2),
                 };
                 hadPinchRef.current = true;
                 swipeStartRef.current = null;
@@ -450,9 +548,9 @@ export function LightboxModal({
               } else if (pointersRef.current.size === 1) {
                 hadPinchRef.current = false;
                 swipeStartRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
-                if (zoom > 1) {
+                if (zoomRef.current > 1.01) {
                   setDragging(true);
-                  panOriginRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+                  panOriginRef.current = { x: e.clientX - panRef.current.x, y: e.clientY - panRef.current.y };
                 }
               }
             }}
@@ -462,29 +560,50 @@ export function LightboxModal({
 
               if (pointersRef.current.size === 2 && pinchStartRef.current) {
                 const [p1, p2] = Array.from(pointersRef.current.values());
+                const rect = e.currentTarget.getBoundingClientRect();
+                const viewport = { width: rect.width, height: rect.height };
+                const content = computeFittedRect(viewport, singleNaturalRef.current);
                 const curDist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-                const curMidX = (p1.x + p2.x) / 2;
-                const curMidY = (p1.y + p2.y) / 2;
+                const curMidX = (p1.x + p2.x) / 2 - (rect.left + rect.width / 2);
+                const curMidY = (p1.y + p2.y) / 2 - (rect.top + rect.height / 2);
                 const st = pinchStartRef.current;
-                const nextZoom = Math.max(1, Math.min(4, Number((st.zoom * (curDist / st.dist)).toFixed(3))));
+                const nextZoom = clampZoom(st.zoom * (curDist / st.dist), 1, MAX_ZOOM);
                 setZoom(nextZoom);
                 if (nextZoom <= 1.02) {
                   setPan({ x: 0, y: 0 });
                 } else {
-                  setPan({
-                    x: st.panX + (curMidX - st.midX),
-                    y: st.panY + (curMidY - st.midY),
-                  });
+                  const ratio = nextZoom / Math.max(0.01, st.zoom);
+                  setPan(
+                    clampPan(
+                      {
+                        x: curMidX - (st.midOffsetX - st.panX) * ratio,
+                        y: curMidY - (st.midOffsetY - st.panY) * ratio,
+                      },
+                      nextZoom,
+                      viewport,
+                      content
+                    )
+                  );
                 }
                 return;
               }
 
               if (pointersRef.current.size === 1) {
-                if (zoom > 1 && dragging) {
-                  setPan({
-                    x: e.clientX - panOriginRef.current.x,
-                    y: e.clientY - panOriginRef.current.y,
-                  });
+                if (zoomRef.current > 1.01 && dragging) {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const viewport = { width: rect.width, height: rect.height };
+                  const content = computeFittedRect(viewport, singleNaturalRef.current);
+                  setPan(
+                    clampPan(
+                      {
+                        x: e.clientX - panOriginRef.current.x,
+                        y: e.clientY - panOriginRef.current.y,
+                      },
+                      zoomRef.current,
+                      viewport,
+                      content
+                    )
+                  );
                 } else if (swipeStartRef.current && onNavigate) {
                   const dx = e.clientX - swipeStartRef.current.x;
                   const dy = e.clientY - swipeStartRef.current.y;
@@ -504,9 +623,9 @@ export function LightboxModal({
                 pinchStartRef.current = null;
                 setPinching(false);
                 const remaining = Array.from(pointersRef.current.values())[0];
-                if (remaining && zoom > 1) {
+                if (remaining && zoomRef.current > 1.01) {
                   setDragging(true);
-                  panOriginRef.current = { x: remaining.x - pan.x, y: remaining.y - pan.y };
+                  panOriginRef.current = { x: remaining.x - panRef.current.x, y: remaining.y - panRef.current.y };
                 }
                 return;
               }
@@ -523,7 +642,7 @@ export function LightboxModal({
                   const dy = e.clientY - sw.y;
                   const dt = Date.now() - sw.t;
                   if (
-                    zoom <= 1 &&
+                    zoomRef.current <= 1.01 &&
                     onNavigate &&
                     Math.abs(dx) > Math.abs(dy) &&
                     (Math.abs(dx) > 54 || (Math.abs(dx) > 28 && dt < 240))
@@ -540,14 +659,27 @@ export function LightboxModal({
                     }, 110);
                     return;
                   }
-                  // Touch double-tap zoom toggle (1x <-> 2x) at any zoom level
-                  if (e.pointerType === "touch" && Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 260) {
+                  // Touch double-tap focal zoom toggle (1x <-> 2.5x anchored at tapped detail)
+                  if (e.pointerType === "touch" && Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 280) {
                     const now = Date.now();
                     const prev = lastTapRef.current;
-                    if (prev && now - prev.t < 280 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 32) {
+                    if (prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 36) {
                       lastTapRef.current = null;
-                      setZoom((z) => (z > 1 ? 1 : 2));
-                      setPan({ x: 0, y: 0 });
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const viewport = { width: rect.width, height: rect.height };
+                      const content = computeFittedRect(viewport, singleNaturalRef.current);
+                      const res = computeDoubleTapZoom({
+                        currentZoom: zoomRef.current,
+                        pan: panRef.current,
+                        pointerOffset: {
+                          x: e.clientX - (rect.left + rect.width / 2),
+                          y: e.clientY - (rect.top + rect.height / 2),
+                        },
+                        viewport,
+                        content,
+                      });
+                      setZoom(res.zoom);
+                      setPan(res.pan);
                     } else {
                       lastTapRef.current = { x: e.clientX, y: e.clientY, t: now };
                     }
@@ -572,46 +704,32 @@ export function LightboxModal({
             }}
           >
             {compareBeforeUrl && activeUrl ? (
-              <div className="relative inline-block max-h-[64dvh] overflow-hidden rounded-lg select-none shadow-2xl">
-                <img
-                  src={resolveMediaUrl(activeUrl)}
-                  alt={srResultUrl ? "超分结果" : "成品"}
-                  className="block max-h-[62dvh] max-w-full object-contain"
-                />
-                <div
-                  className="pointer-events-none absolute inset-0 overflow-hidden"
-                  style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-                >
-                  <img src={resolveMediaUrl(compareBeforeUrl)} alt="原图" className="block h-full w-full object-contain" />
-                </div>
-                <div
-                  className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow"
-                  style={{ left: `${splitPct}%` }}
-                />
-                <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[11px] text-white">
-                  原图 Before
-                </span>
-                <span className="pointer-events-none absolute right-2 top-2 rounded bg-[var(--accent)] px-2 py-0.5 text-[11px] text-white">
-                  {srResultUrl ? "超分结果" : "成品 After"}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={splitPct}
-                  aria-label="原图与成品对比"
-                  onChange={(e) => setSplitPct(Number(e.target.value))}
-                  className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
-                />
-              </div>
+              <SplitCompareStage
+                beforeSrc={resolveMediaUrl(compareBeforeUrl)}
+                afterSrc={resolveMediaUrl(activeUrl)}
+                beforeAlt="原图"
+                afterAlt={srResultUrl ? "超分结果" : "成品"}
+                beforeLabel="原图 Before"
+                afterLabel={srResultUrl ? "超分结果" : "成品 After"}
+                ariaLabel="原图与成品对比"
+                zoom={zoom}
+                onZoomChange={setZoom}
+                className="h-full w-full shadow-2xl"
+              />
             ) : (
               <img
                 key={`${record.id}:${safeIdx}:${showRawRef ? "raw" : "out"}`}
                 src={resolveMediaUrl(stageUrl)}
                 alt={showRawRef ? "参考原图" : record.prompt}
                 draggable={false}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    singleNaturalRef.current = { width: img.naturalWidth, height: img.naturalHeight };
+                  }
+                }}
                 style={{
-                  transform: `translate(${pan.x + swipeX}px, ${pan.y}px) scale(${zoom})`,
+                  transform: `translate3d(${pan.x + swipeX}px, ${pan.y}px, 0) scale(${zoom})`,
                   opacity:
                     swipePhase === "exiting-left" ||
                     swipePhase === "exiting-right" ||
@@ -621,13 +739,9 @@ export function LightboxModal({
                       : swipePhase === "dragging"
                         ? Math.max(0.55, 1 - Math.abs(swipeX) / 480)
                         : 1,
-                  cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
+                  cursor: zoom > 1.01 ? (dragging ? "grabbing" : "grab") : "zoom-in",
                 }}
-                onDoubleClick={() => {
-                  setZoom((z) => (z > 1 ? 1 : 2));
-                  setPan({ x: 0, y: 0 });
-                }}
-                className={`max-h-[64dvh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl ${
+                className={`max-h-[64dvh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl will-change-transform ${
                   dragging ||
                   pinching ||
                   swipePhase === "dragging" ||
@@ -636,14 +750,18 @@ export function LightboxModal({
                     ? ""
                     : swipePhase === "exiting-left" || swipePhase === "exiting-right"
                       ? "transition-[transform,opacity] duration-110 ease-out"
-                      : "transition-[transform,opacity] duration-150 ease-out"
+                      : "transition-[transform,opacity] duration-200 ease-out"
                 }`}
               />
             )}
 
-            {/* Top-left Gallery Counter Pill & Raw Ref Indicator */}
+            {/* Gallery Counter Pill & Raw Ref Indicator (centered in compare mode to never overlap Before/After badges) */}
             {((currentIndex != null && totalCount != null && totalCount > 0) || showRawRef) && (
-              <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5">
+              <div
+                className={`pointer-events-none absolute top-3 z-20 flex items-center gap-1.5 ${
+                  compareBeforeUrl ? "left-1/2 -translate-x-1/2" : "left-3"
+                }`}
+              >
                 {currentIndex != null && totalCount != null && totalCount > 0 && (
                   <span className="font-mono-num rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
                     {currentIndex} / {totalCount}
@@ -695,27 +813,42 @@ export function LightboxModal({
                         : "border-[var(--border-hairline)] opacity-75 hover:opacity-100"
                     }`}
                   >
-                    <img src={`/files/${fname}`} alt={`Item ${idx + 1}`} className="h-full w-full object-cover" />
+                    <SmartImage
+                      src={resolveThumbUrl(`/files/${fname}`)}
+                      fallbackSrc={resolveMediaUrl(`/files/${fname}`)}
+                      alt={`Item ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
                   </button>
                 ))}
               </div>
             )}
 
-            {srBusy && (
-              <div className="absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--bg-panel)]/95 px-4 py-1.5 text-xs font-medium shadow-lg">
+            {currentSrActive && (
+              <div
+                data-testid="lightbox-sr-status"
+                className="absolute left-1/2 top-12 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--accent-border)] bg-[var(--bg-panel)]/95 px-4 py-1.5 text-xs font-medium shadow-lg backdrop-blur"
+              >
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
-                {srBusy}
+                {currentSrActive.status === "running"
+                  ? `当前图 Kandinsky-SR ×${currentSrActive.scale} 超分中…（可切其他图继续排队）`
+                  : `当前图已加入超分队列 #${srState.queuePosition}（等待顺序执行）`}
               </div>
             )}
           </div>
 
-          {/* Zero-jump In-Place Upscale Bar */}
+          {/* Zero-jump In-Place Upscale Bar (Per-image queued; never blocks switching to other images!) */}
           {upscaleAvailable && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5">
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span className="font-medium text-[var(--ink-primary)]">就地超分（不跳出画廊）</span>
-                {srResultUrl && (
+                <span className="font-medium text-[var(--ink-primary)]">就地超分（队列化）</span>
+                {srState.totalActiveCount > 0 && (
+                  <span className="font-mono-num rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                    超分队列 {srState.totalActiveCount} 项
+                  </span>
+                )}
+                {srResultUrl ? (
                   <button
                     type="button"
                     onClick={() => setSrResultUrl(null)}
@@ -724,7 +857,16 @@ export function LightboxModal({
                     <Columns2 className="h-3 w-3" />
                     退出对比
                   </button>
-                )}
+                ) : srState.latestDoneItem?.resultUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setSrResultUrl(srState.latestDoneItem!.resultUrl!)}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--ok)]/40 bg-[var(--ok-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--ok)]"
+                  >
+                    <Columns2 className="h-3 w-3" />
+                    查看本次超分对比
+                  </button>
+                ) : null}
               </div>
               <div className="flex items-center gap-1.5">
                 <select
@@ -740,19 +882,31 @@ export function LightboxModal({
                 </select>
                 <button
                   type="button"
-                  disabled={Boolean(srBusy)}
-                  onClick={() => void handleInPlaceUpscale(1)}
+                  disabled={Boolean(currentSrActive)}
+                  onClick={() => handleInPlaceUpscale(1)}
                   className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
                 >
-                  精修 ×1
+                  {currentSrActive?.scale === 1
+                    ? currentSrActive.status === "running"
+                      ? "精修中…"
+                      : `排队 #${srState.queuePosition}`
+                    : srState.totalActiveCount > 0 && !currentSrActive
+                      ? "加入队列 ×1"
+                      : "精修 ×1"}
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(srBusy)}
-                  onClick={() => void handleInPlaceUpscale(2)}
+                  disabled={Boolean(currentSrActive)}
+                  onClick={() => handleInPlaceUpscale(2)}
                   className="rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                 >
-                  超清 ×2
+                  {currentSrActive?.scale === 2
+                    ? currentSrActive.status === "running"
+                      ? "超清中…"
+                      : `排队 #${srState.queuePosition}`
+                    : srState.totalActiveCount > 0 && !currentSrActive
+                      ? "加入队列 ×2"
+                      : "超清 ×2"}
                 </button>
               </div>
             </div>
@@ -761,8 +915,8 @@ export function LightboxModal({
 
         {/* Right: Metadata, Boards, Lineage Tree & Actions (Hidden when Immersive mode is active) */}
         {!immersive && (
-        <div className="flex flex-col justify-between gap-4 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 lg:border-l lg:border-t-0">
-          <div className="space-y-4">
+        <div className="flex min-h-0 flex-col justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 lg:border-l lg:border-t-0 lg:overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
             {/* Prompt + 1-click Copy (Legacy parity) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
@@ -804,7 +958,12 @@ export function LightboxModal({
                           : "border-[var(--border-hairline)]"
                       }`}
                     >
-                      <img src={`/files/refs/${rf}`} alt={`参考图 ${idx + 1}`} className="h-full w-full object-cover" />
+                      <SmartImage
+                        src={resolveThumbUrl(`/files/refs/${rf}`)}
+                        fallbackSrc={resolveMediaUrl(`/files/refs/${rf}`)}
+                        alt={`参考图 ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
                     </button>
                   ))}
                 </div>
@@ -818,9 +977,11 @@ export function LightboxModal({
                 <div className="font-mono-num truncate font-medium">{record.model}</div>
               </div>
               <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
-                <div className="text-[10px] text-[var(--ink-muted)]">分辨率 / 耗时</div>
+                <div className="text-[10px] text-[var(--ink-muted)]">
+                  {record.source === "tts" ? "时长 / 采样率" : "分辨率 / 耗时"}
+                </div>
                 <div className="font-mono-num truncate font-medium">
-                  {record.width}×{record.height}
+                  {formatRecordDimensionMeta(record) || "-"}
                   {record.timings?.totalMs ? ` · ${(record.timings.totalMs / 1000).toFixed(1)}s` : ""}
                 </div>
               </div>
@@ -908,8 +1069,15 @@ export function LightboxModal({
                             : "border-[var(--border-hairline)] opacity-80 hover:opacity-100"
                         }`}
                       >
-                        <div className="aspect-square bg-[var(--bg-stage)]">
-                          {thumb && <img src={thumb} alt={node.source} className="h-full w-full object-cover" />}
+                        <div className="aspect-square bg-[var(--bg-surface)]">
+                          {thumb && (
+                            <SmartImage
+                              src={resolveThumbUrl(thumb)}
+                              fallbackSrc={resolveMediaUrl(thumb)}
+                              alt={node.source}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
                         </div>
                         <span className="truncate bg-[var(--bg-surface)] px-1 py-0.5 text-center text-[9px] font-medium">
                           {node.source === "upscale" ? "SR超分" : node.refCount > 0 ? "编辑" : "原图"}
@@ -937,7 +1105,7 @@ export function LightboxModal({
           </div>
 
           {/* Bottom Actions */}
-          <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+          <div className="shrink-0 space-y-1.5 border-t border-[var(--border-hairline)] pt-2.5">
             {record.loraPath && (
               <button
                 type="button"
@@ -980,6 +1148,25 @@ export function LightboxModal({
               >
                 <ImagePlus className="h-3.5 w-3.5" />
                 送去编辑
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  wb.appendRefImage(activeUrl, { navigate: true });
+                  onClose();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                +追加参考图
+              </button>
+              <button
+                type="button"
+                onClick={() => setCanvasOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                <Crop className="h-3.5 w-3.5" />
+                裁切 / 标注
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -1029,6 +1216,20 @@ export function LightboxModal({
         </div>
         )}
       </div>
+      <CanvasEditorModal
+        open={canvasOpen}
+        onClose={() => setCanvasOpen(false)}
+        sourceImageUrl={activeUrl}
+        onExportAsRef={(uploadedUrl) => {
+          wb.appendRefImage(uploadedUrl, { navigate: true });
+          onClose();
+        }}
+        onExportAsControl={(uploadedUrl) => {
+          wb.patch({ controlImageUrl: uploadedUrl });
+          wb.setRoute("workbench");
+          onClose();
+        }}
+      />
     </ModalDialog>
   );
 }

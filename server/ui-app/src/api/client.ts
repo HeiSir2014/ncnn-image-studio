@@ -81,6 +81,31 @@ export function resolveMediaUrl(pathOrUrl: string): string {
   return `${base}${sep}dt=${encodeURIComponent(desktopToken)}`;
 }
 
+const THUMB_STATIC_MEDIA_RE = /\.(png|jpe?g|webp|bmp|mp4|webm)$/i;
+const THUMB_REF_IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
+
+/**
+ * Maps `/files/<media>` and `/files/refs/<image>` to the disk-cached low-bandwidth
+ * thumbnail endpoint `/files/thumb/...` so grids and queue cards never download
+ * dozens of multi-megabyte full-resolution PNGs simultaneously.
+ */
+export function resolveThumbUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return "";
+  if (pathOrUrl.startsWith("/files/thumb/")) return resolveMediaUrl(pathOrUrl);
+  if (pathOrUrl.startsWith("/files/refs/")) {
+    const rest = pathOrUrl.slice("/files/refs/".length);
+    if (rest && !rest.includes("/") && THUMB_REF_IMAGE_RE.test(rest)) {
+      return resolveMediaUrl(`/files/thumb/refs/${rest}`);
+    }
+  } else if (pathOrUrl.startsWith("/files/")) {
+    const rest = pathOrUrl.slice("/files/".length);
+    if (rest && !rest.includes("/") && THUMB_STATIC_MEDIA_RE.test(rest)) {
+      return resolveMediaUrl(`/files/thumb/${rest}`);
+    }
+  }
+  return resolveMediaUrl(pathOrUrl);
+}
+
 function buildHeaders(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   headers.set("X-Client-Source", "studio");

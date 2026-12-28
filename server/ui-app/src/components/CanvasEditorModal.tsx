@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   Check,
   Crop,
+  Download,
   Eraser,
   Expand,
   Eye,
   EyeOff,
+  FlipHorizontal2,
   Hand,
   ImagePlus,
   Layers,
@@ -14,6 +16,7 @@ import {
   Paintbrush,
   Pipette,
   Redo2,
+  RotateCw,
   ScanFace,
   Square,
   Trash2,
@@ -32,6 +35,9 @@ interface CanvasEditorModalProps {
   open: boolean;
   onClose: () => void;
   sourceImageUrl: string | null;
+  /** Optional label (e.g. `<image1>`) when editing an existing reference slot in place. */
+  editingRefLabel?: string | null;
+  onReplaceRef?: (uploadedUrl: string) => void;
   onExportAsRef: (uploadedUrl: string) => void;
   onExportAsControl: (uploadedUrl: string) => void;
 }
@@ -75,6 +81,8 @@ export function CanvasEditorModal({
   open,
   onClose,
   sourceImageUrl,
+  editingRefLabel = null,
+  onReplaceRef,
   onExportAsRef,
   onExportAsControl,
 }: CanvasEditorModalProps) {
@@ -407,9 +415,61 @@ export function CanvasEditorModal({
   const handleCropAndExportRef = async () => {
     if (!cropRect || exporting) return;
     if (applyCropToCanvases(cropRect)) {
-      await exportComposite("ref");
+      await exportComposite(onReplaceRef ? "replace" : "ref");
     }
   };
+
+  const transformCanvases = (kind: "rotate90" | "flipH") => {
+    const bgCanvas = bgCanvasRef.current;
+    const drawCanvas = drawCanvasRef.current;
+    if (!bgCanvas || !drawCanvas) return;
+    const oldW = bgCanvas.width;
+    const oldH = bgCanvas.height;
+    const nextW = kind === "rotate90" ? oldH : oldW;
+    const nextH = kind === "rotate90" ? oldW : oldH;
+
+    const applyToOne = (src: HTMLCanvasElement) => {
+      const tmp = document.createElement("canvas");
+      tmp.width = nextW;
+      tmp.height = nextH;
+      const tCtx = tmp.getContext("2d");
+      if (!tCtx) return;
+      tCtx.save();
+      if (kind === "rotate90") {
+        tCtx.translate(nextW, 0);
+        tCtx.rotate(Math.PI / 2);
+      } else {
+        tCtx.translate(nextW, 0);
+        tCtx.scale(-1, 1);
+      }
+      tCtx.drawImage(src, 0, 0);
+      tCtx.restore();
+      src.width = nextW;
+      src.height = nextH;
+      src.getContext("2d")?.drawImage(tmp, 0, 0);
+    };
+
+    applyToOne(bgCanvas);
+    applyToOne(drawCanvas);
+    setCanvasSize({ w: nextW, h: nextH });
+    setCropRect(null);
+    setDetectedFaces([]);
+    pushSnapshot();
+  };
+
+  // Keyboard Undo/Redo shortcuts (Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z) while modal is open
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // Interactive crop box pointer drag / 8-handle resize
   const startCropDrag = (handle: CropHandle, e: React.PointerEvent) => {
@@ -679,25 +739,54 @@ export function CanvasEditorModal({
     pushSnapshot();
   };
 
-  const exportComposite = async (mode: "ref" | "control") => {
+  const buildCompositeBlob = async (): Promise<Blob | null> => {
+    if (tool === "crop" && cropRect) {
+      applyCropToCanvases(cropRect);
+    }
     const bgCanvas = bgCanvasRef.current;
     const drawCanvas = drawCanvasRef.current;
-    if (!bgCanvas || !drawCanvas || exporting) return;
+    if (!bgCanvas || !drawCanvas) return null;
+    const merged = document.createElement("canvas");
+    merged.width = bgCanvas.width;
+    merged.height = bgCanvas.height;
+    const mCtx = merged.getContext("2d")!;
+    if (showBg) mCtx.drawImage(bgCanvas, 0, 0);
+    if (showOverlay) mCtx.drawImage(drawCanvas, 0, 0);
+    return new Promise<Blob | null>((resolve) => merged.toBlob(resolve, "image/png"));
+  };
+
+  const handleDownloadPng = async () => {
+    if (exporting) return;
     setExporting(true);
     try {
-      const merged = document.createElement("canvas");
-      merged.width = bgCanvas.width;
-      merged.height = bgCanvas.height;
-      const mCtx = merged.getContext("2d")!;
-      if (showBg) mCtx.drawImage(bgCanvas, 0, 0);
-      if (showOverlay) mCtx.drawImage(drawCanvas, 0, 0);
-      const blob = await new Promise<Blob | null>((resolve) => merged.toBlob(resolve, "image/png"));
+      const blob = await buildCompositeBlob();
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `studio-edited-${Date.now()}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("已导出保存 PNG 到本地", "ok", 1800);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportComposite = async (mode: "replace" | "ref" | "control") => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const blob = await buildCompositeBlob();
       if (!blob) return;
       const file = new File([blob], `canvas_${mode}_${Date.now()}.png`, { type: "image/png" });
       const uploaded = await api.uploadRefFile(file);
-      if (mode === "ref") {
+      if (mode === "replace" && onReplaceRef) {
+        onReplaceRef(uploaded.url);
+        showToast(`已替换更新参考图${editingRefLabel ? ` ${editingRefLabel}` : ""}`, "ok");
+      } else if (mode === "ref") {
         onExportAsRef(uploaded.url);
-        showToast("已导出到工作台参考图槽位", "ok");
+        showToast("已追加到工作台参考图槽位", "ok");
       } else {
         onExportAsControl(uploaded.url);
         showToast("已导出为 ControlNet 引导图", "ok");
@@ -718,8 +807,8 @@ export function CanvasEditorModal({
     >
       <div className="flex flex-col">
         {/* Top Tool Strip */}
-        <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 text-xs sm:flex-wrap sm:px-4 sm:py-2.5">
-          <div className="flex shrink-0 items-center gap-1.5 sm:flex-wrap">
+        <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 text-xs sm:flex-wrap sm:overflow-visible sm:px-4 sm:py-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:min-w-0 sm:flex-1 sm:shrink sm:flex-wrap">
             {(
               [
                 { id: "brush", label: "画笔", icon: <Paintbrush className="h-3.5 w-3.5" /> },
@@ -861,8 +950,24 @@ export function CanvasEditorModal({
             </button>
             <button
               type="button"
+              onClick={() => transformCanvases("rotate90")}
+              title="顺时针旋转 90°"
+              className="rounded border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => transformCanvases("flipH")}
+              title="水平镜像翻转"
+              className="rounded border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={handleUndo}
-              title="撤销"
+              title="撤销 (⌘Z)"
               className="rounded border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -939,7 +1044,7 @@ export function CanvasEditorModal({
                   className="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
                 >
                   <ImagePlus className="h-3.5 w-3.5" />
-                  {exporting ? "上传中…" : "一键裁切并设为参考图"}
+                  {exporting ? "上传中…" : onReplaceRef ? `裁切并替换 ${editingRefLabel || "参考图"}` : "一键裁切并设为参考图"}
                 </button>
               </div>
             </div>
@@ -1167,26 +1272,50 @@ export function CanvasEditorModal({
         {/* Export Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3 text-xs">
           <span className="font-mono-num text-[var(--ink-muted)]">
-            画布 {canvasSize.w}×{canvasSize.h} · 滚轮缩放 · 支持 AI 人脸一键裁切与撤销重做
+            画布 {canvasSize.w}×{canvasSize.h} · 滚轮缩放 · ⌘Z 撤销 · 支持 AI 人脸裁切与本地导出
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={exporting}
-              onClick={() => void exportComposite("control")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+              onClick={() => void handleDownloadPng()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40"
             >
-              <Layers className="h-4 w-4" />
-              导出为 ControlNet 引导图
+              <Download className="h-4 w-4" />
+              保存 PNG
             </button>
             <button
               type="button"
               disabled={exporting}
-              onClick={() => void exportComposite("ref")}
+              onClick={() => void exportComposite("control")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+            >
+              <Layers className="h-4 w-4" />
+              设为控图
+            </button>
+            {onReplaceRef && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void exportComposite("ref")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+              >
+                <ImagePlus className="h-4 w-4" />
+                另存为新参考
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void exportComposite(onReplaceRef ? "replace" : "ref")}
               className="btn-primary-glow inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-semibold disabled:opacity-40"
             >
               <ImagePlus className="h-4 w-4" />
-              {exporting ? "上传中…" : "导出为编辑参考图"}
+              {exporting
+                ? "处理中…"
+                : onReplaceRef
+                  ? `保存并替换 ${editingRefLabel || "当前参考图"}`
+                  : "导出为编辑参考图"}
             </button>
           </div>
         </div>

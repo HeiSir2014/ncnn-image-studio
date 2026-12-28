@@ -53,6 +53,7 @@ import {
   type TtsExecutor,
 } from "./routes/tts";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
+import { parseThumbTarget, sharedThumbnailEngine } from "./thumb";
 import type { NativeCutoutEngine, NativeFaceEngine, UpscaleRunner } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
@@ -67,10 +68,8 @@ if (cfg.desktopMode && process.platform === "win32") {
 }
 
 const SAFE_STATIC_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|mp4|webm|opus|ogg|wav|mp3|pcm|bin)$/i;
-const SAFE_STATIC_VIDEO_THUMB_RE = /^[a-zA-Z0-9._-]+\.(mp4|webm)$/i;
 const SAFE_STATIC_REF_FILE_RE = /^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|bmp|wav|mp3|opus|webm|ogg|flac|m4a)$/i;
 const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024;
-const inflightThumbs = new Map<string, Promise<boolean>>();
 const hasExplicitDataDir = Boolean(process.env.QI_DATA_DIR?.trim());
 const logDir =
   process.env.QI_LOG_DIR ??
@@ -1971,65 +1970,18 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname.startsWith("/files/thumb/")) {
-          const rawName = decodeURIComponent(url.pathname.slice("/files/thumb/".length));
-          const filename = path.basename(rawName.replace(/\.jpg$/i, ""));
-          if (!SAFE_STATIC_VIDEO_THUMB_RE.test(filename)) {
-            return errorResponse("Invalid video thumbnail filename", 400, "invalid_request_error");
+          const rawSubpath = url.pathname.slice("/files/thumb/".length);
+          const target = parseThumbTarget(rawSubpath);
+          if (!target) {
+            return errorResponse("Invalid thumbnail filename", 400, "invalid_request_error");
           }
-          const videoPath = path.join(cfg.staticDir, filename);
-          if (!fs.existsSync(videoPath)) {
-            return errorResponse("Video not found", 404, "not_found_error");
+          const resolved = await sharedThumbnailEngine.resolve(cfg.staticDir, target);
+          if (!resolved) {
+            return errorResponse("Thumbnail unavailable", 404, "not_found_error");
           }
-          const thumbDir = path.join(cfg.staticDir, "thumbs");
-          const thumbPath = path.join(thumbDir, `${filename}.jpg`);
-          if (!fs.existsSync(thumbPath)) {
-            let gen = inflightThumbs.get(filename);
-            if (!gen) {
-              gen = (async () => {
-                try {
-                  fs.mkdirSync(thumbDir, { recursive: true });
-                  const tmpThumb = `${thumbPath}.${crypto.randomBytes(4).toString("hex")}.tmp.jpg`;
-                  const proc = Bun.spawn(
-                    [
-                      "ffmpeg",
-                      "-y",
-                      "-ss",
-                      "0.1",
-                      "-i",
-                      videoPath,
-                      "-frames:v",
-                      "1",
-                      "-vf",
-                      "scale=360:-2",
-                      "-q:v",
-                      "6",
-                      tmpThumb,
-                    ],
-                    { stdout: "ignore", stderr: "ignore" }
-                  );
-                  const code = await proc.exited;
-                  if (code === 0 && fs.existsSync(tmpThumb)) {
-                    fs.renameSync(tmpThumb, thumbPath);
-                    return true;
-                  }
-                  if (fs.existsSync(tmpThumb)) fs.unlinkSync(tmpThumb);
-                  return false;
-                } catch {
-                  return false;
-                }
-              })().finally(() => {
-                inflightThumbs.delete(filename);
-              });
-              inflightThumbs.set(filename, gen);
-            }
-            const ok = await gen;
-            if (!ok || !fs.existsSync(thumbPath)) {
-              return errorResponse("Video thumbnail unavailable", 404, "not_found_error");
-            }
-          }
-          return new Response(Bun.file(thumbPath), {
+          return new Response(Bun.file(resolved.filePath), {
             headers: {
-              "Content-Type": "image/jpeg",
+              "Content-Type": resolved.contentType,
               "Cache-Control": "private, max-age=604800, immutable",
               "Cross-Origin-Resource-Policy": cfg.desktopMode ? "cross-origin" : "same-origin",
               "X-Content-Type-Options": "nosniff",

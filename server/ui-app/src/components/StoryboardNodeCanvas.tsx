@@ -18,14 +18,24 @@ import "@xyflow/react/dist/style.css";
 import { Film, LayoutGrid, Maximize2, Mic, Plus, Sparkles, User, Wand2 } from "lucide-react";
 import { resolveMediaUrl } from "../api/client";
 import type { ProjectRecord, StoryboardShot, StudioAssetRecord } from "../api/types";
+import {
+  computeShotAudioSignature,
+  computeShotKeyframeSignature,
+  computeShotVideoSignature,
+} from "../lib/generationGuard";
 import { useColorScheme } from "../lib/theme";
+import { StudioVideoPlayer } from "./StudioVideoPlayer";
 
 interface StoryboardNodeCanvasProps {
   project: ProjectRecord;
   assets: StudioAssetRecord[];
   shotBusyId: string | null;
   videoAvailable: boolean;
+  defaultImageResolution: "512" | "1K" | "2K";
+  defaultVideoModel: string;
+  defaultVideoResolution: "360P" | "480P" | "720P" | "1080P";
   onAddShot: () => void;
+  onPatchShot: (shotId: string, partial: Partial<StoryboardShot>, immediate?: boolean) => void;
   onRenderKeyframe: (shot: StoryboardShot) => void;
   onRenderVideo: (shot: StoryboardShot) => void;
   onRenderAudio: (shot: StoryboardShot) => void;
@@ -40,6 +50,11 @@ interface ShotKeyframeNodeData extends Record<string, unknown> {
   shot: StoryboardShot;
   index: number;
   busy: boolean;
+  anyBusy: boolean;
+  keyframeUnchanged: boolean;
+  projectAspectRatio: string;
+  defaultImageResolution: "512" | "1K" | "2K";
+  onPatchShot: (shotId: string, partial: Partial<StoryboardShot>, immediate?: boolean) => void;
   onRenderKeyframe: (shot: StoryboardShot) => void;
   onEditKeyframe: (shot: StoryboardShot) => void;
 }
@@ -48,7 +63,12 @@ interface ShotMediaNodeData extends Record<string, unknown> {
   shot: StoryboardShot;
   index: number;
   busy: boolean;
+  anyBusy: boolean;
   videoAvailable: boolean;
+  videoUnchanged: boolean;
+  audioUnchanged: boolean;
+  defaultVideoResolution: "360P" | "480P" | "720P" | "1080P";
+  onPatchShot: (shotId: string, partial: Partial<StoryboardShot>, immediate?: boolean) => void;
   onRenderVideo: (shot: StoryboardShot) => void;
   onRenderAudio: (shot: StoryboardShot) => void;
 }
@@ -89,9 +109,20 @@ function AssetNodeCard({ data }: NodeProps<Node<AssetNodeData>>) {
 }
 
 function ShotKeyframeNodeCard({ data }: NodeProps<Node<ShotKeyframeNodeData>>) {
-  const { shot, index, busy, onRenderKeyframe, onEditKeyframe } = data;
+  const {
+    shot,
+    index,
+    busy,
+    anyBusy,
+    keyframeUnchanged,
+    projectAspectRatio,
+    defaultImageResolution,
+    onPatchShot,
+    onRenderKeyframe,
+    onEditKeyframe,
+  } = data;
   return (
-    <div className="w-[280px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl">
+    <div className="w-[300px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl">
       <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-[var(--accent)]" />
       <Handle type="target" id="seq-in" position={Position.Top} className="!h-2 !w-2 !bg-[var(--ink-muted)]" />
 
@@ -100,9 +131,17 @@ function ShotKeyframeNodeCard({ data }: NodeProps<Node<ShotKeyframeNodeData>>) {
           <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
             #{index + 1}
           </span>
-          <span className="truncate text-xs font-semibold text-[var(--ink-primary)]">{shot.title}</span>
+          <input
+            type="text"
+            value={shot.title}
+            onChange={(e) => onPatchShot(shot.id, { title: e.target.value })}
+            aria-label="编辑镜头标题"
+            className="nodrag min-w-0 flex-1 bg-transparent text-xs font-semibold text-[var(--ink-primary)] outline-none focus:underline"
+          />
         </div>
-        <span className="font-mono-num shrink-0 text-[11px] text-[var(--ink-muted)]">{shot.durationSec}s</span>
+        <span className="font-mono-num shrink-0 text-[10px] text-[var(--ink-muted)]">
+          {shot.aspectRatio || projectAspectRatio} · {shot.imageResolution || defaultImageResolution}
+        </span>
       </div>
 
       <div className="space-y-2 p-2.5">
@@ -117,18 +156,65 @@ function ShotKeyframeNodeCard({ data }: NodeProps<Node<ShotKeyframeNodeData>>) {
             <span className="text-xs text-[var(--ink-muted)]">待生成首帧关键图</span>
           )}
         </div>
-        <p className="line-clamp-2 text-xs text-[var(--ink-secondary)]">
-          {shot.prompt || "尚未填写分镜提示词"}
-        </p>
+        <textarea
+          rows={3}
+          value={shot.prompt}
+          onChange={(e) => onPatchShot(shot.id, { prompt: e.target.value })}
+          placeholder="可直接编辑分镜提示词（改完后自动解锁重绘）…"
+          className="nodrag nowheel w-full resize-none rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[11px] leading-snug text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+        />
+        <div className="grid grid-cols-3 gap-1 text-[10px]">
+          <select
+            aria-label="首帧画幅"
+            value={shot.aspectRatio || ""}
+            onChange={(e) => onPatchShot(shot.id, { aspectRatio: e.target.value || undefined }, true)}
+            className="nodrag font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+          >
+            <option value="">画幅({projectAspectRatio})</option>
+            <option value="16:9">16:9</option>
+            <option value="9:16">9:16</option>
+            <option value="4:3">4:3</option>
+            <option value="3:4">3:4</option>
+            <option value="1:1">1:1</option>
+          </select>
+          <select
+            aria-label="首帧分辨率"
+            value={shot.imageResolution || ""}
+            onChange={(e) =>
+              onPatchShot(
+                shot.id,
+                { imageResolution: (e.target.value || undefined) as StoryboardShot["imageResolution"] },
+                true
+              )
+            }
+            className="nodrag font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+          >
+            <option value="">清晰({defaultImageResolution})</option>
+            <option value="512">512</option>
+            <option value="1K">1K</option>
+            <option value="2K">2K</option>
+          </select>
+          <input
+            type="text"
+            value={shot.seed || ""}
+            onChange={(e) => onPatchShot(shot.id, { seed: e.target.value.replace(/[^\d]/g, "") })}
+            placeholder="Seed 随机"
+            className="nodrag font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+          />
+        </div>
         <div className="flex items-center gap-1.5 pt-1">
           <button
             type="button"
-            disabled={busy || !shot.prompt.trim()}
+            disabled={anyBusy || !shot.prompt.trim()}
             onClick={() => onRenderKeyframe(shot)}
-            className="nodrag inline-flex flex-1 items-center justify-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
+            className={`nodrag inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-40 ${
+              keyframeUnchanged
+                ? "border border-amber-500/45 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300"
+                : "bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+            }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {busy ? "渲染中…" : shot.firstFrameUrl ? "重绘首帧" : "生成首帧"}
+            {busy ? "渲染中…" : keyframeUnchanged ? "已生成（参数未改）" : shot.firstFrameUrl ? "按新参数重绘" : "生成首帧"}
           </button>
           {shot.firstFrameUrl && (
             <button
@@ -150,9 +236,21 @@ function ShotKeyframeNodeCard({ data }: NodeProps<Node<ShotKeyframeNodeData>>) {
 }
 
 function ShotMediaNodeCard({ data }: NodeProps<Node<ShotMediaNodeData>>) {
-  const { shot, index, busy, videoAvailable, onRenderVideo, onRenderAudio } = data;
+  const {
+    shot,
+    index,
+    busy,
+    anyBusy,
+    videoAvailable,
+    videoUnchanged,
+    audioUnchanged,
+    defaultVideoResolution,
+    onPatchShot,
+    onRenderVideo,
+    onRenderAudio,
+  } = data;
   return (
-    <div className="w-[260px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl">
+    <div className="w-[290px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl">
       <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-[var(--ok)]" />
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
@@ -172,22 +270,55 @@ function ShotMediaNodeCard({ data }: NodeProps<Node<ShotMediaNodeData>>) {
 
       <div className="space-y-2 p-2.5">
         {shot.videoUrl ? (
-          <video
-            src={resolveMediaUrl(shot.videoUrl)}
-            controls
-            className="nodrag aspect-video w-full rounded-lg bg-black object-contain"
-          />
+          <div className="nodrag overflow-hidden rounded-lg">
+            <StudioVideoPlayer src={shot.videoUrl} compact className="aspect-video w-full rounded-lg border-0" />
+          </div>
         ) : (
           <div className="flex aspect-video items-center justify-center rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-stage)] text-xs text-[var(--ink-muted)]">
             H3 音画视频槽位
           </div>
         )}
 
-        {shot.dialogue && (
-          <div className="rounded-md bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--ink-secondary)]">
-            「{shot.dialogue}」
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-1 text-[10px]">
+          <select
+            aria-label="视频输出分辨率"
+            value={shot.videoResolution || ""}
+            onChange={(e) =>
+              onPatchShot(
+                shot.id,
+                { videoResolution: (e.target.value || undefined) as StoryboardShot["videoResolution"] },
+                true
+              )
+            }
+            className="nodrag font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+          >
+            <option value="">视频({defaultVideoResolution})</option>
+            <option value="360P">360P</option>
+            <option value="480P">480P</option>
+            <option value="720P">720P</option>
+            <option value="1080P">1080P</option>
+          </select>
+          <select
+            aria-label="镜头时长"
+            value={shot.durationSec}
+            onChange={(e) => onPatchShot(shot.id, { durationSec: Number(e.target.value) }, true)}
+            className="nodrag font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+          >
+            <option value={3.0}>3.0s</option>
+            <option value={5.2}>5.2s</option>
+            <option value={6.6}>6.6s</option>
+            <option value={10}>10s</option>
+          </select>
+        </div>
+
+        <input
+          type="text"
+          value={shot.dialogue ?? ""}
+          onChange={(e) => onPatchShot(shot.id, { dialogue: e.target.value })}
+          placeholder="可编辑对白/旁白（点击配音合成）"
+          className="nodrag w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+        />
+
         {shot.audioUrl && (
           <audio src={resolveMediaUrl(shot.audioUrl)} controls className="nodrag h-8 w-full" />
         )}
@@ -195,21 +326,29 @@ function ShotMediaNodeCard({ data }: NodeProps<Node<ShotMediaNodeData>>) {
         <div className="flex items-center gap-1.5 pt-1">
           <button
             type="button"
-            disabled={busy || !shot.prompt.trim() || !videoAvailable}
+            disabled={anyBusy || !shot.prompt.trim() || !videoAvailable}
             onClick={() => onRenderVideo(shot)}
-            className="nodrag inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
+            className={`nodrag inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-40 ${
+              videoUnchanged
+                ? "border-amber-500/45 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300"
+                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+            }`}
           >
             <Film className="h-3.5 w-3.5" />
-            拍视频 (H3)
+            {busy ? "渲染中…" : videoUnchanged ? "已拍（参数未改）" : shot.videoUrl ? "按新参数重拍" : "拍视频 (H3)"}
           </button>
           <button
             type="button"
-            disabled={busy || !shot.dialogue?.trim()}
+            disabled={anyBusy || !shot.dialogue?.trim()}
             onClick={() => onRenderAudio(shot)}
-            className="nodrag inline-flex items-center justify-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            className={`nodrag inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs disabled:opacity-40 ${
+              audioUnchanged
+                ? "border-amber-500/45 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
           >
             <Mic className="h-3.5 w-3.5" />
-            配音
+            {audioUnchanged ? "已配" : "配音"}
           </button>
         </div>
       </div>
@@ -224,7 +363,20 @@ const NODE_TYPES = {
 };
 
 function buildGraph(props: StoryboardNodeCanvasProps): { nodes: Node[]; edges: Edge[] } {
-  const { project, assets, shotBusyId, videoAvailable, onRenderKeyframe, onRenderVideo, onRenderAudio, onEditKeyframe } = props;
+  const {
+    project,
+    assets,
+    shotBusyId,
+    videoAvailable,
+    defaultImageResolution,
+    defaultVideoModel,
+    defaultVideoResolution,
+    onPatchShot,
+    onRenderKeyframe,
+    onRenderVideo,
+    onRenderAudio,
+    onEditKeyframe,
+  } = props;
   const nodes: Node[] = [];
   const edges: Edge[] = [];
 
@@ -244,14 +396,24 @@ function buildGraph(props: StoryboardNodeCanvasProps): { nodes: Node[]; edges: E
   });
 
   const shotX = boundAssets.length > 0 ? 310 : 60;
-  const mediaX = shotX + 360;
-  const rowGap = 310;
+  const mediaX = shotX + 380;
+  const rowGap = 400;
+  const anyBusy = Boolean(shotBusyId);
 
   project.shots.forEach((shot, idx) => {
     const y = 30 + idx * rowGap;
     const kfId = `shot-kf-${shot.id}`;
     const mediaId = `shot-media-${shot.id}`;
     const busy = shotBusyId === shot.id;
+    const kfSig = computeShotKeyframeSignature(project, shot, defaultImageResolution);
+    const vidSig = computeShotVideoSignature(project, shot, {
+      videoModel: defaultVideoModel,
+      videoResolution: defaultVideoResolution,
+    });
+    const audioSig = computeShotAudioSignature(shot);
+    const keyframeUnchanged = Boolean(shot.firstFrameUrl && (!shot.lastKeyframeSig || shot.lastKeyframeSig === kfSig));
+    const videoUnchanged = Boolean(shot.videoUrl && (!shot.lastVideoSig || shot.lastVideoSig === vidSig));
+    const audioUnchanged = Boolean(shot.audioUrl && (!shot.lastAudioSig || shot.lastAudioSig === audioSig));
 
     nodes.push({
       id: kfId,
@@ -261,6 +423,11 @@ function buildGraph(props: StoryboardNodeCanvasProps): { nodes: Node[]; edges: E
         shot,
         index: idx,
         busy,
+        anyBusy,
+        keyframeUnchanged,
+        projectAspectRatio: project.aspectRatio || "16:9",
+        defaultImageResolution,
+        onPatchShot,
         onRenderKeyframe,
         onEditKeyframe,
       },
@@ -274,7 +441,12 @@ function buildGraph(props: StoryboardNodeCanvasProps): { nodes: Node[]; edges: E
         shot,
         index: idx,
         busy,
+        anyBusy,
         videoAvailable,
+        videoUnchanged,
+        audioUnchanged,
+        defaultVideoResolution,
+        onPatchShot,
         onRenderVideo,
         onRenderAudio,
       },

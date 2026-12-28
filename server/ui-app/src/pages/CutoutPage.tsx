@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Layers, Scissors, Upload } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { CutoutResponse, HealthResponse } from "../api/types";
+import { SplitCompareStage } from "../components/SplitCompareStage";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -17,7 +18,6 @@ export function CutoutPage({ health }: CutoutPageProps) {
   const [bgMode, setBgMode] = useState<"transparent" | "white">("transparent");
   const [returnMask, setReturnMask] = useState(true);
   const [previewMode, setPreviewMode] = useState<"curtain" | "result" | "mask">("curtain");
-  const [splitPct, setSplitPct] = useState(50);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -253,14 +253,24 @@ export function CutoutPage({ health }: CutoutPageProps) {
             </div>
             <div className="flex items-center gap-2">
               {result?.url && (
-                <button
-                  type="button"
-                  onClick={() => wb.sendToEdit(result.url!)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)]"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  送去工作台合成
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => wb.appendRefImage(result.url!, { navigate: true })}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    +追加参考
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => wb.sendToEdit(result.url!)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)]"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    送去工作台合成
+                  </button>
+                </>
               )}
               <a
                 href={resolveMediaUrl(resultUrl)}
@@ -274,27 +284,18 @@ export function CutoutPage({ health }: CutoutPageProps) {
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <div className="flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6">
           {sourceUrl && resultUrl && previewMode === "curtain" ? (
-            <div className="relative inline-block max-h-[72vh] overflow-hidden rounded-lg border border-[var(--border-strong)] select-none shadow-2xl">
-              <img src={resolveMediaUrl(resultUrl)} alt="Cutout" className="block max-h-[70vh] max-w-full object-contain" />
-              <div
-                className="pointer-events-none absolute inset-0 overflow-hidden"
-                style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-              >
-                <img src={resolveMediaUrl(sourceUrl)} alt="Original" className="block h-full w-full object-contain" />
-              </div>
-              <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${splitPct}%` }} />
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={splitPct}
-                aria-label="抠图前后对比"
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
-              />
-            </div>
+            <SplitCompareStage
+              beforeSrc={resolveMediaUrl(sourceUrl)}
+              afterSrc={resolveMediaUrl(resultUrl)}
+              beforeAlt="Original"
+              afterAlt="Cutout"
+              beforeLabel="原图"
+              afterLabel="抠图结果"
+              ariaLabel="抠图前后对比"
+              className="h-[68dvh] w-full max-w-4xl border border-[var(--border-strong)] shadow-2xl"
+            />
           ) : previewMode === "mask" && maskUrl ? (
             <img src={maskUrl} alt="Alpha Mask" className="max-h-[72vh] max-w-full rounded-lg border border-[var(--border-strong)] object-contain shadow-2xl" />
           ) : resultUrl ? (

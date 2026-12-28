@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   Image as ImageIcon,
+  ImagePlus,
   Pause,
   PencilLine,
   Play,
@@ -13,14 +14,19 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Volume2,
 } from "lucide-react";
-import { api, resolveMediaUrl } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HealthResponse, HistoryRecord } from "../api/types";
 import { LightboxModal } from "../components/LightboxModal";
 import { ModalDialog } from "../components/ModalDialog";
+import { SmartImage } from "../components/SmartImage";
+import { StudioVideoPlayer } from "../components/StudioVideoPlayer";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
+import { formatRecordDimensionMeta } from "../lib/mediaMeta";
 import { useQueueStore, type LocalQueueItem } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
+import { useUpscaleStore } from "../stores/upscaleStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface QueuePageProps {
@@ -40,8 +46,9 @@ const SOURCE_BADGES: Record<string, { label: string; cls: string }> = {
 
 export function QueuePage({ health, recentHistory }: QueuePageProps) {
   const queue = useQueueStore();
+  const upscale = useUpscaleStore();
   const wb = useWorkbenchStore();
-  const [livePreviewTick, setLivePreviewTick] = useState(0);
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "running" | "done" | "error">("all");
   const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
   const [mediaPreviewRecord, setMediaPreviewRecord] = useState<HistoryRecord | null>(null);
@@ -54,10 +61,44 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
 
   const hasRunning = Boolean(queue.runningId) || recentHistory.some((r) => r.status === "running");
 
+  // Fetch /api/live-preview cleanly (HTTP 200 blob only) instead of binding <img> directly to a 204 URL
   useEffect(() => {
-    if (!hasRunning) return;
-    const timer = setInterval(() => setLivePreviewTick((t) => t + 1), 1200);
-    return () => clearInterval(timer);
+    if (!hasRunning) {
+      setLivePreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+    let alive = true;
+    let lastSize = -1;
+    let activeBlobUrl: string | null = null;
+    const poll = async () => {
+      try {
+        const res = await fetch(resolveMediaUrl(`/api/live-preview?t=${Date.now()}`), { credentials: "include" });
+        if (!alive) return;
+        if (res.status === 200) {
+          const blob = await res.blob();
+          if (alive && blob.size > 0 && blob.size !== lastSize) {
+            lastSize = blob.size;
+            const nextUrl = URL.createObjectURL(blob);
+            const prevUrl = activeBlobUrl;
+            activeBlobUrl = nextUrl;
+            setLivePreviewUrl(nextUrl);
+            if (prevUrl) URL.revokeObjectURL(prevUrl);
+          }
+        }
+      } catch {
+        // transient preview poll failure is harmless
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 1100);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
+    };
   }, [hasRunning]);
 
   const filteredHistory = useMemo(
@@ -132,6 +173,100 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-5">
+      {/* Queued Kandinsky-SR Upscale Tasks (when any exist) */}
+      {upscale.items.length > 0 && (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 shadow-sm sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+                Kandinsky-SR 超分队列 ({upscale.items.length})
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+                按提交顺序依次执行，可在画廊/大图检视中连续切图追加超分而不互相阻塞。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => upscale.clearCompleted()}
+              className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              清理已完成
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+            {upscale.items.map((item) => {
+              const previewUrl = item.resultUrl || item.sourceUrl;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5"
+                >
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
+                    <SmartImage
+                      src={resolveThumbUrl(previewUrl)}
+                      fallbackSrc={resolveMediaUrl(previewUrl)}
+                      alt={item.prompt || "Upscale item"}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="font-mono-num rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                        SR ×{item.scale} · 强度 {item.creativity}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          item.status === "done"
+                            ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+                            : item.status === "running"
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                              : item.status === "error"
+                                ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                                : "bg-[var(--bg-panel)] text-[var(--ink-secondary)]"
+                        }`}
+                      >
+                        {item.status === "running"
+                          ? "超分中…"
+                          : item.status === "queued"
+                            ? "排队等待"
+                            : item.status === "done"
+                              ? "已完成"
+                              : "失败"}
+                      </span>
+                    </div>
+                    <p className="truncate text-[11px] text-[var(--ink-secondary)]">
+                      {item.error || item.prompt || item.sourceUrl}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {item.status === "error" && (
+                      <button
+                        type="button"
+                        onClick={() => upscale.retryItem(item.id)}
+                        title="重试超分"
+                        className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {item.status !== "running" && (
+                      <button
+                        type="button"
+                        onClick={() => upscale.removeItem(item.id)}
+                        title="移除任务"
+                        className="rounded-md border border-[var(--border-hairline)] p-1.5 text-[var(--ink-muted)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Local Persistent Queue with Visual Thumbnails */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3.5 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -177,19 +312,22 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
         ) : (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {queue.items.map((item, idx) => {
-              const previewUrl =
+              const rawPreviewUrl =
                 item.outputUrls[0] ||
                 (item.status === "running"
-                  ? `/api/live-preview?t=${livePreviewTick}`
+                  ? livePreviewUrl || item.payload.images?.[0] || null
                   : item.payload.images?.[0] || null);
+              const thumbSrc = rawPreviewUrl ? resolveThumbUrl(rawPreviewUrl) : null;
+              const fallbackSrc = rawPreviewUrl ? resolveMediaUrl(rawPreviewUrl) : null;
               return (
                 <div
                   key={item.id}
                   className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--border-strong)]"
                 >
-                  {/* Visual Preview Thumbnail (Hover to zoom full original image on desktop) */}
+                  {/* Visual Preview Thumbnail (Hover-intent zoom original image on desktop) */}
                   <ThumbnailHoverZoom
-                    src={previewUrl}
+                    src={rawPreviewUrl}
+                    thumbSrc={thumbSrc}
                     alt={item.label}
                     caption={item.payload.prompt}
                     meta={item.payload.model}
@@ -197,22 +335,21 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                     <button
                       type="button"
                       onClick={() => openLocalQueuePreview(item)}
-                      className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                      className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                     >
-                      {previewUrl ? (
-                        <img
-                          src={resolveMediaUrl(previewUrl)}
-                          alt={item.label}
-                          className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-                          <ImageIcon className="h-6 w-6 opacity-40" />
-                        </div>
-                      )}
+                      <SmartImage
+                        src={thumbSrc}
+                        fallbackSrc={fallbackSrc}
+                        alt={item.label}
+                        className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                        fallbackIcon={
+                          item.status === "running" ? (
+                            <Sparkles className="h-5 w-5 animate-pulse text-[var(--accent)]" />
+                          ) : (
+                            <ImageIcon className="h-6 w-6 opacity-40" />
+                          )
+                        }
+                      />
                       {item.status === "running" && (
                         <span className="absolute inset-x-0 bottom-0 bg-[var(--accent)]/90 py-0.5 text-center text-[10px] font-semibold text-white">
                           实时推理
@@ -397,16 +534,23 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
             const firstFile = rec.files[0];
             const isVideo = rec.source === "video";
             const isTts = rec.source === "tts";
-            const thumbUrl =
+            const fullMediaUrl =
               firstFile && !isTts
-                ? isVideo
-                  ? `/files/thumb/${firstFile}.jpg`
-                  : `/files/${firstFile}`
+                ? `/files/${firstFile}`
                 : rec.status === "running"
-                  ? `/api/live-preview?t=${livePreviewTick}`
+                  ? livePreviewUrl || (rec.refFiles[0] ? `/files/refs/${rec.refFiles[0]}` : null)
                   : rec.refFiles[0]
                     ? `/files/refs/${rec.refFiles[0]}`
                     : null;
+            const thumbSrc =
+              firstFile && !isTts
+                ? resolveThumbUrl(`/files/${firstFile}`)
+                : fullMediaUrl
+                  ? resolveThumbUrl(fullMediaUrl)
+                  : null;
+            const fallbackSrc = !isVideo && fullMediaUrl ? resolveMediaUrl(fullMediaUrl) : null;
+            const dimMeta = formatRecordDimensionMeta(rec);
+            const hoverFullUrl = isTts ? null : isVideo ? thumbSrc : fullMediaUrl;
             const badge = SOURCE_BADGES[rec.source] ?? {
               label: rec.source,
               cls: "bg-[var(--bg-panel)] text-[var(--ink-secondary)]",
@@ -417,32 +561,50 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                 key={rec.id}
                 className="flex items-center gap-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 transition-all hover:border-[var(--border-strong)]"
               >
-                {/* Visual Preview Thumbnail (Hover to zoom original image on desktop) */}
+                {/* Visual Preview Thumbnail (Hover-intent zoom original image on desktop; disabled for audio) */}
                 <ThumbnailHoverZoom
-                  src={thumbUrl}
+                  src={hoverFullUrl}
+                  thumbSrc={isTts ? null : thumbSrc}
                   alt={rec.prompt}
                   caption={rec.prompt}
-                  meta={`${rec.width > 0 ? `${rec.width}×${rec.height} · ` : ""}${rec.model}`}
+                  meta={`${dimMeta ? `${dimMeta} · ` : ""}${rec.model}`}
                 >
                   <button
                     type="button"
                     onClick={() => openClusterRecordPreview(rec)}
-                    className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]"
+                    className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                   >
-                    {thumbUrl ? (
-                      <img
-                        src={resolveMediaUrl(thumbUrl)}
-                        alt={rec.prompt}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = "none";
-                        }}
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-                        <Sparkles className="h-6 w-6 opacity-40" />
+                    {isTts ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-pink-500/10 text-pink-400">
+                        <Volume2 className="h-6 w-6" />
+                        <span className="font-mono-num text-[10px] font-medium">
+                          {dimMeta || "音频"}
+                        </span>
                       </div>
+                    ) : (
+                      <SmartImage
+                        src={thumbSrc}
+                        fallbackSrc={fallbackSrc}
+                        alt={rec.prompt}
+                        className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                        fallbackIcon={
+                          <Sparkles
+                            className={`h-6 w-6 ${
+                              rec.status === "running" ? "animate-pulse text-[var(--accent)]" : "opacity-40"
+                            }`}
+                          />
+                        }
+                      />
+                    )}
+                    {isVideo && firstFile && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20"
+                      >
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white shadow backdrop-blur-sm">
+                          <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                        </span>
+                      </span>
                     )}
                     {rec.files.length > 1 && (
                       <span className="font-mono-num absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
@@ -491,11 +653,7 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div className="flex flex-wrap items-center gap-2.5 font-mono-num text-[11px] text-[var(--ink-muted)]">
-                      {rec.width > 0 && (
-                        <span>
-                          {rec.width}×{rec.height}
-                        </span>
-                      )}
+                      {dimMeta && <span>{dimMeta}</span>}
                       <span>{rec.workerId || rec.backend}</span>
                       {rec.timings?.totalMs ? (
                         <span className="text-[var(--ok)]">{(rec.timings.totalMs / 1000).toFixed(1)}s</span>
@@ -503,7 +661,7 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                       <span>{new Date(rec.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {rec.status === "running" && (
                         <button
                           type="button"
@@ -513,6 +671,17 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                           className="rounded-md border border-[var(--danger)]/40 px-2.5 py-1 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                         >
                           取消
+                        </button>
+                      )}
+                      {rec.status === "done" && firstFile && !isVideo && !isTts && (
+                        <button
+                          type="button"
+                          onClick={() => wb.appendRefImage(`/files/${firstFile}`)}
+                          title="追加为工作台参考图（保留现有参考图）"
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          +参考
                         </button>
                       )}
                       {rec.status !== "running" &&
@@ -530,13 +699,33 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                             重试
                           </button>
                         )}
-                      <button
-                        type="button"
-                        onClick={() => wb.applyHistoryRecord(rec)}
-                        className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                      >
-                        复用参数
-                      </button>
+                      {isTts ? (
+                        <button
+                          type="button"
+                          onClick={() => openClusterRecordPreview(rec)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          试听
+                        </button>
+                      ) : isVideo ? (
+                        <button
+                          type="button"
+                          onClick={() => openClusterRecordPreview(rec)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          播放
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => wb.applyHistoryRecord(rec)}
+                          className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        >
+                          复用参数
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -588,18 +777,27 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
         open={Boolean(mediaPreviewRecord)}
         onClose={() => setMediaPreviewRecord(null)}
         title={mediaPreviewRecord?.source === "video" ? "视频任务预览" : "语音任务预览"}
-        subtitle={mediaPreviewRecord ? `${mediaPreviewRecord.model}` : undefined}
-        widthClass="w-[min(94vw,760px)]"
+        subtitle={
+          mediaPreviewRecord
+            ? `${mediaPreviewRecord.model}${formatRecordDimensionMeta(mediaPreviewRecord) ? ` · ${formatRecordDimensionMeta(mediaPreviewRecord)}` : ""}`
+            : undefined
+        }
+        widthClass="w-[min(94vw,860px)]"
       >
         {mediaPreviewRecord && mediaPreviewRecord.files[0] && (
           <div className="space-y-3 p-4">
             {mediaPreviewRecord.source === "video" ? (
-              <video
-                src={resolveMediaUrl(`/files/${mediaPreviewRecord.files[0]}`)}
-                controls
+              <StudioVideoPlayer
+                src={`/files/${mediaPreviewRecord.files[0]}`}
+                width={mediaPreviewRecord.width || 1280}
+                height={mediaPreviewRecord.height || 720}
                 autoPlay
-                playsInline
-                className="max-h-[60dvh] w-full rounded-lg bg-black object-contain"
+                className="max-h-[62dvh] w-full"
+                onCaptureFrameToEdit={(uploadedUrl) => {
+                  wb.appendRefImage(uploadedUrl, { navigate: true });
+                  setMediaPreviewRecord(null);
+                }}
+                captureFrameLabel="抽帧送参考"
               />
             ) : (
               <audio
@@ -613,6 +811,18 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
               {mediaPreviewRecord.prompt}
             </p>
             <div className="flex items-center justify-end gap-2">
+              {mediaPreviewRecord.source === "video" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    wb.applyHistoryRecord(mediaPreviewRecord);
+                    setMediaPreviewRecord(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                >
+                  前往视频工坊复用
+                </button>
+              )}
               <a
                 href={resolveMediaUrl(`/files/${mediaPreviewRecord.files[0]}`)}
                 download

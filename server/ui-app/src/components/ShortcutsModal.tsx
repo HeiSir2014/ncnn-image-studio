@@ -7,6 +7,7 @@ interface ShortcutsModalProps {
 
 const SHORTCUTS = [
   { key: "⌘K / Ctrl+K", desc: "打开全局命令面板（切视图、切模型、载配方、释放显存）" },
+  { key: "⌘B / Ctrl+B", desc: "宽屏桌面端收起 / 展开左侧导航栏" },
   { key: "⌘Enter / Ctrl+Enter", desc: "工作台立即提交生成 / 加入队列" },
   { key: "@", desc: "在提示词中呼出资产库联想，自动挂载参考图与模型标签" },
   { key: "?", desc: "打开 / 关闭当前快捷键速查浮层" },

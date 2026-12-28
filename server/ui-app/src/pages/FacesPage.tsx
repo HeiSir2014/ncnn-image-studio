@@ -12,9 +12,10 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { api, resolveMediaUrl } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { FaceIdentityRecord, FaceMatchMode, FaceVerifyResponse } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
+import { SmartImage } from "../components/SmartImage";
 import { showToast } from "../stores/toastStore";
 
 export function FacesPage() {
@@ -289,8 +290,9 @@ export function FacesPage() {
               >
                 <div className="relative aspect-[4/3] overflow-hidden bg-[var(--bg-stage)]">
                   {f.thumbnail_url ? (
-                    <img
-                      src={resolveMediaUrl(f.thumbnail_url)}
+                    <SmartImage
+                      src={resolveThumbUrl(f.thumbnail_url)}
+                      fallbackSrc={resolveMediaUrl(f.thumbnail_url)}
                       alt={f.name}
                       className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
                     />

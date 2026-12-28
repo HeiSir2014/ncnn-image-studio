@@ -21,8 +21,15 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { api, resolveMediaUrl } from "../api/client";
+import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HealthResponse, ProjectRecord, StoryboardShot } from "../api/types";
+import { SmartImage } from "../components/SmartImage";
+import { StudioVideoPlayer } from "../components/StudioVideoPlayer";
+import {
+  computeShotAudioSignature,
+  computeShotKeyframeSignature,
+  computeShotVideoSignature,
+} from "../lib/generationGuard";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -108,9 +115,14 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   const [newProjName, setNewProjName] = useState("");
   const [newProjSeries, setNewProjSeries] = useState("");
   const [shotBusyId, setShotBusyId] = useState<string | null>(null);
+  const [concatBusy, setConcatBusy] = useState(false);
   const [finalCutUrl, setFinalCutUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localShotsByProj, setLocalShotsByProj] = useState<Record<string, StoryboardShot[]>>({});
+  const [shotPreviewMode, setShotPreviewMode] = useState<Record<string, "video" | "keyframe">>({});
+  const [defaultImageResolution, setDefaultImageResolution] = useState<"512" | "1K" | "2K">("1K");
+  const [defaultVideoModel, setDefaultVideoModel] = useState<string>("minimax-h3-video");
+  const [defaultVideoResolution, setDefaultVideoResolution] = useState<"360P" | "480P" | "720P" | "1080P">("720P");
   const saveDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -257,8 +269,22 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
     updateProjectShots(copy, true);
   };
 
+  const updateProjectMeta = (partial: Partial<Pick<ProjectRecord, "aspectRatio" | "defaultModel">>) => {
+    if (!activeProject) return;
+    saveProjMut.mutate({ ...activeProject, ...partial });
+    showToast("已更新项目默认输出规格", "info", 1800);
+  };
+
   const renderShotKeyframe = async (shot: StoryboardShot) => {
     if (!activeProject || !shot.prompt.trim() || shotBusyId) return;
+    const sig = computeShotKeyframeSignature(activeProject, shot, defaultImageResolution);
+    const isUnchanged = Boolean(shot.firstFrameUrl && (!shot.lastKeyframeSig || shot.lastKeyframeSig === sig));
+    if (isUnchanged) {
+      const ok = confirm(
+        `镜头「${shot.title}」首帧已生成且提示词/分辨率参数未变更。\n\n如需修改请先编辑提示词、画幅、清晰度或 Seed；确定仍要重复生成覆盖吗？`
+      );
+      if (!ok) return;
+    }
     setShotBusyId(shot.id);
     setError(null);
     try {
@@ -267,10 +293,11 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
         .filter((u): u is string => Boolean(u));
       const res = await api.streamGenerate(
         {
-          model: activeProject.defaultModel || "qwen-image-2.1-turbo",
+          model: shot.imageModel || activeProject.defaultModel || "qwen-image-2.1-turbo",
           prompt: shot.prompt.trim(),
-          aspect_ratio: activeProject.aspectRatio || "16:9",
-          resolution: "1K",
+          aspect_ratio: shot.aspectRatio || activeProject.aspectRatio || "16:9",
+          resolution: shot.imageResolution || defaultImageResolution,
+          seed: shot.seed?.trim() ? Number(shot.seed.trim()) : undefined,
           n: 1,
           output_format: "png",
           response_format: "url",
@@ -280,7 +307,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       );
       const url = res.items[0]?.url;
       if (url) {
-        patchShot(shot.id, { firstFrameUrl: url, status: "keyframe" }, true);
+        patchShot(shot.id, { firstFrameUrl: url, lastKeyframeSig: sig, status: "keyframe" }, true);
         showToast(`镜头「${shot.title}」首帧已生成`, "ok");
       }
     } catch (err) {
@@ -292,21 +319,33 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
 
   const renderShotVideo = async (shot: StoryboardShot) => {
     if (!activeProject || !shot.prompt.trim() || shotBusyId) return;
+    const sig = computeShotVideoSignature(activeProject, shot, {
+      videoModel: defaultVideoModel,
+      videoResolution: defaultVideoResolution,
+    });
+    const isUnchanged = Boolean(shot.videoUrl && (!shot.lastVideoSig || shot.lastVideoSig === sig));
+    if (isUnchanged) {
+      const ok = confirm(
+        `镜头「${shot.title}」视频已拍摄且提示词/分辨率/时长未变更。\n\n如需调整请先编辑提示词、分辨率或 Seed；确定仍要重复拍摄覆盖吗？`
+      );
+      if (!ok) return;
+    }
     setShotBusyId(shot.id);
     setError(null);
     try {
       const res = await api.generateVideo({
-        model: "minimax-h3-video",
+        model: shot.videoModel || defaultVideoModel,
         mode: shot.firstFrameUrl ? "fl2va" : "t2va",
         prompt: shot.prompt.trim(),
-        aspect_ratio: activeProject.aspectRatio || "16:9",
-        resolution: "720P",
+        aspect_ratio: shot.aspectRatio || activeProject.aspectRatio || "16:9",
+        resolution: shot.videoResolution || defaultVideoResolution,
         duration: shot.durationSec || 5.2,
+        seed: shot.seed?.trim() ? Number(shot.seed.trim()) : undefined,
         first_frame_url: shot.firstFrameUrl ?? undefined,
       });
       const url = res.url || res.data?.[0]?.url;
       if (url) {
-        patchShot(shot.id, { videoUrl: url, status: "rendered" }, true);
+        patchShot(shot.id, { videoUrl: url, lastVideoSig: sig, status: "rendered" }, true);
         showToast(`镜头「${shot.title}」视频已渲染完成`, "ok");
       }
     } catch (err) {
@@ -318,6 +357,12 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
 
   const renderShotAudio = async (shot: StoryboardShot) => {
     if (!shot.dialogue?.trim() || shotBusyId) return;
+    const sig = computeShotAudioSignature(shot);
+    const isUnchanged = Boolean(shot.audioUrl && (!shot.lastAudioSig || shot.lastAudioSig === sig));
+    if (isUnchanged) {
+      const ok = confirm(`镜头「${shot.title}」配音已合成且对白未修改，确定要重新合成覆盖吗？`);
+      if (!ok) return;
+    }
     setShotBusyId(shot.id);
     setError(null);
     try {
@@ -331,7 +376,7 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
         response_format: "opus",
       });
       if (res.url) {
-        patchShot(shot.id, { audioUrl: res.url }, true);
+        patchShot(shot.id, { audioUrl: res.url, lastAudioSig: sig }, true);
         showToast(`镜头「${shot.title}」配音已合成`, "ok");
       }
     } catch (err) {
@@ -342,12 +387,13 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   };
 
   const concatAllShots = async () => {
-    if (!activeProject) return;
+    if (!activeProject || concatBusy) return;
     const urls = activeProject.shots.map((s) => s.videoUrl).filter((u): u is string => Boolean(u));
     if (urls.length < 2) {
       setError("至少需要 2 个已渲染视频镜头才可无损拼接成片。");
       return;
     }
+    setConcatBusy(true);
     setError(null);
     try {
       const res = await api.concatVideos(urls);
@@ -357,6 +403,8 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setConcatBusy(false);
     }
   };
 
@@ -477,11 +525,12 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
             </button>
             <button
               type="button"
+              disabled={concatBusy}
               onClick={() => void concatAllShots()}
-              className="btn-primary-glow inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold text-white"
+              className="btn-primary-glow inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Film className="h-3.5 w-3.5" />
-              全片无损拼接
+              {concatBusy ? "拼接中…" : "全片无损拼接"}
             </button>
           </div>
         )}
@@ -608,6 +657,93 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
             </form>
           </div>
 
+          {/* Project Default Output Spec Bar (Always editable before & after generation across all storyboard views) */}
+          {activeProject && (
+            <div
+              data-testid="storyboard-spec-bar"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 px-4 py-1.5 text-[11px]"
+            >
+              <span className="font-semibold text-[var(--ink-secondary)]">项目输出规格</span>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--ink-muted)]">首帧模型</span>
+                <select
+                  aria-label="项目默认首帧模型"
+                  value={activeProject.defaultModel || "qwen-image-2.1-turbo"}
+                  onChange={(e) => updateProjectMeta({ defaultModel: e.target.value })}
+                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                >
+                  {(health?.presets ?? []).length > 0 ? (
+                    (health?.presets ?? []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={activeProject.defaultModel || "qwen-image-2.1-turbo"}>
+                      {activeProject.defaultModel || "qwen-image-2.1-turbo"}
+                    </option>
+                  )}
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--ink-muted)]">画幅</span>
+                <select
+                  aria-label="项目默认画幅比例"
+                  value={activeProject.aspectRatio || "16:9"}
+                  onChange={(e) => updateProjectMeta({ aspectRatio: e.target.value })}
+                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                >
+                  {["16:9", "9:16", "4:3", "3:4", "1:1"].map((ar) => (
+                    <option key={ar} value={ar}>
+                      {ar}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--ink-muted)]">首帧分辨率</span>
+                <select
+                  aria-label="项目默认首帧分辨率"
+                  value={defaultImageResolution}
+                  onChange={(e) => setDefaultImageResolution(e.target.value as "512" | "1K" | "2K")}
+                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                >
+                  <option value="512">512</option>
+                  <option value="1K">1K</option>
+                  <option value="2K">2K</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--ink-muted)]">视频引擎</span>
+                <select
+                  aria-label="项目默认视频引擎"
+                  value={defaultVideoModel}
+                  onChange={(e) => setDefaultVideoModel(e.target.value)}
+                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                >
+                  <option value="minimax-h3-video">H3 标准 (8步)</option>
+                  <option value="minimax-h3-video-pika6">H3 Pika6 (6步)</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--ink-muted)]">视频清晰度</span>
+                <select
+                  aria-label="项目默认视频输出分辨率"
+                  value={defaultVideoResolution}
+                  onChange={(e) =>
+                    setDefaultVideoResolution(e.target.value as "360P" | "480P" | "720P" | "1080P")
+                  }
+                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                >
+                  <option value="360P">360P</option>
+                  <option value="480P">480P</option>
+                  <option value="720P">720P</option>
+                  <option value="1080P">1080P</option>
+                </select>
+              </label>
+            </div>
+          )}
+
           {tab === "nodes" ? (
             !activeProject ? (
               <div className="flex flex-1 items-center justify-center p-8 text-xs text-[var(--ink-muted)]">
@@ -627,7 +763,11 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                     assets={assets}
                     shotBusyId={shotBusyId}
                     videoAvailable={videoAvailable}
+                    defaultImageResolution={defaultImageResolution}
+                    defaultVideoModel={defaultVideoModel}
+                    defaultVideoResolution={defaultVideoResolution}
                     onAddShot={addBlankShot}
+                    onPatchShot={patchShot}
                     onRenderKeyframe={(shot) => void renderShotKeyframe(shot)}
                     onRenderVideo={(shot) => void renderShotVideo(shot)}
                     onRenderAudio={(shot) => void renderShotAudio(shot)}
@@ -766,12 +906,13 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                         <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_320px]">
                           <div className="relative flex aspect-video max-h-[380px] w-full items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-stage)]">
                             {currentShot.videoUrl ? (
-                              <video
+                              <StudioVideoPlayer
                                 key={currentShot.videoUrl}
-                                src={resolveMediaUrl(currentShot.videoUrl)}
-                                controls
+                                src={currentShot.videoUrl}
                                 autoPlay={replayPlaying}
-                                className="h-full w-full object-contain"
+                                className="h-full w-full"
+                                onCaptureFrameToEdit={(url) => wb.appendRefImage(url, { navigate: true })}
+                                captureFrameLabel="抽帧送参考"
                               />
                             ) : currentShot.firstFrameUrl ? (
                               <img
@@ -793,13 +934,86 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
 
                           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
                             <div className="space-y-2">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-semibold text-[var(--ink-primary)]">{currentShot.title}</span>
-                                <span className="font-mono-num text-[var(--ink-muted)]">{currentShot.durationSec}s</span>
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <input
+                                  type="text"
+                                  value={currentShot.title}
+                                  onChange={(e) => patchShot(currentShot.id, { title: e.target.value })}
+                                  aria-label="编辑当前镜头标题"
+                                  className="min-w-0 flex-1 bg-transparent font-semibold text-[var(--ink-primary)] outline-none focus:underline"
+                                />
+                                <select
+                                  aria-label="当前镜头时长"
+                                  value={currentShot.durationSec}
+                                  onChange={(e) => patchShot(currentShot.id, { durationSec: Number(e.target.value) }, true)}
+                                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px]"
+                                >
+                                  <option value={3.0}>3.0s</option>
+                                  <option value={5.2}>5.2s</option>
+                                  <option value={6.6}>6.6s</option>
+                                  <option value={10}>10s</option>
+                                </select>
                               </div>
-                              <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                                {currentShot.prompt || "暂无画面提示词"}
-                              </p>
+                              <textarea
+                                rows={4}
+                                value={currentShot.prompt}
+                                onChange={(e) => patchShot(currentShot.id, { prompt: e.target.value })}
+                                placeholder="可直接编辑当前镜头画面提示词（修改后即可按新参数重绘或重拍）…"
+                                className="w-full resize-none rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2 text-xs leading-relaxed text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                              />
+                              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                                <select
+                                  aria-label="当前镜头画幅"
+                                  value={currentShot.aspectRatio || ""}
+                                  onChange={(e) =>
+                                    patchShot(currentShot.id, { aspectRatio: e.target.value || undefined }, true)
+                                  }
+                                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-1"
+                                >
+                                  <option value="">{activeProject.aspectRatio || "16:9"} (默认)</option>
+                                  <option value="16:9">16:9</option>
+                                  <option value="9:16">9:16</option>
+                                  <option value="4:3">4:3</option>
+                                  <option value="3:4">3:4</option>
+                                  <option value="1:1">1:1</option>
+                                </select>
+                                <select
+                                  aria-label="当前镜头视频分辨率"
+                                  value={currentShot.videoResolution || ""}
+                                  onChange={(e) =>
+                                    patchShot(
+                                      currentShot.id,
+                                      {
+                                        videoResolution: (e.target.value || undefined) as StoryboardShot["videoResolution"],
+                                      },
+                                      true
+                                    )
+                                  }
+                                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-1"
+                                >
+                                  <option value="">{defaultVideoResolution} (默认)</option>
+                                  <option value="360P">360P</option>
+                                  <option value="480P">480P</option>
+                                  <option value="720P">720P</option>
+                                  <option value="1080P">1080P</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  value={currentShot.seed || ""}
+                                  onChange={(e) =>
+                                    patchShot(currentShot.id, { seed: e.target.value.replace(/[^\d]/g, "") })
+                                  }
+                                  placeholder="Seed"
+                                  className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-1"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={currentShot.dialogue ?? ""}
+                                onChange={(e) => patchShot(currentShot.id, { dialogue: e.target.value })}
+                                placeholder="编辑对白/旁白…"
+                                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                              />
                               {currentShot.audioUrl && (
                                 <audio
                                   key={currentShot.audioUrl}
@@ -856,6 +1070,18 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                       <div className="divide-y divide-[var(--border-hairline)]">
                         {shots.map((sh, i) => {
                           const busy = shotBusyId === sh.id;
+                          const anyBusy = Boolean(shotBusyId);
+                          const kfSig = computeShotKeyframeSignature(activeProject, sh, defaultImageResolution);
+                          const vidSig = computeShotVideoSignature(activeProject, sh, {
+                            videoModel: defaultVideoModel,
+                            videoResolution: defaultVideoResolution,
+                          });
+                          const kfUnchanged = Boolean(
+                            sh.firstFrameUrl && (!sh.lastKeyframeSig || sh.lastKeyframeSig === kfSig)
+                          );
+                          const vidUnchanged = Boolean(
+                            sh.videoUrl && (!sh.lastVideoSig || sh.lastVideoSig === vidSig)
+                          );
                           return (
                             <div
                               key={sh.id}
@@ -935,19 +1161,27 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
 
                                 <button
                                   type="button"
-                                  disabled={busy || !sh.prompt.trim()}
+                                  disabled={anyBusy || !sh.prompt.trim()}
                                   onClick={() => void renderShotKeyframe(sh)}
-                                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-40"
+                                  className={`rounded-md border px-2 py-1 text-xs disabled:opacity-40 ${
+                                    kfUnchanged
+                                      ? "border-amber-500/45 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent)] hover:border-[var(--accent)]"
+                                  }`}
                                 >
-                                  {sh.firstFrameUrl ? "重绘首帧" : "出首帧"}
+                                  {busy ? "渲染中…" : kfUnchanged ? "已出首帧" : sh.firstFrameUrl ? "新参重绘" : "出首帧"}
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={busy || !sh.prompt.trim() || !videoAvailable}
+                                  disabled={anyBusy || !sh.prompt.trim() || !videoAvailable}
                                   onClick={() => void renderShotVideo(sh)}
-                                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
+                                  className={`rounded-md border px-2 py-1 text-xs disabled:opacity-40 ${
+                                    vidUnchanged
+                                      ? "border-amber-500/45 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                                  }`}
                                 >
-                                  拍视频
+                                  {busy ? "渲染中…" : vidUnchanged ? "已拍视频" : sh.videoUrl ? "新参重拍" : "拍视频"}
                                 </button>
                               </div>
                             </div>
@@ -970,10 +1204,11 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                     下载成片
                   </a>
                 </div>
-                <video
-                  src={resolveMediaUrl(finalCutUrl)}
-                  controls
-                  className="max-h-72 w-full rounded-lg bg-black"
+                <StudioVideoPlayer
+                  src={finalCutUrl}
+                  className="max-h-80 w-full"
+                  onCaptureFrameToEdit={(url) => wb.appendRefImage(url, { navigate: true })}
+                  captureFrameLabel="抽帧送参考"
                 />
               </div>
             )}
@@ -990,6 +1225,24 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 {activeProject.shots.map((shot, idx) => {
                   const busy = shotBusyId === shot.id;
+                  const anyBusy = Boolean(shotBusyId);
+                  const kfSig = computeShotKeyframeSignature(activeProject, shot, defaultImageResolution);
+                  const vidSig = computeShotVideoSignature(activeProject, shot, {
+                    videoModel: defaultVideoModel,
+                    videoResolution: defaultVideoResolution,
+                  });
+                  const audioSig = computeShotAudioSignature(shot);
+                  const kfUnchanged = Boolean(
+                    shot.firstFrameUrl && (!shot.lastKeyframeSig || shot.lastKeyframeSig === kfSig)
+                  );
+                  const vidUnchanged = Boolean(
+                    shot.videoUrl && (!shot.lastVideoSig || shot.lastVideoSig === vidSig)
+                  );
+                  const audioUnchanged = Boolean(
+                    shot.audioUrl && (!shot.lastAudioSig || shot.lastAudioSig === audioSig)
+                  );
+                  const showVideoInSlot =
+                    Boolean(shot.videoUrl) && (shotPreviewMode[shot.id] ?? "video") === "video";
                   return (
                     <div
                       key={shot.id}
@@ -1051,22 +1304,45 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[200px_1fr]">
-                        {/* Visual Preview Slot (Keyframe or Rendered Video) */}
-                        <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
-                          {shot.videoUrl ? (
-                            <video
-                              src={resolveMediaUrl(shot.videoUrl)}
-                              controls
-                              className="h-full w-full object-contain"
+                        {/* Visual Preview Slot (Keyframe or Rendered Video with toggle when both exist) */}
+                        <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)]">
+                          {showVideoInSlot && shot.videoUrl ? (
+                            <StudioVideoPlayer
+                              src={shot.videoUrl}
+                              compact
+                              className="h-full w-full rounded-none border-0"
                             />
                           ) : shot.firstFrameUrl ? (
-                            <img
-                              src={resolveMediaUrl(shot.firstFrameUrl)}
+                            <SmartImage
+                              src={resolveThumbUrl(shot.firstFrameUrl)}
+                              fallbackSrc={resolveMediaUrl(shot.firstFrameUrl)}
                               alt={shot.title}
                               className="h-full w-full object-cover"
                             />
                           ) : (
                             <span className="text-[11px] text-[var(--ink-muted)]">尚未生成首帧</span>
+                          )}
+                          {shot.videoUrl && shot.firstFrameUrl && (
+                            <div className="absolute right-1.5 top-1.5 z-10 inline-flex rounded-md bg-black/75 p-0.5 text-[10px] backdrop-blur">
+                              <button
+                                type="button"
+                                onClick={() => setShotPreviewMode((m) => ({ ...m, [shot.id]: "video" }))}
+                                className={`rounded px-1.5 py-0.5 ${
+                                  showVideoInSlot ? "bg-[var(--accent)] text-white" : "text-white/75"
+                                }`}
+                              >
+                                视频
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShotPreviewMode((m) => ({ ...m, [shot.id]: "keyframe" }))}
+                                className={`rounded px-1.5 py-0.5 ${
+                                  !showVideoInSlot ? "bg-[var(--accent)] text-white" : "text-white/75"
+                                }`}
+                              >
+                                首帧
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -1075,9 +1351,72 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                             rows={3}
                             value={shot.prompt}
                             onChange={(e) => patchShot(shot.id, { prompt: e.target.value })}
-                            placeholder="分镜画面、运镜与光影提示词…"
-                            className="w-full resize-none rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-xs"
+                            placeholder="分镜画面、运镜与光影提示词（生成后也可随时编辑并按新参数重绘）…"
+                            className="w-full resize-none rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
                           />
+                          <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:grid-cols-4">
+                            <select
+                              aria-label="镜头画幅"
+                              value={shot.aspectRatio || ""}
+                              onChange={(e) =>
+                                patchShot(shot.id, { aspectRatio: e.target.value || undefined }, true)
+                              }
+                              className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+                            >
+                              <option value="">{activeProject.aspectRatio || "16:9"} (默认)</option>
+                              <option value="16:9">16:9</option>
+                              <option value="9:16">9:16</option>
+                              <option value="4:3">4:3</option>
+                              <option value="3:4">3:4</option>
+                              <option value="1:1">1:1</option>
+                            </select>
+                            <select
+                              aria-label="镜头首帧分辨率"
+                              value={shot.imageResolution || ""}
+                              onChange={(e) =>
+                                patchShot(
+                                  shot.id,
+                                  {
+                                    imageResolution: (e.target.value || undefined) as StoryboardShot["imageResolution"],
+                                  },
+                                  true
+                                )
+                              }
+                              className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+                            >
+                              <option value="">{defaultImageResolution} (图默认)</option>
+                              <option value="512">512</option>
+                              <option value="1K">1K</option>
+                              <option value="2K">2K</option>
+                            </select>
+                            <select
+                              aria-label="镜头视频分辨率"
+                              value={shot.videoResolution || ""}
+                              onChange={(e) =>
+                                patchShot(
+                                  shot.id,
+                                  {
+                                    videoResolution: (e.target.value || undefined) as StoryboardShot["videoResolution"],
+                                  },
+                                  true
+                                )
+                              }
+                              className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+                            >
+                              <option value="">{defaultVideoResolution} (默认)</option>
+                              <option value="360P">360P</option>
+                              <option value="480P">480P</option>
+                              <option value="720P">720P</option>
+                              <option value="1080P">1080P</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={shot.seed || ""}
+                              onChange={(e) => patchShot(shot.id, { seed: e.target.value.replace(/[^\d]/g, "") })}
+                              placeholder="Seed 随机"
+                              className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-1 text-[var(--ink-primary)]"
+                            />
+                          </div>
                           <input
                             type="text"
                             value={shot.dialogue ?? ""}
@@ -1121,35 +1460,59 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                         </div>
                       )}
 
-                      {/* Inline Shot Production Actions */}
+                      {/* Inline Shot Production Actions with Duplicate-Run Protection */}
                       <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border-hairline)] pt-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={busy || !shot.prompt.trim()}
+                            disabled={anyBusy || !shot.prompt.trim()}
                             onClick={() => void renderShotKeyframe(shot)}
-                            className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
+                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40 ${
+                              kfUnchanged
+                                ? "border border-amber-500/45 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300"
+                                : "bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+                            }`}
                           >
                             <Sparkles className="h-3 w-3" />
-                            {busy ? "执行中…" : "生成首帧"}
+                            {busy
+                              ? "执行中…"
+                              : kfUnchanged
+                                ? "已生成首帧（参数未改）"
+                                : shot.firstFrameUrl
+                                  ? "按新参数重绘首帧"
+                                  : "生成首帧"}
                           </button>
                           <button
                             type="button"
-                            disabled={busy || !shot.prompt.trim() || !videoAvailable}
+                            disabled={anyBusy || !shot.prompt.trim() || !videoAvailable}
                             onClick={() => void renderShotVideo(shot)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-40"
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium disabled:opacity-40 ${
+                              vidUnchanged
+                                ? "border-amber-500/45 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300"
+                                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                            }`}
                           >
                             <Film className="h-3 w-3" />
-                            拍视频 (H3)
+                            {busy
+                              ? "执行中…"
+                              : vidUnchanged
+                                ? "已拍视频（参数未改）"
+                                : shot.videoUrl
+                                  ? "按新参数重拍视频"
+                                  : "拍视频 (H3)"}
                           </button>
                           <button
                             type="button"
-                            disabled={busy || !shot.dialogue?.trim()}
+                            disabled={anyBusy || !shot.dialogue?.trim()}
                             onClick={() => void renderShotAudio(shot)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] disabled:opacity-40 ${
+                              audioUnchanged
+                                ? "border-amber-500/45 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                            }`}
                           >
                             <Mic className="h-3 w-3" />
-                            配音
+                            {audioUnchanged ? "已配音" : "配音"}
                           </button>
                         </div>
                         {shot.firstFrameUrl && (
