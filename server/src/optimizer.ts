@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isCompiledBinary, resolveAppRootDir } from "./config";
 import { AESTHETICS_DESIGN_SKILL } from "./prompt_skills/aesthetics_skill";
 import { resolveImageModelProfile, type ImageModelPromptProfile } from "./prompt_skills/model_profiles";
 import { PHYSICS_LOGIC_SKILL } from "./prompt_skills/physics_logic_skill";
@@ -158,11 +159,15 @@ function getEnvReadCandidates(): string[] {
   if (process.env.QI_DATA_DIR?.trim()) {
     list.push(path.resolve(process.env.QI_DATA_DIR.trim(), ".env"));
   }
-  list.push(
-    path.resolve(import.meta.dir, "..", ".env"),
-    path.resolve(import.meta.dir, "..", "..", ".env"),
-    path.resolve(import.meta.dir, "..", "..", "..", ".env")
-  );
+  const appRoot = resolveAppRootDir();
+  list.push(path.join(appRoot, "server", ".env"), path.join(appRoot, ".env"));
+  if (!isCompiledBinary()) {
+    list.push(
+      path.resolve(import.meta.dir, "..", ".env"),
+      path.resolve(import.meta.dir, "..", "..", ".env"),
+      path.resolve(import.meta.dir, "..", "..", "..", ".env")
+    );
+  }
   return list;
 }
 
@@ -248,9 +253,12 @@ export function saveDeepSeekSettings(patch: {
   baseUrl?: string;
   model?: string;
 }): ReturnType<typeof getMaskedDeepSeekSettings> {
+  const appRoot = resolveAppRootDir();
   const envPath = process.env.QI_DATA_DIR?.trim()
     ? path.resolve(process.env.QI_DATA_DIR.trim(), ".env")
-    : path.resolve(import.meta.dir, "..", ".env");
+    : isCompiledBinary()
+      ? path.join(appRoot, ".env")
+      : path.resolve(import.meta.dir, "..", ".env");
   const updates: Record<string, string | null> = {};
 
   if (patch.clearApiKey) {
@@ -290,7 +298,7 @@ export function saveDeepSeekSettings(patch: {
   if (Object.keys(updates).length > 0) {
     upsertEnvKeys(envPath, updates);
     if (patch.clearApiKey) {
-      const rootEnvPath = path.resolve(import.meta.dir, "..", "..", ".env");
+      const rootEnvPath = path.join(appRoot, ".env");
       if (fs.existsSync(rootEnvPath)) {
         upsertEnvKeys(rootEnvPath, { DEEPSEEK_API_KEY: null });
       }

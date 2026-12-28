@@ -1,0 +1,58 @@
+name: Server & UI CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "server/**"
+      - "scripts/**"
+      - "desktop/scripts/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
+      - "package.json"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "server/**"
+      - "scripts/**"
+      - "desktop/scripts/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
+      - "package.json"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-server-ui-and-worker-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install UI & Server Dependencies
+        run: |
+          cd server/ui-app && bun install --frozen-lockfile
+          cd ../ && bun install --frozen-lockfile
+
+      - name: Typecheck & Build Studio UI
+        working-directory: server/ui-app
+        run: |
+          bun run typecheck
+          bun run build
+
+      - name: Typecheck & Test Server
+        working-directory: server
+        run: |
+          ./ui-app/node_modules/.bin/tsc --noEmit
+          bun test
+
+      - name: Smoke-Compile Standalone Zero-Bun Worker Binary
+        run: |
+          bun run scripts/build-worker.ts --outfile /tmp/ncnn-studio-worker-ci
+          /tmp/ncnn-studio-worker-ci --version
+          /tmp/ncnn-studio-worker-ci --help

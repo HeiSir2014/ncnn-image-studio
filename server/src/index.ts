@@ -6,7 +6,7 @@ import { fetchCachedExternalAsset, loadAssetManifest } from "./assets_catalog";
 import { WorkerAgent } from "./cluster/worker_agent";
 import { SystemMetricsSampler } from "./cluster/sys_metrics";
 import { capabilitiesForFamily, WorkerHub, type WorkerSocketData } from "./cluster/worker_hub";
-import { hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config";
+import { bootstrapRuntimeCli, hasCutoutModelFiles, loadConfig, saveDesktopUserConfig } from "./config";
 import type { EngineDescriptor, EngineDriver } from "./engines/driver";
 import { H3VideoRunner, type VideoRunner } from "./engines/h3video_driver";
 import { KandinskySrRunner } from "./engines/kandinsky_sr_driver";
@@ -57,13 +57,21 @@ import { parseThumbTarget, sharedThumbnailEngine } from "./thumb";
 import type { NativeCutoutEngine, NativeFaceEngine, UpscaleRunner } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
+const cliBoot = bootstrapRuntimeCli();
+if (cliBoot.exitCode !== undefined) {
+  process.exit(cliBoot.exitCode);
+}
+
 let cfg = loadConfig();
 setDefaultCorsOrigin(cfg.corsOrigin);
 
-if (cfg.desktopMode && process.platform === "win32") {
-  const resBin = path.join(cfg.resourceDir, "bin");
-  if (fs.existsSync(resBin)) {
-    process.env.PATH = `${resBin};${process.env.PATH ?? ""}`;
+if (process.platform === "win32") {
+  const pathDirs = [
+    path.join(cfg.resourceDir, "bin"),
+    path.dirname(path.resolve(process.execPath)),
+  ].filter((d) => fs.existsSync(d));
+  if (pathDirs.length > 0) {
+    process.env.PATH = `${pathDirs.join(";")};${process.env.PATH ?? ""}`;
   }
 }
 
@@ -295,10 +303,12 @@ if (cfg.role === "worker") {
   });
 } else {
   const auth = new AuthManager(cfg);
-  const devUiDir = path.resolve(import.meta.dir, "..", "ui");
-  const uiDir = fs.existsSync(path.join(devUiDir, "index.html"))
-    ? devUiDir
-    : path.join(cfg.resourceDir, "ui");
+  const uiCandidates = [
+    path.resolve(import.meta.dir, "..", "ui"),
+    path.join(cfg.resourceDir, "server", "ui"),
+    path.join(cfg.resourceDir, "ui"),
+  ];
+  const uiDir = uiCandidates.find((d) => fs.existsSync(path.join(d, "index.html"))) ?? uiCandidates[uiCandidates.length - 1];
   const uiIndexPath = path.join(uiDir, "index.html");
   const uiV2DistDir = path.join(uiDir, "dist");
   const uiV2IndexPath = path.join(uiV2DistDir, "index.html");

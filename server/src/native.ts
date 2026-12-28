@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { isCompiledBinary, resolveAppRootDir } from "./config";
 import type {
   CutoutEngineConfig,
   EngineConfig,
@@ -37,7 +38,17 @@ function resolveAddonPath(): string {
     candidates.push(path.join(resDir, "native", filename));
     candidates.push(path.join(resDir, "bin", filename));
   }
-  candidates.push(path.resolve(import.meta.dir, "..", "native", filename));
+  const appRoot = resolveAppRootDir();
+  const exeDir = path.dirname(path.resolve(process.execPath));
+  candidates.push(
+    path.join(appRoot, "server", "native", filename),
+    path.join(appRoot, "native", filename),
+    path.join(exeDir, filename),
+    path.join(appRoot, "bin", filename)
+  );
+  if (!isCompiledBinary()) {
+    candidates.push(path.resolve(import.meta.dir, "..", "native", filename));
+  }
 
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {

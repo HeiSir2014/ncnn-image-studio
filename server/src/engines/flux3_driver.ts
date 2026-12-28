@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveAppRootDir } from "../config";
 import { createNativeEngine } from "../native";
 import type { EngineConfig } from "../types";
 import type { EngineCapabilities, EngineDescriptor, EngineDriver, EngineDriverFactory } from "./driver";
@@ -25,8 +26,10 @@ function resolveFlux3DllPath(baseDllPath?: string): string {
   if (baseDllPath) {
     candidates.push(path.join(path.dirname(baseDllPath), filename));
   }
-  const repoRoot = path.resolve(__dirname, "../../..");
+  const repoRoot = resolveAppRootDir();
+  const exeDir = path.dirname(path.resolve(process.execPath));
   candidates.push(
+    path.join(exeDir, filename),
     path.join(repoRoot, "bin", filename),
     path.join(repoRoot, "flux3-ncnn-vulkan", "build", "Release", filename),
     path.join(repoRoot, "flux3-ncnn-vulkan", "build", filename)

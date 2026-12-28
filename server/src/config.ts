@@ -87,16 +87,173 @@ export interface ServerConfig {
   workerLanPort: number;
 }
 
-const REPO_ROOT_DIR = path.resolve(import.meta.dir, "..", "..");
+export function isCompiledBinary(dir = import.meta.dir): boolean {
+  return dir.startsWith("/$bunfs") || dir.includes("~BUN") || dir.includes("$bunfs");
+}
+
+function looksLikeAppRoot(dir: string): boolean {
+  try {
+    return (
+      fs.existsSync(path.join(dir, "models")) ||
+      fs.existsSync(path.join(dir, "server", ".env.worker")) ||
+      fs.existsSync(path.join(dir, ".env.worker")) ||
+      fs.existsSync(path.join(dir, "bin"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveAppRootDir(): string {
+  const explicit = process.env.QI_ROOT_DIR?.trim();
+  if (explicit) return path.resolve(explicit);
+  if (!isCompiledBinary()) {
+    return path.resolve(import.meta.dir, "..", "..");
+  }
+  const exeDir = path.dirname(path.resolve(process.execPath));
+  const candidates = [exeDir, path.dirname(exeDir), process.cwd()];
+  for (const candidate of candidates) {
+    if (looksLikeAppRoot(candidate)) return candidate;
+  }
+  return process.cwd();
+}
+
+export function loadEnvFileIfExists(filePath: string): boolean {
+  if (!filePath || !fs.existsSync(filePath)) return false;
+  try {
+    const content = fs.readFileSync(filePath, "utf8");
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if (
+        val.length >= 2 &&
+        ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface ParsedRuntimeCli {
+  role?: ServerRole;
+  envFile?: string;
+  rootDir?: string;
+  showHelp: boolean;
+  showVersion: boolean;
+}
+
+export function parseRuntimeCliArgs(argv: string[]): ParsedRuntimeCli {
+  const out: ParsedRuntimeCli = { showHelp: false, showVersion: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if ((arg === "--role" || arg === "-r") && argv[i + 1]) {
+      const r = argv[++i].trim().toLowerCase();
+      if (r === "worker" || r === "gateway" || r === "standalone") out.role = r;
+    } else if ((arg === "--env" || arg === "-e") && argv[i + 1]) {
+      out.envFile = argv[++i].trim();
+    } else if (arg === "--root" && argv[i + 1]) {
+      out.rootDir = argv[++i].trim();
+    } else if (arg === "--help" || arg === "-h") {
+      out.showHelp = true;
+    } else if (arg === "--version" || arg === "-v") {
+      out.showVersion = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * Bootstraps CLI flags (`--role`, `--env`, `--root`, `--help`, `--version`) and auto-loads
+ * `.env.worker` / `.env` directly inside the runtime entrypoint so compiled standalone binaries
+ * (`ncnn-studio-worker`) run with zero external Bun installation or nested launcher processes.
+ */
+export function bootstrapRuntimeCli(argv = process.argv.slice(2)): {
+  exitCode?: number;
+  loadedEnvPath?: string;
+} {
+  const cli = parseRuntimeCliArgs(argv);
+  if (cli.showHelp) {
+    console.log(
+      [
+        "ncnn-image-studio standalone server / GPU worker",
+        "",
+        "Usage:",
+        "  ncnn-studio-worker --role worker [--env <path>] [--root <dir>]",
+        "  ncnn-studio-worker --role standalone [--env <path>] [--root <dir>]",
+        "  ncnn-studio-worker --role gateway [--env <path>] [--root <dir>]",
+        "",
+        "Options:",
+        "  -r, --role <worker|standalone|gateway>  Runtime role (overrides QI_ROLE)",
+        "  -e, --env <path>                        Explicit env file to load",
+        "      --root <dir>                        Explicit project/data root directory",
+        "  -v, --version                           Print runtime build info",
+        "  -h, --help                              Show this help message",
+      ].join("\n")
+    );
+    return { exitCode: 0 };
+  }
+  if (cli.showVersion) {
+    const mode = isCompiledBinary() ? "compiled-standalone" : "bun-script";
+    console.log(`ncnn-image-studio (${mode}, ${process.platform}-${process.arch})`);
+    return { exitCode: 0 };
+  }
+
+  if (cli.rootDir) {
+    process.env.QI_ROOT_DIR = path.resolve(cli.rootDir);
+  }
+  const rootDir = resolveAppRootDir();
+  const effectiveRole = (cli.role ?? process.env.QI_ROLE ?? "standalone").trim().toLowerCase();
+
+  let loadedEnvPath: string | undefined;
+  if (cli.envFile) {
+    const explicitPath = path.isAbsolute(cli.envFile)
+      ? cli.envFile
+      : path.resolve(process.cwd(), cli.envFile);
+    if (loadEnvFileIfExists(explicitPath)) loadedEnvPath = explicitPath;
+  } else {
+    const exeDir = path.dirname(path.resolve(process.execPath));
+    const candidates =
+      effectiveRole === "worker"
+        ? [
+            path.join(rootDir, "server", ".env.worker"),
+            path.join(rootDir, ".env.worker"),
+            path.join(exeDir, ".env.worker"),
+          ]
+        : [path.join(rootDir, ".env"), path.join(rootDir, "server", ".env"), path.join(exeDir, ".env")];
+    for (const candidate of candidates) {
+      if (loadEnvFileIfExists(candidate)) {
+        loadedEnvPath = candidate;
+        break;
+      }
+    }
+  }
+
+  if (cli.role) {
+    process.env.QI_ROLE = cli.role;
+  }
+
+  return { loadedEnvPath };
+}
 
 export function resolveResourceDir(): string {
   const envDir = process.env.QI_RESOURCE_DIR?.trim();
-  return envDir ? path.resolve(envDir) : REPO_ROOT_DIR;
+  return envDir ? path.resolve(envDir) : resolveAppRootDir();
 }
 
 export function resolveDataDir(): string {
   const envDir = process.env.QI_DATA_DIR?.trim();
-  return envDir ? path.resolve(envDir) : REPO_ROOT_DIR;
+  return envDir ? path.resolve(envDir) : resolveAppRootDir();
 }
 
 export function getDesktopConfigPath(dataDir = resolveDataDir()): string {
@@ -165,6 +322,7 @@ export function resolveModelPreset(cfg: ServerConfig, requestedModel?: string): 
 }
 
 export function loadConfig(): ServerConfig {
+  const REPO_ROOT_DIR = resolveAppRootDir();
   const desktopMode = process.env.QI_DESKTOP_MODE === "1";
   const desktopToken = (process.env.QI_DESKTOP_TOKEN ?? "").trim();
   const resourceDir = resolveResourceDir();

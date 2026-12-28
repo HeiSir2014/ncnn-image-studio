@@ -124,6 +124,13 @@ jobs:
         run: |
           cargo build --release --manifest-path server/native/Cargo.toml
 
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Compile Standalone Zero-Bun Worker Binary (win32-x64)
+        shell: pwsh
+        run: |
+          bun run scripts/build-worker.ts --outfile dist/ncnn-studio-worker-win32-x64.exe
+
       - name: Package win32-x64
         shell: pwsh
         run: |
@@ -139,12 +146,15 @@ jobs:
           Copy-Item "qwen3-tts-candle/target/release/tts-server.exe" "$stage/"
           Copy-Item "C:\Windows\System32\vcomp140.dll" "$stage/"
           Copy-Item "server/native/target/release/qwenimage_native.dll" "$stage/qwenimage_native.node"
+          Copy-Item "dist/ncnn-studio-worker-win32-x64.exe" "$stage/ncnn-studio-worker.exe"
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/ncnn-image-studio-native-win32-x64.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-win32-x64
-          path: dist/ncnn-image-studio-native-win32-x64.zip
+          path: |
+            dist/ncnn-image-studio-native-win32-x64.zip
+            dist/ncnn-studio-worker-win32-x64.exe
 
   build-linux:
     runs-on: ubuntu-22.04
@@ -201,6 +211,12 @@ jobs:
       - name: Build Qwen3-TTS Server (Linux CPU, tts-server)
         run: cargo build --release --locked --manifest-path qwen3-tts-candle/Cargo.toml -p tts-server --bin tts-server --no-default-features
 
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Compile Standalone Zero-Bun Worker Binary (linux-x64)
+        run: |
+          bun run scripts/build-worker.ts --outfile dist/ncnn-studio-worker-linux-x64
+
       - name: Package linux-x64
         run: |
           STAGE="dist/ncnn-image-studio-native-linux-x64"
@@ -215,12 +231,15 @@ jobs:
           cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.so "$STAGE/qwenimage_native.node"
           strip -g "$STAGE/libqwenimage_c.so" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.so" "$STAGE/libh3image_c.so" "$STAGE/libflux3_c.so" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
+          cp dist/ncnn-studio-worker-linux-x64 "$STAGE/ncnn-studio-worker"
           tar -czf dist/ncnn-image-studio-native-linux-x64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux-x64
-          path: dist/ncnn-image-studio-native-linux-x64.tar.gz
+          path: |
+            dist/ncnn-image-studio-native-linux-x64.tar.gz
+            dist/ncnn-studio-worker-linux-x64
 
   build-macos-arm64:
     runs-on: macos-15
@@ -315,6 +334,12 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
         run: cargo build --release --locked --manifest-path qwen3-tts-candle/Cargo.toml -p tts-server --bin tts-server --no-default-features --features tts-server/metal
 
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Compile Standalone Zero-Bun Worker Binary (darwin-arm64)
+        run: |
+          bun run scripts/build-worker.ts --outfile dist/ncnn-studio-worker-darwin-arm64
+
       - name: Package darwin-arm64
         run: |
           STAGE="dist/ncnn-image-studio-native-darwin-arm64"
@@ -329,12 +354,15 @@ jobs:
           cp qwen3-tts-candle/target/release/tts-server "$STAGE/"
           cp server/native/target/release/libqwenimage_native.dylib "$STAGE/qwenimage_native.node"
           strip -x "$STAGE/libqwenimage_c.dylib" "$STAGE/qwenimage-ncnn-vulkan" "$STAGE/libzimage_c.dylib" "$STAGE/libh3image_c.dylib" "$STAGE/libflux3_c.dylib" "$STAGE/kandinsky-sr-ncnn-vulkan" "$STAGE/h3-ncnn-vulkan" "$STAGE/tts-server"
+          cp dist/ncnn-studio-worker-darwin-arm64 "$STAGE/ncnn-studio-worker"
           tar -czf dist/ncnn-image-studio-native-darwin-arm64.tar.gz -C "$STAGE" .
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-darwin-arm64
-          path: dist/ncnn-image-studio-native-darwin-arm64.tar.gz
+          path: |
+            dist/ncnn-image-studio-native-darwin-arm64.tar.gz
+            dist/ncnn-studio-worker-darwin-arm64
 
   build-desktop:
     needs: [build-windows, build-linux, build-macos-arm64]
@@ -490,9 +518,10 @@ jobs:
             echo "- \`h3-ncnn-vulkan\` (MiniMax H3-Video T2VA / FL2VA / Ref2VA + RelayVSR 2x + Spark/Spectral + 48kHz audio)"
             echo "- \`tts-server\` (Pure-Rust Qwen3-TTS Voice Studio engine: Windows CUDA, Linux CPU, macOS arm64 Metal)"
             echo "- \`qwenimage_native.node\` (Rust napi-rs addon)"
+            echo "- \`ncnn-studio-worker\` (Zero-Bun standalone compiled Worker & Server executable with embedded Rust \`@napi-rs/image\`)"
             echo "- **Tauri v2 Desktop App** (\`ncnn-image-studio\` native installer)"
             echo ""
-            echo "Run \`bun run setup && bun start\` to download matching platform binaries and start Studio."
+            echo "Run \`./bin/ncnn-studio-worker --role worker\` (zero Bun dependency) or \`bun run setup && bun start\` to launch Studio."
           } > release_notes.md
           cat release_notes.md
 

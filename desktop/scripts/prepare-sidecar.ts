@@ -66,6 +66,8 @@ function stageNativeResources(nativeDir?: string): void {
   if (nativeDir && fs.existsSync(nativeDir)) {
     for (const entry of fs.readdirSync(nativeDir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
+      // Desktop already ships its own Tauri sidecar (`studio-server-<triple>`), so skip standalone worker exe
+      if (entry.name === "ncnn-studio-worker" || entry.name === "ncnn-studio-worker.exe") continue;
       const src = path.join(nativeDir, entry.name);
       if (entry.name === "qwenimage_native.node") {
         if (copyIfExists(src, path.join(resNative, entry.name))) copied++;
@@ -78,6 +80,7 @@ function stageNativeResources(nativeDir?: string): void {
     if (fs.existsSync(localBin)) {
       for (const entry of fs.readdirSync(localBin, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
+        if (entry.name === "ncnn-studio-worker" || entry.name === "ncnn-studio-worker.exe") continue;
         if (copyIfExists(path.join(localBin, entry.name), path.join(resBin, entry.name))) copied++;
       }
     }
@@ -93,17 +96,29 @@ function stageNativeResources(nativeDir?: string): void {
 }
 
 function compileSidecar(target: string): string {
+  const serverDir = path.join(ROOT_DIR, "server");
+  if (!fs.existsSync(path.join(serverDir, "node_modules", "@napi-rs", "image"))) {
+    console.log("[prepare-sidecar] Installing server dependencies (including @napi-rs/image)...");
+    const inst = Bun.spawnSync(["bun", "install", "--production", "--frozen-lockfile"], {
+      cwd: serverDir,
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    if (inst.exitCode !== 0) {
+      throw new Error(`bun install in server/ failed with exit code ${inst.exitCode}`);
+    }
+  }
   fs.mkdirSync(BINARIES_DIR, { recursive: true });
   const isWin = target.includes("windows");
   const outName = `studio-server-${target}${isWin ? ".exe" : ""}`;
   const outPath = path.join(BINARIES_DIR, outName);
-  const entryPath = path.join(ROOT_DIR, "server", "src", "index.ts");
+  const entryPath = path.join(serverDir, "src", "index.ts");
 
   console.log(`[prepare-sidecar] Compiling ${path.relative(ROOT_DIR, entryPath)} -> ${path.relative(ROOT_DIR, outPath)}`);
   const proc = Bun.spawnSync(
     ["bun", "build", "--compile", "--minify", entryPath, "--outfile", outPath],
     {
-      cwd: path.join(ROOT_DIR, "server"),
+      cwd: serverDir,
       stdout: "inherit",
       stderr: "inherit",
     }
