@@ -18,6 +18,10 @@
 	path = flux3-ncnn-vulkan
 	url = https://github.com/HeiSir2014/flux3-ncnn-vulkan.git
 	branch = develop
+[submodule "ideogram-ncnn-vulkan"]
+	path = ideogram-ncnn-vulkan
+	url = https://github.com/HeiSir2014/ideogram-ncnn-vulkan.git
+	branch = develop
 [submodule "qwen3-tts-candle"]
 	path = qwen3-tts-candle
 	url = https://github.com/HeiSir2014/qwen3-tts-candle.git

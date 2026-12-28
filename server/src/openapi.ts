@@ -113,6 +113,7 @@ export function buildOpenApiSpec(
             "### Agent Model Selection Guide",
             "- **`qwen-image-2.1-turbo`** (`Q8_SQ`, 8 steps, `guidance_scale=1.0`): Best for **Chinese text/signage rendering**, Chinese historical/cultural scenes, native RGBA transparency (`background='transparent'`), ControlNet, 1–10 ref image editing (`<image1>`, `<image2>`), and runtime style LoRAs (`GET /v1/loras`).",
             "- **`flux3-klein`** (`Q8_SQ`, 16 full steps, Exact SDPA, `guidance_scale=1.0`): Best for **unretouched candid photography**, micro skin/hair realism, English typography, 2K/4K output, and 4-Axis RoPE 1–10 ref editing (`<ref_image_0>`, `<ref_image_1>` — **0-based**).",
+            "- **`ideogram-4.6`** (`Q8_SQ`, 12 steps, `guidance_scale=1.0`): Best for **exact English typography/posters** (put text in quotes + hex codes), realistic full-body portraits, and seamless relighting multi-image editing (`image 1`, `image 2`).",
             "- **`qwen-image-2.1-4step`** (4 steps): Fast draft previews (does not support custom style LoRAs).",
             "",
             "### Critical Agent Pitfall-Avoidance Rules (MUST FOLLOW)",
@@ -355,7 +356,7 @@ export function buildOpenApiSpec(
                   properties: {
                     prompt: { type: "string" },
                     model: { type: "string", enum: modelIds, description: "Target image model preset ID (recommended so optimizer selects exact model profile & distilled CFG=1.0 rules)" },
-                    model_family: { type: "string", enum: ["qwen-image-2.1", "flux3", "h3image", "zimage"], description: "Optional explicit model family override" },
+                    model_family: { type: "string", enum: ["qwen-image-2.1", "flux3", "h3image", "ideogram", "zimage"], description: "Optional explicit model family override" },
                     negative_prompt: { type: "string" },
                     aspect: { type: "string", example: "16:9" },
                     language: { type: "string", enum: ["zh", "en"], default: "zh" },

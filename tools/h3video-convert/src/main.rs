@@ -19,9 +19,9 @@ fn print_usage() {
            --video-vae <path>    Video VAE safetensors\n\
            --audio-vae <path>    Audio VAE safetensors\n\
            --h3image-dir <path>  Existing models/h3image dir to link processor/text_encoder/vision\n\
-           --dit-quant <mode>    bf16 | q8 | q4 | q2 (default: q4)\n\
+           --dit-quant <mode>    bf16 | q8 | q8sq | q4 | q4sq | q2 (default: q4)\n\
            --ffn-quant <mode>    Override quant for DiT FFN fc1/fc2 (e.g. q2 for Attn-Q4+FFN-Q2)\n\
-           --vae-quant <mode>    fp32 | q8 | q4 (default: q4)\n\
+           --vae-quant <mode>    fp32 | q8 | q8sq | q4 | q4sq (default: q4)\n\
            --fl2va-lora <path>   Optional ComfyUI LoRA merged into FL2VA before quantization\n\
            --ref2va-lora <path>  Optional ComfyUI LoRA merged into Ref2VA before quantization\n\
            --lora-scale <float>  LoRA merge strength (default: 1.0)\n\

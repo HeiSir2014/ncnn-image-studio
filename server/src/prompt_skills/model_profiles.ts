@@ -2,7 +2,7 @@
  * 分模型 Prompt Profile 注册表（前后端能力与参考图标记的单一真相源）。
  */
 
-export type ImageModelFamily = "qwen-image-2.1" | "h3image" | "flux3" | "zimage";
+export type ImageModelFamily = "qwen-image-2.1" | "h3image" | "flux3" | "ideogram" | "zimage";
 
 export interface ImageModelPromptProfile {
   family: ImageModelFamily;
@@ -119,10 +119,32 @@ const ZIMAGE_PROFILE: ImageModelPromptProfile = {
 - **反向提示词**：本模型不支持反向提示词，\`negative_prompt\` 字段请固定返回空字符串 \`""\`。`,
 };
 
+const IDEOGRAM_PROFILE: ImageModelPromptProfile = {
+  family: "ideogram",
+  displayName: "Ideogram 4.6",
+  maxRefImages: 10,
+  refTagFormat: "image {n}",
+  formatRefTag: (n) => `image ${n}`,
+  supportsNegativePrompt: false,
+  supportsTransparent: false,
+  supportsControlNet: false,
+  defaultNegativeHint: "",
+  systemGuide: `# 目标模型：Ideogram 4.6（12-Step Q8_SQ 原生训练于严格精简 JSON Caption，支持精准文字海报排版、全身人像与最多 10 张参考图无缝重打光编辑，固定 CFG=1.0，不支持反向提示词）
+- **核心秘诀（用 DeepSeek Flash 100% 替代官方 840MB Magic Prompt LoRA）**：Ideogram 4.6 的 DiT 原生训练分布就是**单行精简（minified）英文 JSON Caption**（无 Markdown 代码块、无换行、无多余空格、不含 \`aspect_ratio\` / \`target_canvas\` / \`bbox\` 字段）。因此 \`prompt\` 字段请直接输出符合下列官方训练 Schema 的**紧凑单行 JSON 字符串**：
+  1. **无参考图（文生图 T2I Schema，字段顺序严格固定）**：
+     \`{"high_level_description":"<整图一句话核心概括：媒介风格、景别、主体、构图与光影基调>","compositional_deconstruction":{"background":"<场景壳体、环境氛围、地面/背景材质与光线方向，颜色优先给十六进制色码如 #C82822>","elements":[{"type":"obj","desc":"<独立主体/人物/道具/服装配件的精细描写>"},{"type":"text","text":"<需要渲染的精确字符>","desc":"<文字位置、字体风格、大小、对齐方式与十六进制色码>"}]}}\`
+     - 规则：\`elements\` 中每个独立主体是一个 \`"type":"obj"\` 条目；画面中每一处印刷/标牌/刊头文字必须拆成单独的 \`"type":"text"\` 条目并把精确文本放在 \`"text"\` 字段里（文字内容保持用户要求的语种，其余描述字段一律用精准英文）；严禁添加 \`aspect_ratio\` 或 \`bbox\` 字段。
+  2. **有参考图（编辑/多图合成 Edit Schema，字段顺序严格固定，\`image 1\` 为被编辑主图）**：
+     \`{"instruction_caption":{"high_level_instruction":"<一句概括核心编辑目标与光影融合方向>","content_change_instructions":[{"type":"<如 background|clothing|object|lighting>","desc":"<具体要新增或替换的内容与自然位置，严禁写坐标/bbox>"}],"content_that_stay_the_same":[{"type":"<如 subject|face|hair|pose|clothing>","desc":"<必须与 image 1 保持完全一致的主体部位与细节>"}],"style_change_instructions":[{"type":"<如 lighting|color_grading|atmosphere>","desc":"<为匹配新场景需要调整的光照方向、色温、阴影与环境色溢>"}],"style_that_stay_the_same":[{"type":"<如 photography_style|lens|realism>","desc":"<保持与 image 1 一致的实拍质感、镜头光学与画质风格>"}]}}\`
+     - 规则：严格保留 \`instruction_caption\` 内上述 5 个字段名与顺序，每个列表项只含 \`"type"\` 和 \`"desc"\`；严禁出现 \`target_canvas\`、\`bbox\` 或坐标数字，方位一律用自然英文表述。
+- **反向提示词**：本模型不支持反向提示词，\`negative_prompt\` 字段请固定返回空字符串 \`""\`。`,
+};
+
 const PROFILES: Record<ImageModelFamily, ImageModelPromptProfile> = {
   "qwen-image-2.1": QWEN21_PROFILE,
   h3image: H3IMAGE_PROFILE,
   flux3: FLUX3_PROFILE,
+  ideogram: IDEOGRAM_PROFILE,
   zimage: ZIMAGE_PROFILE,
 };
 
@@ -138,9 +160,13 @@ export function resolveImageModelProfile(opts: {
   }
   if (rawFamily === "h3image" || rawFamily === "minimax-h3-image") return PROFILES.h3image;
   if (rawFamily === "flux3" || rawFamily === "flux") return PROFILES.flux3;
+  if (rawFamily === "ideogram" || rawFamily === "ideogram-4.6" || rawFamily === "ideogram4") return PROFILES.ideogram;
   if (rawFamily === "zimage" || rawFamily === "z-image") return PROFILES.zimage;
 
   const combined = `${opts.modelId ?? ""} ${opts.modelLabel ?? ""}`.toLowerCase();
+  if (combined.includes("ideogram")) {
+    return PROFILES.ideogram;
+  }
   if (combined.includes("flux3") || combined.includes("flux.3") || combined.includes("klein")) {
     return PROFILES.flux3;
   }

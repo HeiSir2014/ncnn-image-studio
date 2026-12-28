@@ -108,12 +108,13 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
     process.env.NCNN_PREVIEW_DIR = livePreviewDir;
   }
   // Dynamically import native addon ONLY in standalone / worker roles so gateway runs cleanly on Linux Docker without native DLLs
-  const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }, { createH3ImageDriverFactory }, { createFlux3DriverFactory }] = await Promise.all([
+  const [{ setNativeLogHandler }, { createQwenDriverFactory }, { createZImageDriverFactory }, { createH3ImageDriverFactory }, { createFlux3DriverFactory }, { createIdeogramDriverFactory }] = await Promise.all([
     import("./native"),
     import("./engines/qwen_driver"),
     import("./engines/zimage_driver"),
     import("./engines/h3image_driver"),
     import("./engines/flux3_driver"),
+    import("./engines/ideogram_driver"),
   ]);
   setNativeLogHandler((entry) => logger.ingestNative(entry));
 
@@ -134,6 +135,7 @@ async function createLocalRegistry(): Promise<EngineRegistry> {
       zimage: createZImageDriverFactory(sharedBaseConfig),
       h3image: createH3ImageDriverFactory(sharedBaseConfig),
       flux3: createFlux3DriverFactory(sharedBaseConfig),
+      ideogram: createIdeogramDriverFactory(sharedBaseConfig),
     },
     cfg.modelsInstalled
   );

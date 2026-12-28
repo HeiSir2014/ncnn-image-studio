@@ -446,6 +446,18 @@ export function loadConfig(): ServerConfig {
 
   const h3ImageCandidates: Array<{ dir: string; label: string }> = [
     {
+      dir: path.join(modelsDir, "h3image-direct-q8sq"),
+      label: "MiniMax H3-Image 6-Step（Pure Q8_SQ · 原生 INT8 电影质感/10图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "h3image-hybrid-q8a4f"),
+      label: "MiniMax H3-Image 6-Step（Attn-Q8_SQ + FFN-Q4_SQ · 原生 INT8 电影质感/10图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "h3image-direct-q4sq"),
+      label: "MiniMax H3-Image 6-Step（Direct Q4_SQ · 原生 INT8 电影质感/10图编辑）",
+    },
+    {
       dir: path.join(modelsDir, "h3image-q4sq"),
       label: "MiniMax H3-Image 6-Step（Q4_SQ · INT8 电影质感/10图编辑）",
     },
@@ -537,6 +549,35 @@ export function loadConfig(): ServerConfig {
     }
   }
 
+  const hasIdeogramModel = (dir: string) =>
+    fs.existsSync(path.join(dir, "transformer", "blocks.ncnn.bin")) &&
+    fs.existsSync(path.join(dir, "transformer", "time_mod.bin"));
+  const ideogramCandidates: Array<{ dir: string; label: string }> = [
+    {
+      dir: path.join(modelsDir, "ideogram-4.6-q8sq"),
+      label: "Ideogram 4.6 12-Step（Q8_SQ · 精准文字海报/全身人像/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "ideogram-4.6-q4sq"),
+      label: "Ideogram 4.6 12-Step（Q4_SQ · 文字海报/多图编辑）",
+    },
+    {
+      dir: path.join(modelsDir, "ideogram-4.6"),
+      label: "Ideogram 4.6 12-Step（文字海报/多图编辑）",
+    },
+  ];
+  const ideogramModel = ideogramCandidates.find((c) => hasIdeogramModel(c.dir));
+  if (ideogramModel) {
+    candidates.push({
+      id: "ideogram-4.6",
+      label: ideogramModel.label,
+      family: "ideogram",
+      modelDir: ideogramModel.dir,
+      isTurboModel: true,
+      defaultSteps: 12,
+    });
+  }
+
   const hasH3Fl2va = (dir: string) =>
     fs.existsSync(path.join(dir, "transformer", "fl2va", "transformer-core.ncnn.bin"));
   const hasH3Ref2va = (dir: string) =>
@@ -545,15 +586,22 @@ export function loadConfig(): ServerConfig {
   const hasH3VideoInDir = (dir: string) => hasH3Fl2va(dir) || hasH3Ref2va(dir);
   const h3VideoDirCandidates = [
     process.env.H3VIDEO_MODEL_DIR ?? "",
+    path.join(modelsDir, "h3-turbo8-v12-q8sq"),
+    path.join(modelsDir, "h3-turbo8-direct-q8sq"),
+    path.join(modelsDir, "h3-turbo8-direct-q4sq"),
     path.join(modelsDir, "h3-turbo8-q4sq"),
     path.join(modelsDir, "h3-turbo8"),
     path.join(modelsDir, "h3"),
     path.join(modelsDir, "h3-turbo4-q4sq"),
     path.join(modelsDir, "h3-turbo4"),
+    path.join(modelsDir, "h3-pika6-direct-q8sq"),
+    path.join(modelsDir, "h3-pika6-direct-q4sq"),
     path.join(modelsDir, "h3-pika6-q4sq"),
   ].filter(Boolean);
   const h3VideoPika6DirCandidates = [
     process.env.H3VIDEO_PIKA6_MODEL_DIR ?? "",
+    path.join(modelsDir, "h3-pika6-direct-q8sq"),
+    path.join(modelsDir, "h3-pika6-direct-q4sq"),
     path.join(modelsDir, "h3-pika6-q4sq"),
   ].filter(Boolean);
   const h3VideoPika6ModelDir = h3VideoPika6DirCandidates.find((d) => hasH3Ref2va(d));
@@ -664,11 +712,12 @@ export function loadConfig(): ServerConfig {
   const vsrSuffix = hasRelayVsr ? " + RelayVSR 2x 1080P" : "";
   if (hasH3VideoModel && fs.existsSync(h3VideoBinPath)) {
     const h3DirBase = path.basename(h3VideoDir.replace(/[\\/]+$/, "")).toLowerCase();
+    const isH3Q8Sq = h3DirBase.includes("q8sq");
     const isH3Q4Sq = h3DirBase.includes("q4sq");
     const isH3Pika6 = h3DirBase.includes("pika6");
     const isH3Turbo4 = h3DirBase.includes("turbo4");
     const h3DefaultSteps = isH3Pika6 ? 6 : isH3Turbo4 ? 4 : 8;
-    const h3QuantTag = isH3Q4Sq ? "Q4_SQ" : "Q4_1";
+    const h3QuantTag = isH3Q8Sq ? "Q8_SQ" : isH3Q4Sq ? "Q4_SQ" : "Q4_1";
     const h3StepTag = isH3Pika6 ? "Pika 6-Step" : isH3Turbo4 ? "4-Step" : "原生 8-Step";
     candidates.push({
       id: "minimax-h3-video",
@@ -680,9 +729,11 @@ export function loadConfig(): ServerConfig {
     });
   }
   if (h3VideoPika6ModelDir && fs.existsSync(h3VideoBinPath)) {
+    const pikaBase = path.basename(h3VideoPika6ModelDir.replace(/[\\/]+$/, "")).toLowerCase();
+    const pikaQuantTag = pikaBase.includes("q8sq") ? "Q8_SQ" : "Q4_SQ";
     candidates.push({
       id: "minimax-h3-video-pika6",
-      label: `MiniMax H3-Video Pika（Q4_SQ 6-Step${vsrSuffix} · Ref2VA 极速）`,
+      label: `MiniMax H3-Video Pika（${pikaQuantTag} 6-Step${vsrSuffix} · Ref2VA 极速）`,
       family: "h3video",
       modelDir: h3VideoPika6ModelDir,
       isTurboModel: true,

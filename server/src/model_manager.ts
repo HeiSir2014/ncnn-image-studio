@@ -337,7 +337,7 @@ export class ModelManager {
     const zImageInstalled = fs.existsSync(
       path.join(modelsDir, "z-image-turbo", "z_image_turbo_transformer_unified.ncnn.bin")
     );
-    const h3ImageInstalled = ["h3image-q4sq", "h3image"].some((sub) =>
+    const h3ImageInstalled = ["h3image-direct-q8sq", "h3image-hybrid-q8a4f", "h3image-direct-q4sq", "h3image-q4sq", "h3image"].some((sub) =>
       fs.existsSync(path.join(modelsDir, sub, "transformer", "transformer-core.ncnn.bin"))
     );
     const flux3Installed = [
@@ -350,7 +350,21 @@ export class ModelManager {
     ].some((sub) =>
       fs.existsSync(path.join(modelsDir, sub, "transformer", "single_blocks.ncnn.bin"))
     );
-    const h3VideoInstalled = ["h3-turbo4", "h3-turbo8", "h3"].some(
+    const ideogramInstalled = ["ideogram-4.6-q8sq", "ideogram-4.6-q4sq", "ideogram-4.6"].some(
+      (sub) =>
+        fs.existsSync(path.join(modelsDir, sub, "transformer", "blocks.ncnn.bin")) &&
+        fs.existsSync(path.join(modelsDir, sub, "transformer", "time_mod.bin"))
+    );
+    const h3VideoInstalled = [
+      "h3-turbo8-v12-q8sq",
+      "h3-turbo8-direct-q8sq",
+      "h3-turbo8-direct-q4sq",
+      "h3-pika6-direct-q8sq",
+      "h3-pika6-direct-q4sq",
+      "h3-turbo4",
+      "h3-turbo8",
+      "h3",
+    ].some(
       (sub) =>
         fs.existsSync(path.join(modelsDir, sub, "transformer", "fl2va", "transformer-core.ncnn.bin")) ||
         fs.existsSync(path.join(modelsDir, sub, "transformer", "ref2va", "transformer-core.ncnn.bin"))
@@ -414,6 +428,16 @@ export class ModelManager {
         approxSizeGb: 6.2,
         minVramGb: 8,
         status: flux3Installed ? "installed" : "missing",
+      },
+      {
+        id: "ideogram-4.6",
+        name: "Ideogram 4.6 12-Step",
+        description: "原生 Q8_SQ 精准文字排版海报、全身写真与多图重打光编辑引擎（放入 models/ideogram-4.6-q8sq 即可自动识别）。",
+        recommended: false,
+        downloadable: false,
+        approxSizeGb: 14.3,
+        minVramGb: 12,
+        status: ideogramInstalled ? "installed" : "missing",
       },
       {
         id: "minimax-h3-video",

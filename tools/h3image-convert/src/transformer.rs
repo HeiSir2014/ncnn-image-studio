@@ -178,6 +178,7 @@ pub fn convert_transformer(
     st: &SafeTensorsFile,
     out_dir: &Path,
     quant: QuantMode,
+    ffn_quant: QuantMode,
 ) -> Result<(), String> {
     let tr_dir = out_dir.join("transformer");
     fs::create_dir_all(&tr_dir).map_err(|e| format!("mkdir {:?}: {e}", tr_dir))?;
@@ -351,7 +352,7 @@ pub fn convert_transformer(
             FFN * 2,
             HIDDEN,
             &fc1_w,
-            quant,
+            ffn_quant,
         )?;
 
         // comfy/ops.py _swiglu_eager: gate, up = x.chunk(2, dim=-1); silu(gate) * up
@@ -385,7 +386,7 @@ pub fn convert_transformer(
             HIDDEN,
             FFN,
             &fc2_w,
-            quant,
+            ffn_quant,
         )?;
 
         let next_cur = format!("refiner_{r}");
@@ -657,7 +658,7 @@ pub fn convert_transformer(
             FFN * 2,
             HIDDEN,
             &fc1_w,
-            quant,
+            ffn_quant,
         )?;
         drop(fc1_w);
 
@@ -692,7 +693,7 @@ pub fn convert_transformer(
             HIDDEN,
             FFN,
             &fc2_w,
-            quant,
+            ffn_quant,
         )?;
         drop(fc2_w);
 

@@ -51,6 +51,7 @@ fn main() {
     let mut out_dir: Option<PathBuf> = None;
     let mut te_quant = QuantMode::Q4;
     let mut dit_quant = QuantMode::Q4;
+    let mut ffn_quant: Option<QuantMode> = None;
     let mut only: Option<String> = None;
 
     let mut i = 1;
@@ -87,6 +88,10 @@ fn main() {
             "--dit-quant" => {
                 i += 1;
                 dit_quant = parse_quant(&args[i]).expect("invalid --dit-quant");
+            }
+            "--ffn-quant" => {
+                i += 1;
+                ffn_quant = Some(parse_quant(&args[i]).expect("invalid --ffn-quant"));
             }
             "--only" => {
                 i += 1;
@@ -147,7 +152,8 @@ fn main() {
         if let Some(p) = &dit_path {
             let t = Instant::now();
             let st = SafeTensorsFile::open(p).expect("open dit safetensors");
-            transformer::convert_transformer(&st, &out_dir, dit_quant)
+            let eff_ffn = ffn_quant.unwrap_or(dit_quant);
+            transformer::convert_transformer(&st, &out_dir, dit_quant, eff_ffn)
                 .expect("convert transformer failed");
             println!("[transformer] elapsed {:.1}s", t.elapsed().as_secs_f64());
         }

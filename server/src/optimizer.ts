@@ -428,8 +428,29 @@ function parseChoice(reply: any, hasRefs: boolean, profile: ImageModelPromptProf
   } catch (e) {
     throw new Error(`工具参数不是合法 JSON：${e instanceof Error ? e.message : String(e)}`);
   }
-  const prompt = String(args?.prompt ?? "").trim();
+  let prompt = String(args?.prompt ?? "").trim();
   if (!prompt) throw new Error("优化结果中的 prompt 为空");
+  if (profile.family === "ideogram") {
+    const cleaned = prompt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(cleaned);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          delete parsed.aspect_ratio;
+          delete parsed.target_canvas;
+          const elements = parsed.compositional_deconstruction?.elements;
+          if (Array.isArray(elements)) {
+            for (const el of elements) {
+              if (el && typeof el === "object") delete el.bbox;
+            }
+          }
+          prompt = JSON.stringify(parsed);
+        }
+      } catch {
+        // Keep raw prompt if not valid JSON
+      }
+    }
+  }
   const allowed = new Set<string>(hasRefs ? [...ASPECTS, FOLLOW_REF] : [...ASPECTS]);
   const aspect = allowed.has(String(args?.aspect)) ? String(args.aspect) : hasRefs ? FOLLOW_REF : "1:1";
   return {

@@ -13,7 +13,9 @@ pub const NCNN_WEIGHT_TAG_BF16: u32 = 0x0134_8B83;
 pub enum QuantMode {
     Bf16,
     Q8,
+    Q8Sq,
     Q4,
+    Q4Sq,
     Q2,
 }
 
@@ -22,9 +24,13 @@ impl QuantMode {
         match s.to_ascii_lowercase().as_str() {
             "bf16" => Ok(Self::Bf16),
             "q8" | "q8_0" => Ok(Self::Q8),
+            "q8sq" | "q8_sq" => Ok(Self::Q8Sq),
             "q4" | "q4_1" => Ok(Self::Q4),
+            "q4sq" | "q4_sq" => Ok(Self::Q4Sq),
             "q2" | "q2_1" => Ok(Self::Q2),
-            other => Err(format!("unsupported quant mode '{other}' (expected bf16, q8, q4, q2)")),
+            other => Err(format!(
+                "unsupported quant mode '{other}' (expected bf16, q8, q8sq, q4, q4sq, q2)"
+            )),
         }
     }
 }
@@ -175,7 +181,9 @@ impl NcnnGraph {
         match quant {
             QuantMode::Bf16 => self.add_gemm(name, input, output, out_dim, in_dim, weight, None, true),
             QuantMode::Q8 => self.add_quant_gemm_q8(name, input, output, out_dim, in_dim, weight),
+            QuantMode::Q8Sq => self.add_quant_gemm_q8sq(name, input, output, out_dim, in_dim, weight),
             QuantMode::Q4 => self.add_quant_gemm_q4(name, input, output, out_dim, in_dim, weight),
+            QuantMode::Q4Sq => self.add_quant_gemm_q4sq(name, input, output, out_dim, in_dim, weight),
             QuantMode::Q2 => self.add_quant_gemm_q2(name, input, output, out_dim, in_dim, weight),
         }
     }
@@ -229,6 +237,150 @@ impl NcnnGraph {
 
         self.bin_writer.write_all(&qdata).map_err(|e| format!("bin write q8 qdata: {e}"))?;
         self.bin_writer.write_all(&scales).map_err(|e| format!("bin write q8 scales: {e}"))
+    }
+
+    pub fn add_quant_gemm_q8sq(
+        &mut self,
+        name: &str,
+        input: &str,
+        output: &str,
+        out_dim: usize,
+        in_dim: usize,
+        weight: &[f32],
+    ) -> Result<(), String> {
+        assert_eq!(weight.len(), out_dim * in_dim);
+        assert!(out_dim % 2 == 0 && in_dim % 32 == 0);
+        self.add_layer(
+            "QuantGemm",
+            name,
+            &[input],
+            &[output],
+            &format!("0=6 1={out_dim} 2={in_dim} 3=32"),
+        );
+        let mut qdata = vec![0u8; out_dim * in_dim];
+        let mut scales = vec![0.0f32; out_dim];
+
+        qdata
+            .par_chunks_mut(in_dim)
+            .zip(scales.par_iter_mut())
+            .enumerate()
+            .for_each(|(n, (q_row, row_sc_out))| {
+                let w_row = &weight[n * in_dim..(n + 1) * in_dim];
+                let mut rmax = 0.0f32;
+                for &v in w_row {
+                    let a = v.abs();
+                    if a > rmax {
+                        rmax = a;
+                    }
+                }
+                let row_sc = if rmax > 0.0 { rmax / 127.0 } else { 0.0 };
+                let inv_sc = if row_sc > 0.0 { 1.0 / row_sc } else { 0.0 };
+                *row_sc_out = row_sc;
+                for k in 0..in_dim {
+                    let q = (w_row[k] * inv_sc).round().clamp(-127.0, 127.0) as i8;
+                    q_row[k] = q as u8;
+                }
+            });
+
+        let smooth_inv_s = vec![1.0f32; in_dim];
+        self.bin_writer.write_all(&qdata).map_err(|e| format!("bin write q8sq qdata: {e}"))?;
+        self.write_f32_raw(&scales)?;
+        self.write_f32_raw(&smooth_inv_s)
+    }
+
+    pub fn add_quant_gemm_q4sq(
+        &mut self,
+        name: &str,
+        input: &str,
+        output: &str,
+        out_dim: usize,
+        in_dim: usize,
+        weight: &[f32],
+    ) -> Result<(), String> {
+        assert_eq!(weight.len(), out_dim * in_dim);
+        assert!(out_dim % 2 == 0 && in_dim % 32 == 0);
+        if in_dim % 64 != 0 {
+            return self.add_quant_gemm_q4(name, input, output, out_dim, in_dim, weight);
+        }
+        self.add_layer(
+            "QuantGemm",
+            name,
+            &[input],
+            &[output],
+            &format!("0=5 1={out_dim} 2={in_dim} 3=32"),
+        );
+        let groups = in_dim / 32;
+        let q_stride = in_dim / 2;
+        let mut qdata = vec![0u8; out_dim * q_stride];
+        let mut sub_scales = vec![0u8; out_dim * groups];
+        let mut scales = vec![0.0f32; out_dim];
+
+        qdata
+            .par_chunks_mut(q_stride)
+            .zip(sub_scales.par_chunks_mut(groups))
+            .zip(scales.par_iter_mut())
+            .enumerate()
+            .for_each(|(n, ((dq_row, ds_row), row_sc_out))| {
+                let w_row = &weight[n * in_dim..(n + 1) * in_dim];
+                let mut rmax = 0.0f32;
+                for &v in w_row {
+                    let a = v.abs();
+                    if a > rmax {
+                        rmax = a;
+                    }
+                }
+                let row_sc = if rmax > 0.0 { rmax / 126.0 } else { 0.0 };
+                *row_sc_out = row_sc;
+
+                for g in 0..groups {
+                    let gbase = g * 32;
+                    let mut gmax = 0.0f32;
+                    for i in 0..32 {
+                        let a = w_row[gbase + i].abs();
+                        if a > gmax {
+                            gmax = a;
+                        }
+                    }
+                    let mut best_ss: i32 = 0;
+                    if row_sc > 0.0 && gmax > 0.0 {
+                        let init_ss = ((gmax / (7.0 * row_sc)).ceil() as i32).clamp(1, 18);
+                        let lo = (init_ss - 1).max(1);
+                        let hi = (init_ss + 1).min(18);
+                        best_ss = init_ss;
+                        let mut best_err = f64::MAX;
+                        for cand in lo..=hi {
+                            let gsc = row_sc * (cand as f32);
+                            let inv_gsc = 1.0 / gsc;
+                            let mut err = 0.0f64;
+                            for i in 0..32 {
+                                let v = w_row[gbase + i];
+                                let q = (v * inv_gsc).round().clamp(-7.0, 7.0);
+                                let d = (v - q * gsc) as f64;
+                                err += d * d;
+                            }
+                            if err < best_err {
+                                best_err = err;
+                                best_ss = cand;
+                            }
+                        }
+                    }
+                    ds_row[g] = best_ss as u8;
+                    let gsc = row_sc * (best_ss as f32);
+                    let inv_gsc = if gsc > 0.0 { 1.0 / gsc } else { 0.0 };
+                    let qbase = g * 16;
+                    for p in 0..16 {
+                        let q0 = ((w_row[gbase + p * 2] * inv_gsc).round().clamp(-7.0, 7.0) as i32) + 8;
+                        let q1 = ((w_row[gbase + p * 2 + 1] * inv_gsc).round().clamp(-7.0, 7.0) as i32) + 8;
+                        dq_row[qbase + p] = ((q0 & 0x0F) | ((q1 & 0x0F) << 4)) as u8;
+                    }
+                }
+            });
+
+        let smooth_inv_s = vec![1.0f32; in_dim];
+        self.bin_writer.write_all(&qdata).map_err(|e| format!("bin write q4sq qdata: {e}"))?;
+        self.bin_writer.write_all(&sub_scales).map_err(|e| format!("bin write q4sq sub_scales: {e}"))?;
+        self.write_f32_raw(&scales)?;
+        self.write_f32_raw(&smooth_inv_s)
     }
 
     pub fn add_quant_gemm_q4(
@@ -435,5 +587,39 @@ impl NcnnGraph {
             writeln!(f, "{line}").map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn h3image_q4sq_and_q8sq_layout() {
+        let dir = std::env::temp_dir().join("h3img_sq_test");
+        let _ = fs::create_dir_all(&dir);
+        let (n, k) = (8, 128);
+        let w: Vec<f32> = (0..n * k).map(|i| ((i as f32) * 0.071).sin() * 0.8).collect();
+
+        let b8 = dir.join("q8.bin");
+        let p8 = dir.join("q8.param");
+        let mut g8 = NcnnGraph::create(&b8).unwrap();
+        g8.add_input("in0", "in0");
+        g8.add_linear_no_bias("fc", "in0", "out0", n, k, &w, QuantMode::Q8Sq).unwrap();
+        g8.finish(&p8).unwrap();
+        assert_eq!(fs::read(&b8).unwrap().len(), n * k + n * 4 + k * 4);
+        assert!(fs::read_to_string(&p8).unwrap().contains("0=6 1=8 2=128 3=32"));
+
+        let b4 = dir.join("q4.bin");
+        let p4 = dir.join("q4.param");
+        let mut g4 = NcnnGraph::create(&b4).unwrap();
+        g4.add_input("in0", "in0");
+        g4.add_linear_no_bias("fc", "in0", "out0", n, k, &w, QuantMode::Q4Sq).unwrap();
+        g4.finish(&p4).unwrap();
+        assert_eq!(fs::read(&b4).unwrap().len(), n * (k / 2) + n * (k / 32) + n * 4 + k * 4);
+        assert!(fs::read_to_string(&p4).unwrap().contains("0=5 1=8 2=128 3=32"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
