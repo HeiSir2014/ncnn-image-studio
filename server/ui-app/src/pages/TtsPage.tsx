@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, Copy, Download, Mic, Plus, Sparkles, Square, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
+import { copyText } from "../lib/clipboard";
 import { showToast } from "../stores/toastStore";
 
 const TELEPROMPTER_SCRIPTS = [
@@ -584,8 +585,9 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(resultAudio.url);
-                      showToast("已复制音频 /files/ 链接", "ok");
+                      void copyText(resultAudio.url).then((ok) => {
+                        showToast(ok ? "已复制音频 /files/ 链接" : "复制失败，请手动选中复制", ok ? "ok" : "warn");
+                      });
                     }}
                     className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   >
@@ -639,8 +641,9 @@ export function TtsPage({ recentHistory }: TtsPageProps) {
                         <button
                           type="button"
                           onClick={() => {
-                            void navigator.clipboard.writeText(url);
-                            showToast("已复制音频 /files/ 链接", "ok");
+                            void copyText(url).then((ok) => {
+                              showToast(ok ? "已复制音频 /files/ 链接" : "复制失败，请手动选中复制", ok ? "ok" : "warn");
+                            });
                           }}
                           title="复制音频链接"
                           className="rounded border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"

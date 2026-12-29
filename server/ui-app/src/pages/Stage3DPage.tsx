@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, Camera, Check, Copy, ExternalLink, Sparkles, SunMedium } from "lucide-react";
 import { api } from "../api/client";
+import { copyText } from "../lib/clipboard";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -95,9 +96,14 @@ export function Stage3DPage({ theme }: Stage3DPageProps) {
   }, [wb, combinedPrompt]);
 
   const handleCopyPrompt = () => {
-    void navigator.clipboard.writeText(combinedPrompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    void copyText(combinedPrompt).then((ok) => {
+      if (!ok) {
+        showToast("复制失败，请手动选中复制", "warn", 1800);
+        return;
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   };
 
   const handleSendToWorkbench = () => {

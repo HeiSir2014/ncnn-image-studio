@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookmarkPlus,
   Columns2,
+  Copy,
   Download,
+  ExternalLink,
   FileSearch,
   Film,
   Grid2x2,
@@ -19,6 +21,7 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
+import { copyText } from "../lib/clipboard";
 import { SmartImage } from "./SmartImage";
 import { SplitCompareStage } from "./SplitCompareStage";
 import { useQueueStore } from "../stores/queueStore";
@@ -62,6 +65,7 @@ export function HeroStage({
   const [postOpError, setPostOpError] = useState<string | null>(null);
   const [srCreativity, setSrCreativity] = useState<number>(4);
   const [sharing, setSharing] = useState(false);
+  const [shareResultUrl, setShareResultUrl] = useState<string | null>(null);
 
   const handleShareCurrent = async () => {
     const recId = activeRecord?.id ?? wb.stage.activeRecordId;
@@ -69,8 +73,13 @@ export function HeroStage({
     setSharing(true);
     try {
       const res = await api.createShare(recId, 0);
-      await navigator.clipboard.writeText(res.share_url).catch(() => {});
-      showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3600);
+      setShareResultUrl(res.share_url);
+      const copied = await copyText(res.share_url);
+      if (copied) {
+        showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3600);
+      } else {
+        showToast("公开分享页已生成，请点击下方「复制链接」或「系统分享」", "info", 3800);
+      }
     } catch (err) {
       showToast(`生成分享链接失败：${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
@@ -127,6 +136,7 @@ export function HeroStage({
 
   useEffect(() => {
     seenStageSrDoneIdRef.current = stageSrState.latestDoneItem?.id ?? null;
+    setShareResultUrl(null);
   }, [currentUrl]);
 
   useEffect(() => {
@@ -461,6 +471,60 @@ export function HeroStage({
         </div>
       )}
 
+      {/* Inline Share Link Bar (guaranteed synchronous 1-tap copy & native share on iOS Safari / WeChat) */}
+      {shareResultUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--accent-border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-2 py-1">
+            <Share2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            <span className="font-mono-num min-w-0 truncate text-[11px] font-medium text-[var(--ink-primary)]" title={shareResultUrl}>
+              {shareResultUrl}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                void copyText(shareResultUrl).then((ok) => {
+                  showToast(ok ? "已复制公开分享链接（7 天有效）" : "复制受限，请点击「打开」后从浏览器分享", ok ? "ok" : "warn", 2200);
+                });
+              }}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--accent-hover)]"
+            >
+              <Copy className="h-3 w-3" />
+              复制链接
+            </button>
+            {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.share({ title: activeRecord?.model || "YtAGI", url: shareResultUrl }).catch(() => {});
+                }}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--accent-border)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]"
+              >
+                系统分享
+              </button>
+            )}
+            <a
+              href={shareResultUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <ExternalLink className="h-3 w-3" />
+              打开
+            </a>
+            <button
+              type="button"
+              aria-label="关闭分享链接栏"
+              onClick={() => setShareResultUrl(null)}
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bottom Floating Action Dock when an image is on stage (single horizontal swipe row on mobile) */}
       {currentUrl && (
         <div className="no-scrollbar flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-2 md:flex-wrap">
@@ -592,7 +656,7 @@ export function HeroStage({
               </button>
             )}
             <a
-              href={currentUrl}
+              href={resolveMediaUrl(currentUrl)}
               download
               className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >

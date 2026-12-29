@@ -8,6 +8,7 @@ import {
   Copy,
   Crop,
   Download,
+  ExternalLink,
   Eye,
   FolderPlus,
   GitBranch,
@@ -23,11 +24,13 @@ import {
   Share2,
   Sparkles,
   Trash2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { api, resolveMediaUrl, resolvePublicMediaUrl, resolveThumbUrl } from "../api/client";
 import type { BoardRecord, HistoryRecord } from "../api/types";
+import { copyText } from "../lib/clipboard";
 import { formatRecordDimensionMeta } from "../lib/mediaMeta";
 import {
   clampPan,
@@ -106,6 +109,7 @@ export function LightboxModal({
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [sharingLink, setSharingLink] = useState(false);
   const [sharedCopied, setSharedCopied] = useState(false);
+  const [shareResultUrl, setShareResultUrl] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedNegPrompt, setCopiedNegPrompt] = useState(false);
   const [copiedTaskId, setCopiedTaskId] = useState(false);
@@ -181,6 +185,7 @@ export function LightboxModal({
     swipeStartRef.current = null;
     setActiveFileIdx(0);
     setSrResultUrl(null);
+    setShareResultUrl(null);
     setCompareRefIdx(null);
     setShowRawRef(false);
     setCoverSaved(false);
@@ -349,6 +354,7 @@ export function LightboxModal({
       open={Boolean(record)}
       onClose={() => {
         setSrResultUrl(null);
+        setShareResultUrl(null);
         onClose();
       }}
       title={record.source === "upscale" ? "超分作品详情" : "作品检视与血缘追踪"}
@@ -380,10 +386,15 @@ export function LightboxModal({
                 setSharingLink(true);
                 try {
                   const res = await api.createShare(record.id, activeFileIdx);
-                  await navigator.clipboard.writeText(res.share_url).catch(() => {});
-                  setSharedCopied(true);
-                  showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3400);
-                  setTimeout(() => setSharedCopied(false), 1600);
+                  setShareResultUrl(res.share_url);
+                  const copied = await copyText(res.share_url);
+                  if (copied) {
+                    setSharedCopied(true);
+                    showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3400);
+                    setTimeout(() => setSharedCopied(false), 1600);
+                  } else {
+                    showToast("公开分享页已生成，请点击下方「复制」或「系统分享」", "info", 3800);
+                  }
                 } catch (err) {
                   showToast(`生成分享失败：${err instanceof Error ? err.message : String(err)}`, "error");
                 } finally {
@@ -401,10 +412,15 @@ export function LightboxModal({
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(publicImageUrl);
-                setCopiedImageUrl(true);
-                showToast("已复制图片唯一链接（可直接喂给 Agent / API）", "ok", 1800);
-                setTimeout(() => setCopiedImageUrl(false), 1200);
+                void copyText(publicImageUrl).then((ok) => {
+                  if (ok) {
+                    setCopiedImageUrl(true);
+                    showToast("已复制图片唯一链接（可直接喂给 Agent / API）", "ok", 1800);
+                    setTimeout(() => setCopiedImageUrl(false), 1200);
+                  } else {
+                    showToast("复制失败，请手动复制", "warn", 2000);
+                  }
+                });
               }}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
@@ -412,14 +428,16 @@ export function LightboxModal({
               {copiedImageUrl ? "已复制" : "复制链接"}
             </button>
           )}
-          <a
-            href={activeUrl}
-            download
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            下载
-          </a>
+          {activeUrl && (
+            <a
+              href={resolveMediaUrl(activeUrl)}
+              download
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              下载
+            </a>
+          )}
         </div>
       }
     >
@@ -432,6 +450,64 @@ export function LightboxModal({
       >
         {/* Left: Optical Stage with wheel zoom, drag pan, backdrop tones & zero-jump in-place SR */}
         <div className={`flex min-h-0 flex-col ${BACKDROP_STYLES[backdrop]}`}>
+          {shareResultUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-border)] bg-[var(--bg-panel)] px-3 py-2 text-xs text-[var(--ink-primary)]">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-2 py-1">
+                <Share2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <span className="font-mono-num min-w-0 truncate text-[11px] font-medium text-[var(--ink-primary)]" title={shareResultUrl}>
+                  {shareResultUrl}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyText(shareResultUrl).then((ok) => {
+                      if (ok) {
+                        setSharedCopied(true);
+                        showToast("已复制公开分享链接（7 天有效）", "ok", 2200);
+                        setTimeout(() => setSharedCopied(false), 1600);
+                      } else {
+                        showToast("复制受限，请点击「打开」后从浏览器分享", "warn", 2400);
+                      }
+                    });
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                >
+                  <Copy className="h-3 w-3" />
+                  复制链接
+                </button>
+                {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.share({ title: record.model, url: shareResultUrl }).catch(() => {});
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--accent-border)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]"
+                  >
+                    系统分享
+                  </button>
+                )}
+                <a
+                  href={shareResultUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  打开
+                </a>
+                <button
+                  type="button"
+                  aria-label="收起分享链接栏"
+                  onClick={() => setShareResultUrl(null)}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
           {/* Optical Controls Strip */}
           <div className="no-scrollbar flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur sm:flex-nowrap sm:overflow-x-auto">
             <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
@@ -823,8 +899,9 @@ export function LightboxModal({
                         ? Math.max(0.55, 1 - Math.abs(swipeX) / 480)
                         : 1,
                   cursor: zoom > 1.01 ? (dragging ? "grabbing" : "grab") : "zoom-in",
+                  WebkitTouchCallout: "default",
                 }}
-                className={`max-h-full max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl will-change-transform ${
+                className={`max-h-full max-w-full select-auto rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl will-change-transform ${
                   dragging ||
                   pinching ||
                   swipePhase === "dragging" ||
@@ -888,6 +965,7 @@ export function LightboxModal({
                     type="button"
                     onClick={() => {
                       setSrResultUrl(null);
+                      setShareResultUrl(null);
                       setActiveFileIdx(idx);
                     }}
                     className={`h-10 w-10 overflow-hidden rounded border ${
@@ -1007,10 +1085,15 @@ export function LightboxModal({
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(record.prompt);
-                    setCopiedPrompt(true);
-                    showToast("已复制提示词", "ok", 1800);
-                    setTimeout(() => setCopiedPrompt(false), 1200);
+                    void copyText(record.prompt).then((ok) => {
+                      if (ok) {
+                        setCopiedPrompt(true);
+                        showToast("已复制提示词", "ok", 1800);
+                        setTimeout(() => setCopiedPrompt(false), 1200);
+                      } else {
+                        showToast("复制失败，请手动选中复制", "warn", 2000);
+                      }
+                    });
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
                 >
@@ -1031,10 +1114,15 @@ export function LightboxModal({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(record.negativePrompt ?? "");
-                      setCopiedNegPrompt(true);
-                      showToast("已复制负向提示词", "ok", 1800);
-                      setTimeout(() => setCopiedNegPrompt(false), 1200);
+                      void copyText(record.negativePrompt ?? "").then((ok) => {
+                        if (ok) {
+                          setCopiedNegPrompt(true);
+                          showToast("已复制负向提示词", "ok", 1800);
+                          setTimeout(() => setCopiedNegPrompt(false), 1200);
+                        } else {
+                          showToast("复制失败，请手动选中复制", "warn", 2000);
+                        }
+                      });
                     }}
                     className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline"
                   >
@@ -1090,10 +1178,15 @@ export function LightboxModal({
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(record.id);
-                    setCopiedTaskId(true);
-                    showToast(`已复制 Task ID：${record.id}`, "ok", 1800);
-                    setTimeout(() => setCopiedTaskId(false), 1200);
+                    void copyText(record.id).then((ok) => {
+                      if (ok) {
+                        setCopiedTaskId(true);
+                        showToast(`已复制 Task ID：${record.id}`, "ok", 1800);
+                        setTimeout(() => setCopiedTaskId(false), 1200);
+                      } else {
+                        showToast("复制失败，请手动选中复制", "warn", 2000);
+                      }
+                    });
                   }}
                   aria-label="复制 Task ID"
                   className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
@@ -1113,10 +1206,15 @@ export function LightboxModal({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(publicImageUrl);
-                      setCopiedImageUrl(true);
-                      showToast("已复制图片唯一链接", "ok", 1800);
-                      setTimeout(() => setCopiedImageUrl(false), 1200);
+                      void copyText(publicImageUrl).then((ok) => {
+                        if (ok) {
+                          setCopiedImageUrl(true);
+                          showToast("已复制图片唯一链接", "ok", 1800);
+                          setTimeout(() => setCopiedImageUrl(false), 1200);
+                        } else {
+                          showToast("复制失败，请手动选中复制", "warn", 2000);
+                        }
+                      });
                     }}
                     aria-label="复制图片链接"
                     className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
@@ -1167,10 +1265,15 @@ export function LightboxModal({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(String(activeSeed));
-                      setCopiedSeed(true);
-                      showToast(`已复制 Seed：${activeSeed}`, "ok", 1800);
-                      setTimeout(() => setCopiedSeed(false), 1200);
+                      void copyText(String(activeSeed)).then((ok) => {
+                        if (ok) {
+                          setCopiedSeed(true);
+                          showToast(`已复制 Seed：${activeSeed}`, "ok", 1800);
+                          setTimeout(() => setCopiedSeed(false), 1200);
+                        } else {
+                          showToast("复制失败，请手动选中复制", "warn", 2000);
+                        }
+                      });
                     }}
                     aria-label="复制 Seed"
                     className="text-[var(--ink-muted)] hover:text-[var(--accent)]"

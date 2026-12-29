@@ -910,6 +910,7 @@
     /* Native Lightbox Dialog */
     dialog.shot-dialog {
       width: min(94vw, 980px);
+      max-height: 90vh;
       max-height: 90dvh;
       padding: 0;
       border-radius: var(--radius-lg);
@@ -936,6 +937,7 @@
     }
 
     .dialog-head {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -968,6 +970,7 @@
 
     .dialog-img-wrap img {
       max-width: 100%;
+      max-height: 70vh;
       max-height: 70dvh;
       border-radius: 10px;
       object-fit: contain;

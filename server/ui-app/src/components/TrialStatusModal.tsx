@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, Sparkles, Terminal } from "lucide-react";
 import type { TrialQuotaSnapshot } from "../api/types";
+import { copyText } from "../lib/clipboard";
 import { showToast } from "../stores/toastStore";
 import { ModalDialog } from "./ModalDialog";
 
@@ -46,8 +47,8 @@ export function TrialStatusModal({
 curl -s ${origin}/llms.txt`;
 
   const copyVal = async (val: string, kind: "key" | "agent") => {
-    try {
-      await navigator.clipboard.writeText(val);
+    const ok = await copyText(val);
+    if (ok) {
       if (kind === "key") {
         setCopiedKey(true);
         setTimeout(() => setCopiedKey(false), 1800);
@@ -56,7 +57,7 @@ curl -s ${origin}/llms.txt`;
         setTimeout(() => setCopiedAgent(false), 1800);
       }
       showToast("已复制到剪贴板", "ok", 1800);
-    } catch {
+    } else {
       showToast("复制失败，请手动选中复制", "warn", 2000);
     }
   };

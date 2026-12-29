@@ -24,6 +24,7 @@ import { ModalDialog } from "../components/ModalDialog";
 import { SmartImage } from "../components/SmartImage";
 import { StudioVideoPlayer } from "../components/StudioVideoPlayer";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
+import { copyText } from "../lib/clipboard";
 import { formatRecordDimensionMeta } from "../lib/mediaMeta";
 import { useQueueStore, type LocalQueueItem } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
@@ -643,8 +644,9 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard.writeText(rec.id);
-                        showToast(`已复制 Task ID：${rec.id}`, "ok", 1800);
+                        void copyText(rec.id).then((ok) => {
+                          showToast(ok ? `已复制 Task ID：${rec.id}` : "复制失败，请手动选中复制", ok ? "ok" : "warn", 1800);
+                        });
                       }}
                       title={`点击复制完整 Task ID：${rec.id}`}
                       className="font-mono-num inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
@@ -691,8 +693,9 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
                           type="button"
                           onClick={() => {
                             const fullUrl = resolvePublicMediaUrl(`/files/${firstFile}`);
-                            void navigator.clipboard.writeText(fullUrl);
-                            showToast("已复制唯一文件链接", "ok", 1800);
+                            void copyText(fullUrl).then((ok) => {
+                              showToast(ok ? "已复制唯一文件链接" : "复制失败，请手动选中复制", ok ? "ok" : "warn", 1800);
+                            });
                           }}
                           title={`复制完整链接：${resolvePublicMediaUrl(`/files/${firstFile}`)}`}
                           className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"

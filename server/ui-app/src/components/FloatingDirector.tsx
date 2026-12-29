@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
 import type { HealthResponse } from "../api/types";
+import { copyText } from "../lib/clipboard";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
 interface FloatingDirectorProps {
@@ -112,9 +113,11 @@ export function FloatingDirector({ health, open: controlledOpen, onOpenChange }:
 
   const copyResult = () => {
     if (!resultPrompt) return;
-    void navigator.clipboard.writeText(resultPrompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+    void copyText(resultPrompt).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    });
   };
 
   if (!open) return null;

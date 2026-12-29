@@ -57,8 +57,8 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
       subtitle="高亮显示不同参数，支持并排浏览与卷帘像素级对齐检视"
       widthClass="w-[min(95vw,1160px)]"
       headerExtra={
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <div className="inline-flex shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
             {(Object.keys(BACKDROPS) as Array<keyof typeof BACKDROPS>).map((bk) => (
               <button
                 key={bk}
@@ -76,7 +76,7 @@ export function CompareDiffModal({ open, onClose, left, right }: CompareDiffModa
             <button
               type="button"
               onClick={() => setSyncZoom2x((z) => !z)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+              className={`hidden shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium sm:inline-flex ${
                 syncZoom2x
                   ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                   : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"

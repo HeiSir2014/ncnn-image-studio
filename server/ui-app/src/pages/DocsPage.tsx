@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, Play, Search } from "lucide-react";
 import { api, resolveMediaUrl } from "../api/client";
+import { copyText as copyToClipboard } from "../lib/clipboard";
 import { showToast } from "../stores/toastStore";
 
 interface TryResult {
@@ -58,10 +59,15 @@ export function DocsPage() {
   const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8787";
 
   const copyText = (id: string, text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    showToast("已复制到剪贴板", "ok", 1800);
-    setTimeout(() => setCopiedId(null), 1400);
+    void copyToClipboard(text).then((ok) => {
+      if (ok) {
+        setCopiedId(id);
+        showToast("已复制到剪贴板", "ok", 1800);
+        setTimeout(() => setCopiedId(null), 1400);
+      } else {
+        showToast("复制失败，请手动选中复制", "warn", 2000);
+      }
+    });
   };
 
   const runLiveTry = async (key: string, path: string) => {

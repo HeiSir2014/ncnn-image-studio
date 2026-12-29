@@ -501,6 +501,7 @@ export function renderPublicShareHtml(opts: {
     }
     .media-stage img {
       max-width: 100%;
+      max-height: 76vh;
       max-height: 76dvh;
       height: auto;
       border-radius: 12px;
@@ -511,6 +512,7 @@ export function renderPublicShareHtml(opts: {
     }
     .media-stage video {
       max-width: 100%;
+      max-height: 76vh;
       max-height: 76dvh;
       height: auto;
       border-radius: 12px;
@@ -644,8 +646,10 @@ export function renderPublicShareHtml(opts: {
     /* Fullscreen Touch & Pinch-to-Zoom Native Lightbox */
     dialog.share-lightbox {
       width: 100vw;
+      height: 100vh;
       height: 100dvh;
       max-width: 100vw;
+      max-height: 100vh;
       max-height: 100dvh;
       margin: 0;
       padding: 0;
@@ -673,6 +677,8 @@ export function renderPublicShareHtml(opts: {
       gap: 10px;
       padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
       background: linear-gradient(to bottom, rgba(8, 10, 15, 0.85), rgba(8, 10, 15, 0));
+      user-select: none;
+      -webkit-user-select: none;
     }
     .lb-controls {
       display: flex;
@@ -711,15 +717,16 @@ export function renderPublicShareHtml(opts: {
       justify-content: center;
       overflow: hidden;
       touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
     }
     .lb-canvas img {
       max-width: 96vw;
+      max-height: 82vh;
       max-height: 82dvh;
       object-fit: contain;
       transform-origin: center center;
       will-change: transform;
+      user-select: auto;
+      -webkit-user-select: auto;
       -webkit-touch-callout: default;
       -webkit-user-drag: none;
     }
@@ -730,6 +737,8 @@ export function renderPublicShareHtml(opts: {
       text-align: center;
       font-size: 12px;
       color: rgba(248, 250, 252, 0.68);
+      user-select: none;
+      -webkit-user-select: none;
     }
     footer {
       border-top: 1px solid var(--border-hairline);
@@ -1047,8 +1056,23 @@ export function renderPublicShareHtml(opts: {
           }
         }
 
+        function onPointerCancel(ev) {
+          // Browser/WeChat long-press-to-save fires pointercancel: clean up pointer state without closing or zooming.
+          if (!pointers.has(ev.pointerId)) return;
+          pointers.delete(ev.pointerId);
+          moved = true;
+          lastTapAt = 0;
+          if (pointers.size === 1) {
+            var remaining = Array.from(pointers.values())[0];
+            panStartX = remaining.x;
+            panStartY = remaining.y;
+            startTx = tx;
+            startTy = ty;
+          }
+        }
+
         lbCanvas.addEventListener("pointerup", onPointerEnd);
-        lbCanvas.addEventListener("pointercancel", onPointerEnd);
+        lbCanvas.addEventListener("pointercancel", onPointerCancel);
       }
     })();
   </script>
