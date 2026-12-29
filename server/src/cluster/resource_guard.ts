@@ -142,7 +142,14 @@ export function evaluateResourceAdmission(
   }
 
   const spec = getWorkloadResourceRequirement(req);
+  // Legacy pre-vm_stat macOS workers report raw os.freemem(), which excludes inactive/purgeable
+  // file cache and chronically reads ~0.1-2 GB free on healthy Apple Silicon hosts.
+  // Only enforce RAM admission on darwin when vm_stat unified-memory telemetry is present.
+  const isLegacyDarwinFreemem =
+    snapshot.platform === "darwin" &&
+    (typeof snapshot.vramTotalMb !== "number" || snapshot.vramTotalMb <= 0);
   const hasRam =
+    !isLegacyDarwinFreemem &&
     typeof snapshot.ramTotalMb === "number" &&
     snapshot.ramTotalMb > 0 &&
     typeof snapshot.ramUsedMb === "number" &&
@@ -241,8 +248,12 @@ export function evaluateResourceAdmission(
     } else {
       // When no model is loaded, all used VRAM belongs to external processes / DWM.
       // When another model is currently loaded, only enforce hard VRAM admission if the worker
-      // reports selfVramUsedMb (so we can accurately subtract our own releasable footprint).
-      const knowsReleasableVram = !snapshot.modelsLoaded || typeof snapshot.selfVramUsedMb === "number";
+      // reports a positive selfVramUsedMb (a loaded diffusion model cannot occupy 0 MB; legacy
+      // workers or unmeasured deltas would otherwise misclassify our own resident weights as
+      // external VRAM pressure).
+      const knowsReleasableVram =
+        !snapshot.modelsLoaded ||
+        (typeof snapshot.selfVramUsedMb === "number" && snapshot.selfVramUsedMb > 0);
       if (knowsReleasableVram) {
         const releasableSelfVramMb =
           snapshot.modelsLoaded && typeof snapshot.selfVramUsedMb === "number"

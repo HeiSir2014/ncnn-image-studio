@@ -515,8 +515,13 @@ export class WorkerHub {
       if (typeof header.gpuName === "string") session.gpuName = header.gpuName;
       if (typeof header.vramTotalMb === "number") session.vramTotalMb = header.vramTotalMb;
       if (typeof header.vramUsedMb === "number") session.vramUsedMb = header.vramUsedMb;
-      if (typeof header.selfVramUsedMb === "number") session.selfVramUsedMb = header.selfVramUsedMb;
-      else if (header.modelsLoaded === false) session.selfVramUsedMb = 0;
+      if (typeof header.selfVramUsedMb === "number") {
+        session.selfVramUsedMb = header.selfVramUsedMb;
+      } else if (header.modelsLoaded === true) {
+        // Legacy worker does not report selfVramUsedMb; never carry over a stale 0
+        // while a model is resident in VRAM.
+        session.selfVramUsedMb = undefined;
+      }
       if (typeof header.gpuUtilPct === "number") session.gpuUtilPct = header.gpuUtilPct;
       if (typeof header.gpuTempC === "number") session.gpuTempC = header.gpuTempC;
       if (typeof header.gpuPowerW === "number") session.gpuPowerW = header.gpuPowerW;
@@ -649,9 +654,7 @@ export class WorkerHub {
       existing.selfVramUsedMb =
         typeof hello.selfVramUsedMb === "number"
           ? hello.selfVramUsedMb
-          : hello.modelsLoaded
-            ? existing.selfVramUsedMb
-            : 0;
+          : undefined;
       existing.gpuUtilPct = hello.gpuUtilPct ?? existing.gpuUtilPct;
       existing.gpuTempC = hello.gpuTempC ?? existing.gpuTempC;
       existing.gpuPowerW = hello.gpuPowerW ?? existing.gpuPowerW;
@@ -715,9 +718,7 @@ export class WorkerHub {
         selfVramUsedMb:
           typeof hello.selfVramUsedMb === "number"
             ? hello.selfVramUsedMb
-            : hello.modelsLoaded
-              ? undefined
-              : 0,
+            : undefined,
         gpuUtilPct: hello.gpuUtilPct,
         gpuTempC: hello.gpuTempC,
         gpuPowerW: hello.gpuPowerW,

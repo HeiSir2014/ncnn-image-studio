@@ -183,6 +183,62 @@ describe("evaluateResourceAdmission", () => {
     );
     expect(res.allowed).toBe(true);
   });
+
+  test("does not falsely block upscale on a GPU whose resident image model has unknown/zero selfVramUsedMb", () => {
+    // Reproduces 12 GB GPU holding qwen-image-2.1-turbo (~8.5 GB) on a legacy worker
+    // where selfVramUsedMb was omitted or stuck at 0 while modelsLoaded=true.
+    for (const selfVramUsedMb of [undefined, 0]) {
+      const res = evaluateResourceAdmission(
+        {
+          ramTotalMb: 32_606,
+          ramUsedMb: 14_696,
+          processRssMb: 120,
+          vramTotalMb: 12_288,
+          vramUsedMb: 9_900,
+          selfVramUsedMb,
+          gpuName: "NVIDIA GeForce RTX 3060",
+          platform: "win32",
+          modelsLoaded: true,
+          activeModelId: "qwen-image-2.1-turbo",
+        },
+        { kind: "upscale" }
+      );
+      expect(res.allowed).toBe(true);
+    }
+  });
+
+  test("fails open on legacy macOS os.freemem() RAM reporting, while enforcing vm_stat unified-memory telemetry", () => {
+    // Legacy darwin worker (no vramTotalMb from sysctl/vm_stat): raw os.freemem() omits file cache
+    const legacyMac = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_576,
+        ramUsedMb: 24_450,
+        processRssMb: 3_055,
+        platform: "darwin",
+        modelsLoaded: false,
+      },
+      { kind: "upscale" }
+    );
+    expect(legacyMac.allowed).toBe(true);
+
+    // Updated darwin worker reporting unified memory via sysctl + vm_stat: genuinely low RAM still blocks
+    const updatedMacLow = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_576,
+        ramUsedMb: 23_800,
+        processRssMb: 300,
+        vramTotalMb: 24_576,
+        vramUsedMb: 23_800,
+        selfVramUsedMb: 0,
+        gpuName: "Apple M4 (MoltenVK Unified)",
+        platform: "darwin",
+        modelsLoaded: false,
+      },
+      { kind: "upscale" }
+    );
+    expect(updatedMacLow.allowed).toBe(false);
+    expect(updatedMacLow.code).toBe("insufficient_ram");
+  });
 });
 
 describe("WorkerHub resource admission routing & failover", () => {

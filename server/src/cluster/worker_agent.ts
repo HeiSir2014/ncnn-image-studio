@@ -153,10 +153,18 @@ export class WorkerAgent {
               const m = vmText.match(re);
               return m ? Number(m[1]) : 0;
             };
+            // Match macOS Activity Monitor "Memory Used": exclude clean file-backed cache
+            // (e.g. mmap'd model weights) which macOS reclaims immediately on allocation.
+            const anon = grab(/Anonymous pages:\s+(\d+)/i);
+            const purgeable = grab(/Pages purgeable:\s+(\d+)/i);
             const active = grab(/Pages active:\s+(\d+)/i);
             const wired = grab(/Pages wired down:\s+(\d+)/i);
             const comp = grab(/Pages occupied by compressor:\s+(\d+)/i);
-            const usedBytes = (active + wired + comp) * pageSize;
+            const usedPages =
+              anon > 0
+                ? Math.max(0, anon - purgeable) + wired + comp
+                : active + wired + comp;
+            const usedBytes = usedPages * pageSize;
             if (usedBytes > 0) usedMb = Math.round(usedBytes / (1024 * 1024));
           }
           this.gpuCache = {

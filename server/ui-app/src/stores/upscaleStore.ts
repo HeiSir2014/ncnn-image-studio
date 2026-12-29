@@ -60,8 +60,25 @@ function dispatchHistoryRefresh() {
 }
 
 export function normalizeUpscaleSourceKey(url: string): string {
-  return url.trim();
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      const u = new URL(trimmed);
+      if (u.pathname.startsWith("/files/")) return u.pathname;
+    }
+  } catch {
+    // keep raw trimmed string
+  }
+  const qIdx = trimmed.indexOf("?");
+  if (qIdx >= 0 && trimmed.startsWith("/files/")) {
+    return trimmed.slice(0, qIdx);
+  }
+  return trimmed;
 }
+
+const RAPID_ERROR_COOLDOWN_MS = 1_500;
+const CLUSTER_BACKOFF_RE = /no\s+(?:online\s+)?gpu\s+worker|sufficient free ram\/vram|temporarily busy|service unavailable/i;
 
 export const useUpscaleStore = create<UpscaleStoreState>()(
   persist(
@@ -71,12 +88,14 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
 
       enqueue: (params, runner = defaultUpscaleRunner) => {
         const cleanUrl = normalizeUpscaleSourceKey(params.sourceUrl);
+        const now = Date.now();
+        const matchesParams = (x: UpscaleQueueItem) =>
+          (normalizeUpscaleSourceKey(x.sourceUrl) === cleanUrl ||
+            (Boolean(params.sourceRecordId) && x.sourceRecordId === params.sourceRecordId)) &&
+          x.scale === params.scale &&
+          x.creativity === params.creativity;
         const existingActive = get().items.find(
-          (x) =>
-            (x.status === "queued" || x.status === "running") &&
-            x.sourceUrl === cleanUrl &&
-            x.scale === params.scale &&
-            x.creativity === params.creativity
+          (x) => (x.status === "queued" || x.status === "running") && matchesParams(x)
         );
         if (existingActive) {
           const activeList = [...get().items]
@@ -91,6 +110,18 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
             2200
           );
           return { status: "duplicate", item: existingActive, position: Math.max(1, pos) };
+        }
+
+        // Prevent accidental double-clicks right after a fast server-side rejection (e.g. <10ms admission reject)
+        const recentError = get().items.find(
+          (x) =>
+            x.status === "error" &&
+            typeof x.finishedAt === "number" &&
+            now - x.finishedAt < RAPID_ERROR_COOLDOWN_MS &&
+            matchesParams(x)
+        );
+        if (recentError) {
+          return { status: "duplicate", item: recentError, position: 0 };
         }
 
         const item: UpscaleQueueItem = {
@@ -154,6 +185,7 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
           items: s.items.map((x) => (x.id === next.id ? { ...x, status: "running", error: undefined } : x)),
         }));
 
+        let stopPumpingQueue = false;
         void (async () => {
           try {
             const res = await runner.upscaleImage({
@@ -186,6 +218,7 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
             showToast(`Kandinsky-SR ×${next.scale} 超分完成，已写入画廊`, "ok", 2600);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
+            stopPumpingQueue = CLUSTER_BACKOFF_RE.test(msg);
             set((s) => ({
               runningId: null,
               items: s.items.map((x) =>
@@ -201,7 +234,9 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
             }));
             showToast(`超分失败：${msg}`, "error", 3200);
           } finally {
-            queueMicrotask(() => get().pump(runner));
+            if (!stopPumpingQueue) {
+              queueMicrotask(() => get().pump(runner));
+            }
           }
         })();
       },
@@ -211,7 +246,16 @@ export const useUpscaleStore = create<UpscaleStoreState>()(
       partialize: (s) => ({
         items: s.items
           .slice(0, 30)
-          .map((x) => (x.status === "running" ? { ...x, status: "queued" as const } : x)),
+          .map((x) =>
+            x.status === "running" || x.status === "queued"
+              ? {
+                  ...x,
+                  status: "error" as const,
+                  error: "页面刷新，未完成的超分任务已暂停，可手动重试",
+                  finishedAt: x.finishedAt ?? Date.now(),
+                }
+              : x
+          ),
       }),
     }
   )

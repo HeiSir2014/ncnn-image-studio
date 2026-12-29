@@ -270,6 +270,11 @@ describe("Tenant Isolation, Worker Redaction & Public Bundle Zero-Leak Audit", (
     expect(redacted.items[0].backend).not.toContain("secret-4090-host");
     expect(sanitizePublicError("Worker 'my-home-4090' disconnected during inference")).not.toContain("my-home-4090");
     expect(sanitizePublicError("ENOENT: /Users/alice/secret/model.bin")).not.toContain("/Users/alice");
+    const redactedGuard = sanitizePublicError(
+      "No GPU worker with sufficient free RAM/VRAM for Kandinsky-SR upscale: node-alpha: insufficient available RAM; node-beta: insufficient free VRAM"
+    );
+    expect(redactedGuard).not.toContain("node-alpha");
+    expect(redactedGuard).not.toContain("node-beta");
 
     // Tenant-isolated Face Bank
     const fakePngB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6]).toString("base64");

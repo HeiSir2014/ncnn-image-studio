@@ -164,7 +164,11 @@ export function solvePowChallenge(salt: string, bits: number, maxIter = 5_000_00
 export function sanitizePublicError(message: string): string {
   const raw = String(message ?? "").trim();
   if (!raw) return "Inference request failed. Please try again.";
-  if (/worker\s+'[^']+'/i.test(raw) || /worker\s+[a-z0-9._-]+\s+(disconnected|restarted|failed|offline)/i.test(raw)) {
+  if (
+    /worker\s+'[^']+'/i.test(raw) ||
+    /worker\s+[a-z0-9._-]+\s+(disconnected|restarted|failed|offline)/i.test(raw) ||
+    /no\s+(?:online\s+)?gpu\s+worker\b/i.test(raw)
+  ) {
     return "Inference service temporarily busy or unavailable. Please retry in a moment.";
   }
   if (/([a-zA-Z]:\\|\/Users\/|\/home\/|\/var\/|\/opt\/|\/etc\/|\/app\/|\/tmp\/)/i.test(raw)) {

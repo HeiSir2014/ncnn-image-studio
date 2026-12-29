@@ -10,6 +10,7 @@ import {
   useUpscaleStore,
   type UpscaleRunnerAdapter,
 } from "../ui-app/src/stores/upscaleStore";
+import { useToastStore } from "../ui-app/src/stores/toastStore";
 import { useVideoStore, type VideoRunnerAdapter } from "../ui-app/src/stores/videoStore";
 
 describe("upscaleStore sequential FIFO queue & per-image isolation", () => {
@@ -86,6 +87,48 @@ describe("upscaleStore sequential FIFO queue & per-image isolation", () => {
     expect(selectUpscaleStateForImage(finalItems, "/files/b.png").latestDoneItem?.resultUrl).toBe(
       "/files/b.png.sr.png"
     );
+  });
+
+  test("suppresses rapid double-submit after instant error and stops cascade-pumping on cluster exhaustion", async () => {
+    useToastStore.getState().clear();
+    let calls = 0;
+    const failingRunner: UpscaleRunnerAdapter = {
+      async upscaleImage() {
+        calls += 1;
+        throw new Error("No GPU worker with sufficient free RAM/VRAM for Kandinsky-SR upscale: node-a: insufficient");
+      },
+    };
+
+    // Enqueue 2 distinct items while cluster is exhausted: item #1 fails, item #2 must NOT cascade-fail immediately
+    useUpscaleStore.getState().enqueue(
+      { sourceRecordId: "rec_1", sourceUrl: "/files/1.png", scale: 2, creativity: 4 },
+      failingRunner
+    );
+    useUpscaleStore.getState().enqueue(
+      { sourceRecordId: "rec_2", sourceUrl: "/files/2.png", scale: 2, creativity: 4 },
+      failingRunner
+    );
+
+    await new Promise((r) => setTimeout(r, 25));
+    expect(calls).toBe(1);
+
+    // Accidental double-click on the same image within cooldown is ignored
+    const doubleClick = useUpscaleStore.getState().enqueue(
+      { sourceRecordId: "rec_1", sourceUrl: "/files/1.png", scale: 2, creativity: 4 },
+      failingRunner
+    );
+    expect(doubleClick.status).toBe("duplicate");
+    await new Promise((r) => setTimeout(r, 15));
+    expect(calls).toBe(1);
+
+    // Identical error toasts are deduplicated instead of stacking duplicates
+    useToastStore.getState().push("超分失败：cluster busy", "error", 3000);
+    useToastStore.getState().push("超分失败：cluster busy", "error", 3000);
+    const matchingToasts = useToastStore
+      .getState()
+      .items.filter((t) => t.kind === "error" && t.message === "超分失败：cluster busy");
+    expect(matchingToasts).toHaveLength(1);
+    useToastStore.getState().clear();
   });
 });
 

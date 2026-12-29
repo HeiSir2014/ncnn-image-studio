@@ -39,6 +39,19 @@ export const useToastStore = create<ToastStoreState>((set, get) => ({
   push: (message, kind = "info", durationMs = 2600) => {
     const clean = message.trim();
     if (!clean) return "";
+    // Deduplicate identical active toasts so rapid cascade errors do not stack duplicate banners
+    const existing = get().items.find((t) => t.kind === kind && t.message === clean);
+    if (existing) {
+      const prevTimer = timers.get(existing.id);
+      if (prevTimer) clearTimeout(prevTimer);
+      const timer = setTimeout(() => {
+        timers.delete(existing.id);
+        get().dismiss(existing.id);
+      }, durationMs);
+      timers.set(existing.id, timer);
+      return existing.id;
+    }
+
     const id = crypto.randomUUID();
     const item: ToastItem = { id, message: clean, kind, createdAt: Date.now(), durationMs };
 
