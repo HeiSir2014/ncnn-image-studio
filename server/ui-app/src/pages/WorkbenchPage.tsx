@@ -51,6 +51,7 @@ import { SmartImage } from "../components/SmartImage";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
 import { computeWorkflowAdvice, getRefTagSyntax } from "../lib/advice";
 import { VISUAL_PLAYBOOKS } from "../lib/playbooks";
+import { SHOWCASE_GALLERY_ITEMS } from "../lib/showcaseGallery";
 import {
   diffPromptClauses,
   estimatePromptMetrics,
@@ -134,6 +135,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [draggingRefIdx, setDraggingRefIdx] = useState<number | null>(null);
   const [showDiffDetail, setShowDiffDetail] = useState(true);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [emptyFeedTab, setEmptyFeedTab] = useState<"inspire" | "recent">("inspire");
   const [webSearch, setWebSearch] = useState(true);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
@@ -2215,9 +2217,16 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       setPlaybooksOpen(false);
                       showToast(`已套用画风：${pb.name}`, "ok", 1800);
                     }}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--accent)]"
+                    className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-left transition-colors hover:border-[var(--accent)]"
                   >
-                    <div className="min-w-0">
+                    <img
+                      src={resolveMediaUrl(pb.previewUrl)}
+                      alt={pb.name}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{pb.name}</div>
                       <div className="truncate text-[11px] text-[var(--ink-secondary)]">{pb.summary}</div>
                     </div>
@@ -2225,7 +2234,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       {pb.palette.map((hex) => (
                         <span
                           key={hex}
-                          className="h-3.5 w-3.5 rounded-full border border-white/20"
+                          className="h-3 w-3 rounded-full border border-white/20"
                           style={{ backgroundColor: hex }}
                         />
                       ))}
@@ -2280,65 +2289,93 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
           </>
         ) : (
-          /* STATE A: Chat-UI Clean Landing (No Blank Preview Box — Centered Flat Creation Composer!) */
-          <div className="flex flex-1 flex-col items-center justify-start px-3 py-5 sm:justify-center sm:px-6 sm:py-8">
-            <div className="w-full max-w-4xl space-y-5">
-              {/* Compact Welcome Header */}
-              <div className="space-y-1.5 text-center">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-medium text-[var(--accent)]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>NCNN Studio · 文生图 &amp; 多参考图编辑</span>
-                </div>
-                <h1 className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
+          /* STATE A: Visual-First Creation Deck (Compact Composer + Immediate Artwork Gallery Above the Fold) */
+          <div className="flex flex-1 flex-col items-center justify-start px-3 py-3 sm:px-6 sm:py-6">
+            <div className="w-full max-w-5xl space-y-4 sm:space-y-5">
+              {/* Quiet Single-Line Title (Zero Eyebrow Clutter / Zero Wall of Text on Mobile) */}
+              <div className="mx-auto max-w-3xl text-center">
+                <h1 className="text-lg font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
                   今天想创作什么画面？
                 </h1>
-                <p className="text-xs text-[var(--ink-secondary)]">
-                  上传参考图、选择模型与画幅，输入提示词即可直出成图，所有参数平铺触手可及
-                </p>
               </div>
 
-              {/* Hero Unified Minimal Chat-UI Composer */}
-              {renderComposerCard(false)}
+              {/* Hero Unified Minimal Composer */}
+              <div className="mx-auto max-w-3xl">{renderComposerCard(false)}</div>
 
-              {/* Light Floating Style Starter Chips below composer (never cluttering inside the input box) */}
-              <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-center">
+              {/* Quiet Style Modifier Row */}
+              <div className="no-scrollbar mx-auto flex max-w-3xl items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-center">
                 {PROMPT_STYLE_CHIPS.map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
                     onClick={() => insertAtCursor(chip.snippet)}
-                    className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                    className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] sm:px-3 sm:text-xs"
                   >
                     + {chip.label}
                   </button>
                 ))}
               </div>
 
-              {/* Compact Recent Creations Quick-Pick Strip (especially handy on mobile/tablet or when right pane is collapsed) */}
-              {recentImages.length > 0 && (
-                <section className={`space-y-2 ${wb.rightPaneCollapsed ? "" : "xl:hidden"}`}>
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="truncate text-xs font-medium text-[var(--ink-secondary)]">
-                      最近创作
-                      <span className="hidden sm:inline">（点击回到舞台查看，或一键加入参考图）</span>
-                    </span>
+              {/* MidLibrary-Inspired Visual Inspiration & Recent Creations Feed (Visible Above the Fold on Mobile & Desktop!) */}
+              <section className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <div className="flex items-center gap-4 text-xs">
                     <button
                       type="button"
-                      onClick={() => wb.setRoute("gallery")}
-                      className="shrink-0 whitespace-nowrap text-xs font-medium text-[var(--accent)] hover:underline"
+                      onClick={() => setEmptyFeedTab("inspire")}
+                      className={`border-b-2 pb-1 font-medium transition-colors ${
+                        emptyFeedTab === "inspire" || recentImages.length === 0
+                          ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
+                          : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      }`}
                     >
-                      查看全部 →
+                      灵感同款
+                      <span className="font-mono-num ml-1 text-[11px] text-[var(--ink-muted)]">
+                        {SHOWCASE_GALLERY_ITEMS.length}
+                      </span>
                     </button>
+                    {recentImages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEmptyFeedTab("recent")}
+                        className={`border-b-2 pb-1 font-medium transition-colors ${
+                          emptyFeedTab === "recent"
+                            ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
+                            : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        最近创作
+                        <span className="font-mono-num ml-1 text-[11px] text-[var(--ink-muted)]">
+                          {recentImages.length}
+                        </span>
+                      </button>
+                    )}
                   </div>
-                  <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-                    {recentImages.slice(0, 10).map((rec) => {
+                  <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
+                    {emptyFeedTab === "recent" && recentImages.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => wb.setRoute("gallery")}
+                        className="font-medium text-[var(--accent)] hover:underline"
+                      >
+                        全部画廊
+                      </button>
+                    ) : (
+                      <span className="hidden sm:inline">点击任意画面一键填入同款灵感</span>
+                    )}
+                  </div>
+                </div>
+
+                {emptyFeedTab === "recent" && recentImages.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5">
+                    {recentImages.slice(0, 8).map((rec) => {
                       const firstFile = rec.files[0];
                       if (!firstFile) return null;
                       const thumbUrl = `/files/${firstFile}`;
                       return (
                         <div
                           key={rec.id}
-                          className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-stage)] transition-all hover:border-[var(--accent)] sm:h-28 sm:w-28"
+                          className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[var(--bg-stage)]"
                         >
                           <button
                             type="button"
@@ -2356,7 +2393,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                               src={resolveThumbUrl(thumbUrl)}
                               fallbackSrc={resolveMediaUrl(thumbUrl)}
                               alt={rec.prompt}
-                              className="h-full w-full object-cover"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                             />
                           </button>
                           <button
@@ -2377,16 +2414,57 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                               });
                               showToast("已添加到参考图", "ok", 1800);
                             }}
-                            className="absolute bottom-1 right-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
+                            className="absolute bottom-1.5 right-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-[var(--accent)]"
                           >
-                            +参考
+                            + 参考
                           </button>
                         </div>
                       );
                     })}
                   </div>
-                </section>
-              )}
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5 lg:grid-cols-4">
+                    {SHOWCASE_GALLERY_ITEMS.slice(0, 8).map((item, idx) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          const targetModel =
+                            presets.find((p) => p.id === item.modelId && isModelAllowedForTrial(p.id, trialPolicy))?.id ??
+                            wb.model;
+                          const safeRes = trialPolicy ? getMaxAllowedImageTier(item.aspect, trialPolicy) : "1K";
+                          wb.patch({
+                            prompt: item.prompt,
+                            model: targetModel,
+                            aspectRatio: item.aspect,
+                            resolution: safeRes,
+                            useCustomSize: false,
+                          });
+                          showToast(`已填入「${item.title}」同款提示词`, "ok", 1800);
+                          promptTextareaRef.current?.focus();
+                        }}
+                        className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[var(--bg-surface)] text-left focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <img
+                          src={resolveMediaUrl(item.src)}
+                          alt={item.title}
+                          width={item.width}
+                          height={item.height}
+                          loading={idx < 4 ? "eager" : "lazy"}
+                          decoding="async"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-2.5 pb-2 pt-8">
+                          <span className="truncate text-[11px] font-medium text-white">{item.title}</span>
+                          <span className="shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                            同款
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           </div>
         )}

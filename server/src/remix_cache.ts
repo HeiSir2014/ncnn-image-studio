@@ -118,6 +118,66 @@ export const LANDING_REMIX_ENTRIES: RemixCacheEntry[] = [
       "Minimalist Nordic architectural photography captured on medium-format camera at crisp blue-hour twilight, cantilevered pale concrete and warm cedar glass pavilion perched quietly beside a mirror-still glacial fjord surrounded by snow-dusted granite peaks, warm golden interior light reflecting cleanly across glassy dark water",
     ],
   },
+  {
+    id: "land_11",
+    modelId: "flux3-klein",
+    file: "land_11_chiaroscuro_portrait.webp",
+    width: 896,
+    height: 1195,
+    prompts: [
+      "Editorial studio portrait photographed on Hasselblad medium-format film, poised young East Asian woman in a tailored black wool turtleneck standing against a textured dark charcoal plaster wall, a single crisp diagonal beam of natural architectural window light sculpting soft chiaroscuro across her face and shoulder, authentic matte skin texture",
+    ],
+  },
+  {
+    id: "land_12",
+    modelId: "qwen-image-2.1-turbo",
+    file: "land_12_anime_sky_station.webp",
+    width: 1344,
+    height: 768,
+    prompts: [
+      "纯正2D日系手绘赛璐璐剧场版动画电影剧照，夏末阳光明媚的海滨轻轨天桥与旧车站，远方是波光粼粼的蔚蓝大海，清澈碧蓝高空中翻涌着洁白明亮的巨大积雨云，暖金色午后日光在混凝土台阶与铁轨上投下干净利落的赛璐璐阴影，细腻手绘背景美术质感，无3D渲染感",
+    ],
+  },
+  {
+    id: "land_13",
+    modelId: "flux3-klein",
+    file: "land_13_jewelry_macro.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Luxury commercial high-jewelry macro still-life photography, a sculptural brushed 18k champagne gold open cuff bracelet set with a single rectangular faceted deep forest-green emerald resting on pale fluted travertine marble, crisp morning sunbeam casting delicate golden light caustics across the stone, ultra-clean architectural minimalism, magazine editorial lighting",
+    ],
+  },
+  {
+    id: "land_14",
+    modelId: "minimax-h3-image",
+    file: "land_14_rain_alley_cinema.webp",
+    width: 1344,
+    height: 756,
+    prompts: [
+      "Atmospheric 35mm anamorphic night cinema film still, quiet rain-slicked East Asian cobblestone backstreet at dusk, warm amber tungsten glow spilling from a small wooden lantern eatery doorway contrasting with cool misty teal-blue rain reflections shimmering on wet asphalt, gentle steam rising, Kodak Vision3 500T film grain",
+    ],
+  },
+  {
+    id: "land_15",
+    modelId: "z-image-turbo",
+    file: "land_15_desert_monolith.webp",
+    width: 896,
+    height: 1195,
+    prompts: [
+      "Minimalist sculptural desert architecture photographed on medium-format film at twilight, a monumental monolithic pale terracotta sandstone concrete archway rising from smooth wind-rippled ochre sand dunes, framing an open expanse of serene cool turquoise-indigo dusk sky, quiet architectural light geometry",
+    ],
+  },
+  {
+    id: "land_16",
+    modelId: "qwen-image-2.1-turbo",
+    file: "land_16_botanical_magazine.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "独立艺术植物志杂志封面平面设计实拍，浅米白棉纸纹理底色，一朵盛开的纯白山茶花与深绿光泽叶片旁静置一块透明光学玻璃三棱镜并折射出极细微清透的光谱光斑，上方居中优雅黑色高对比衬线英文字体排版「FLORA」，下方小字「ISSUE 09 · BOTANICAL ARCHIVE」，自然散射柔和日光，瑞士与日式极简编辑美学",
+    ],
+  },
 ];
 
 function normalizePromptKey(prompt: string): string {

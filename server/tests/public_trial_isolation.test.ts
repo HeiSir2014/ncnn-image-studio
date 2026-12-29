@@ -439,7 +439,8 @@ describe("Public Trial Gateway E2E HTTP Security Verification", () => {
       expect(rootHtml).toContain("G-TEST123456");
       expect(rootHtml).toContain("0123456789abcdef0123456789abcdef");
       expect(rootHtml).toContain("/assets/logo-sm.webp");
-      expect(rootHtml).toContain("/showcase/hero_cinema.webp");
+      expect(rootHtml).toContain("/showcase/land_05_cinema_train.webp");
+      expect(rootHtml).toContain("/showcase/land_16_botanical_magazine.webp");
       expect(rootHtml).toContain("/workbench");
       expect(rootHtml).not.toContain("/ui-v2/");
       expect(rootHtml).not.toContain("/api/cluster/workers");
