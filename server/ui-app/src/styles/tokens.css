@@ -1082,6 +1082,74 @@ input[type="range"].studio-video-range::-moz-range-thumb {
   animation: studio-hovercard-in 140ms var(--ease-tactile);
 }
 
+/* Repeated per-row copy affordance (modern-web-guidance: copy-button) */
+.log-row-copy-btn {
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-panel);
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .log-row-copy-btn {
+    opacity: 0;
+    transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+
+  .log-row:hover .log-row-copy-btn,
+  .log-row:focus-within .log-row-copy-btn,
+  .log-row-copy-btn:focus-visible,
+  .log-row-copy-btn[data-copied],
+  .log-row-copy-btn[data-failed] {
+    opacity: 1;
+  }
+
+  .log-row-copy-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--ink-primary);
+  }
+}
+
+.log-row-copy-btn[data-copied] {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.log-row-copy-btn[data-failed] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Toolbar accessible pressed state bound to ARIA attribute */
+.log-toolbar-btn {
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+}
+
+.log-toolbar-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.log-toolbar-btn.log-level-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.log-toolbar-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

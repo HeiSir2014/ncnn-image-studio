@@ -260,7 +260,7 @@ export class RotatingLogger {
     }
     try {
       const st = fs.statSync(this.currentFilePath);
-      const maxReadBytes = 256 * 1024;
+      const maxReadBytes = Math.max(256 * 1024, Math.min(2 * 1024 * 1024, clamped * 512));
       const startOffset = Math.max(0, st.size - maxReadBytes);
       const readLen = st.size - startOffset;
       const buf = Buffer.alloc(readLen);
@@ -286,9 +286,10 @@ export class RotatingLogger {
           if (safeMinLevel && LEVEL_RANK[lvl] < LEVEL_RANK[safeMinLevel]) continue;
           const tsStr = m[1];
           const tsMs = Date.parse(tsStr.replace(" ", "T"));
+          const safeTsMs = Number.isFinite(tsMs) ? tsMs : 0;
           items.push({
-            ts: tsStr,
-            tsMs: Number.isFinite(tsMs) ? tsMs : 0,
+            ts: safeTsMs > 0 ? formatLocalTimestamp(new Date(safeTsMs)) : tsStr,
+            tsMs: safeTsMs,
             level: lvl,
             source: m[3] as LogRecord["source"],
             tag: m[4],
