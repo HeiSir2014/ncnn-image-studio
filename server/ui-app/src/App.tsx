@@ -309,7 +309,7 @@ export function App() {
        * ===================================================================== */}
       <aside
         aria-label="主侧边导航"
-        className={`hidden shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] transition-[width] duration-150 lg:flex ${
+        className={`hidden shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-[width] duration-150 lg:flex ${
           collapsed ? "w-16" : "w-56"
         }`}
       >

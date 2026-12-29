@@ -376,23 +376,23 @@ export function renderPublicShareHtml(opts: {
   <style>
     :root {
       color-scheme: light dark;
-      --bg-canvas: light-dark(#f6f6f4, #0d0e10);
-      --bg-panel: light-dark(#ffffff, #141518);
-      --bg-surface: light-dark(#efefec, #1b1d21);
-      --bg-hover: light-dark(#e6e6e2, #2a2e36);
-      --border-hairline: light-dark(rgba(17, 18, 20, 0.085), rgba(255, 255, 255, 0.085));
-      --border-strong: light-dark(rgba(17, 18, 20, 0.16), rgba(255, 255, 255, 0.16));
-      --specular-top: light-dark(rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.07));
-      --ink-primary: light-dark(#111214, #f4f4f5);
-      --ink-secondary: light-dark(#52545c, #a1a5b0);
-      --ink-muted: light-dark(#767982, #727681);
-      --cta-bg: light-dark(#141518, #f4f4f5);
-      --cta-bg-hover: light-dark(#27292f, #ffffff);
-      --cta-ink: light-dark(#ffffff, #0d0e10);
+      --bg-canvas: light-dark(#ffffff, #090a0d);
+      --bg-panel: light-dark(#ffffff, #111317);
+      --bg-surface: light-dark(#f8f9fb, #171a21);
+      --bg-hover: light-dark(#f1f3f6, #242936);
+      --border-hairline: light-dark(rgba(15, 23, 42, 0.075), rgba(255, 255, 255, 0.085));
+      --border-strong: light-dark(rgba(15, 23, 42, 0.14), rgba(255, 255, 255, 0.16));
+      --specular-top: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.07));
+      --ink-primary: light-dark(#0f172a, #f4f5f7);
+      --ink-secondary: light-dark(#4b5563, #a1a7b3);
+      --ink-muted: light-dark(#6b7280, #707785);
+      --cta-bg: light-dark(#111318, #f4f5f7);
+      --cta-bg-hover: light-dark(#242830, #ffffff);
+      --cta-ink: light-dark(#ffffff, #090a0d);
       --accent: light-dark(#2563eb, #3b82f6);
       --accent-hover: light-dark(#1d4ed8, #60a5fa);
-      --accent-soft: light-dark(rgba(37, 99, 235, 0.095), rgba(59, 130, 246, 0.16));
-      --accent-border: light-dark(rgba(37, 99, 235, 0.28), rgba(59, 130, 246, 0.42));
+      --accent-soft: light-dark(rgba(37, 99, 235, 0.085), rgba(59, 130, 246, 0.16));
+      --accent-border: light-dark(rgba(37, 99, 235, 0.25), rgba(59, 130, 246, 0.42));
       &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
       &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
     }

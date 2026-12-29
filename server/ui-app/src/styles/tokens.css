@@ -36,63 +36,63 @@
 :root {
   color-scheme: light dark;
 
-  /* Calibrated Neutral Surfaces (Archival Paper / Machined Graphite) */
-  --bg-canvas: light-dark(#f6f6f4, #0d0e10);
-  --bg-panel: light-dark(#ffffff, #141518);
-  --bg-surface: light-dark(#efefec, #1b1d21);
-  --bg-elevated: light-dark(#ffffff, #22252b);
-  --bg-hover: light-dark(#e6e6e2, #2a2e36);
-  --bg-stage: light-dark(#e9e9e5, #08090b);
+  /* Crisp Luminous Porcelain Light / Satin Obsidian Dark */
+  --bg-canvas: light-dark(#ffffff, #090a0d);
+  --bg-panel: light-dark(#ffffff, #111317);
+  --bg-surface: light-dark(#f8f9fb, #171a21);
+  --bg-elevated: light-dark(#ffffff, #1d212b);
+  --bg-hover: light-dark(#f1f3f6, #242936);
+  --bg-stage: light-dark(#f5f6f8, #060709);
 
   /* Crisp Hairline Borders & Specular Highlights */
-  --border-hairline: light-dark(rgba(17, 18, 20, 0.085), rgba(255, 255, 255, 0.085));
-  --border-strong: light-dark(rgba(17, 18, 20, 0.16), rgba(255, 255, 255, 0.16));
-  --border-control: light-dark(rgba(17, 18, 20, 0.13), rgba(255, 255, 255, 0.12));
-  --specular-top: light-dark(rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.07));
+  --border-hairline: light-dark(rgba(15, 23, 42, 0.075), rgba(255, 255, 255, 0.085));
+  --border-strong: light-dark(rgba(15, 23, 42, 0.14), rgba(255, 255, 255, 0.16));
+  --border-control: light-dark(rgba(15, 23, 42, 0.115), rgba(255, 255, 255, 0.12));
+  --specular-top: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.07));
 
   /* Neutral High-Contrast Typography */
-  --ink-primary: light-dark(#111214, #f4f4f5);
-  --ink-secondary: light-dark(#52545c, #a1a5b0);
-  --ink-muted: light-dark(#767982, #727681);
+  --ink-primary: light-dark(#0f172a, #f4f5f7);
+  --ink-secondary: light-dark(#4b5563, #a1a7b3);
+  --ink-muted: light-dark(#6b7280, #707785);
 
-  /* Signature Primary CTA (High-Contrast Obsidian / Alabaster) */
-  --cta-bg: light-dark(#141518, #f4f4f5);
-  --cta-bg-hover: light-dark(#27292f, #ffffff);
-  --cta-ink: light-dark(#ffffff, #0d0e10);
+  /* Signature Primary CTA (High-Contrast Obsidian / Luminous White) */
+  --cta-bg: light-dark(#111318, #f4f5f7);
+  --cta-bg-hover: light-dark(#242830, #ffffff);
+  --cta-ink: light-dark(#ffffff, #090a0d);
 
   /* Precision Optical Cobalt Accent (AA+ contrast against white text in both modes) */
   --accent: light-dark(#2563eb, #3b82f6);
   --accent-hover: light-dark(#1d4ed8, #60a5fa);
-  --accent-soft: light-dark(rgba(37, 99, 235, 0.095), rgba(59, 130, 246, 0.16));
-  --accent-border: light-dark(rgba(37, 99, 235, 0.28), rgba(59, 130, 246, 0.42));
+  --accent-soft: light-dark(rgba(37, 99, 235, 0.085), rgba(59, 130, 246, 0.16));
+  --accent-border: light-dark(rgba(37, 99, 235, 0.25), rgba(59, 130, 246, 0.42));
 
   /* Semantic Status Tokens */
   --ok: light-dark(#059669, #10b981);
-  --ok-soft: light-dark(rgba(5, 150, 105, 0.11), rgba(16, 185, 129, 0.16));
+  --ok-soft: light-dark(rgba(5, 150, 105, 0.1), rgba(16, 185, 129, 0.16));
   --warn: light-dark(#d97706, #f59e0b);
-  --warn-soft: light-dark(rgba(217, 119, 6, 0.11), rgba(245, 158, 11, 0.16));
+  --warn-soft: light-dark(rgba(217, 119, 6, 0.1), rgba(245, 158, 11, 0.16));
   --danger: light-dark(#dc2626, #f43f5e);
-  --danger-soft: light-dark(rgba(220, 38, 38, 0.1), rgba(244, 63, 94, 0.16));
+  --danger-soft: light-dark(rgba(220, 38, 38, 0.09), rgba(244, 63, 94, 0.16));
 
   /* Tactile Elevation & Depth */
   --shadow-control: light-dark(
-    0 1px 2px rgba(17, 18, 20, 0.05),
+    0 1px 2px rgba(15, 23, 42, 0.045),
     0 1px 2px rgba(0, 0, 0, 0.35)
   );
   --shadow-control-hover: light-dark(
-    0 2px 6px rgba(17, 18, 20, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.075),
     0 3px 10px rgba(0, 0, 0, 0.45)
   );
   --shadow-segmented-active: light-dark(
-    0 1px 3px rgba(17, 18, 20, 0.10),
+    0 1px 3px rgba(15, 23, 42, 0.09),
     0 1px 4px rgba(0, 0, 0, 0.48)
   );
   --shadow-floating: light-dark(
-    0 18px 48px rgba(17, 18, 20, 0.14),
+    0 20px 52px rgba(15, 23, 42, 0.12),
     0 24px 64px rgba(0, 0, 0, 0.58)
   );
   --inset-well: light-dark(
-    inset 0 1px 2px rgba(17, 18, 20, 0.045),
+    inset 0 1px 2px rgba(15, 23, 42, 0.03),
     inset 0 1px 2px rgba(0, 0, 0, 0.32)
   );
 
