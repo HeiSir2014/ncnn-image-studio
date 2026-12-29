@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 interface ModalDialogProps {
@@ -26,6 +26,7 @@ export function ModalDialog({
   children,
 }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const pointerDownOnBackdrop = useRef(false);
 
   const supportsClosedBy =
@@ -62,6 +63,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className={widthClass}
       onPointerDown={(e) => {
         if (supportsClosedBy || !ref.current) return;
@@ -78,7 +80,7 @@ export function ModalDialog({
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
+          <h2 id={titleId} className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
           {subtitle && <p className="truncate text-xs text-[var(--ink-secondary)]">{subtitle}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">

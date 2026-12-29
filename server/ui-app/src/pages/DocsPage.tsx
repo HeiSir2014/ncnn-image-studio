@@ -114,6 +114,16 @@ export function DocsPage() {
     "response_format": "url"
   }'`;
 
+  const hasPublicTrial = Boolean(
+    (typeof __PUBLIC_BUILD__ !== "undefined" && __PUBLIC_BUILD__) ||
+      ((specQuery.data?.paths as Record<string, unknown> | undefined)?.["/v1/trial/register"])
+  );
+
+  const agentTrialSnippet = `# 1. 获取 PoW 挑战（免 API Key）
+# 2. 计算 SHA-256(salt + ":" + nonce) 满足 difficulty_bits 个前导 0 位
+# 3. 提交 POST /v1/trial/register 领取临时 sk-trial-... Key
+curl -s ${origin}/llms.txt`;
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto max-w-5xl space-y-5">
@@ -123,19 +133,52 @@ export function DocsPage() {
             <div>
               <h1 className="text-sm font-semibold text-[var(--ink-primary)]">OpenAPI 3.1 开发者文档与 Agent 接入指南</h1>
               <p className="text-xs text-[var(--ink-secondary)]">
-                OpenAI Images 兼容接口 + LoRA 选型指南 + Kandinsky-SR ×1/×2/×4 + H3 音画视频 + Qwen3-TTS。
+                OpenAI Images 兼容接口 + LoRA 选型指南 + Kandinsky-SR ×1/×2 + H3 音画视频 + Qwen3-TTS。
               </p>
             </div>
           </div>
-          <a
-            href="/openapi.json"
-            download="openapi.json"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            导出 OpenAPI JSON
-          </a>
+          <div className="flex items-center gap-2">
+            {hasPublicTrial && (
+              <a
+                href="/llms.txt"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+              >
+                查看 llms.txt
+              </a>
+            )}
+            <a
+              href="/openapi.json"
+              download="openapi.json"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出 OpenAPI JSON
+            </a>
+          </div>
         </div>
+
+        {hasPublicTrial && (
+          <section className="space-y-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/40 p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--ink-primary)]">
+                AI Agent 免 API Key 公开试用注册（PoW 防刷 · 严格租户隔离）
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText("agent-trial", agentTrialSnippet)}
+                className="inline-flex items-center gap-1 rounded border border-[var(--accent-border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white"
+              >
+                {copiedId === "agent-trial" ? <Check className="h-3 w-3 text-[var(--ok)]" /> : <Copy className="h-3 w-3" />}
+                复制
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-stage)] p-3 font-mono-num text-[11px] leading-relaxed text-[var(--ink-primary)]">
+              {agentTrialSnippet}
+            </pre>
+          </section>
+        )}
 
         {/* Quick Start cURL */}
         <section className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4">

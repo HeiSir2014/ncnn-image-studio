@@ -29,6 +29,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { adminApi } from "./api/adminApi";
 import { api, resolveMediaUrl, setUnauthorizedHandler } from "./api/client";
 import { AuthGate } from "./components/AuthGate";
 import { CommandPalette } from "./components/CommandPalette";
@@ -37,6 +38,7 @@ import { FloatingDirector } from "./components/FloatingDirector";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ToastViewport } from "./components/ToastViewport";
 import { lazyWithRetry } from "./lib/chunkRecovery";
+import { getBrandName } from "./lib/analytics";
 import { useColorScheme } from "./lib/theme";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { useMatrixStore } from "./stores/matrixStore";
@@ -73,6 +75,7 @@ interface SidebarNavItem {
 }
 
 export function App() {
+  const brandName = getBrandName();
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
   const queue = useQueueStore();
@@ -92,7 +95,7 @@ export function App() {
     if (unloadingVram) return;
     setUnloadingVram(true);
     try {
-      await api.unloadVram();
+      await adminApi.unloadVram();
       void qc.invalidateQueries({ queryKey: ["health"] });
       showToast("已通知节点释放显存 (VRAM)", "ok");
     } catch (err) {
@@ -186,7 +189,7 @@ export function App() {
   if (authQuery.isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-[var(--bg-canvas)] text-xs text-[var(--ink-muted)]">
-        正在连接 NCNN Image Studio…
+        正在连接 {brandName}…
       </div>
     );
   }
@@ -312,14 +315,14 @@ export function App() {
           <button
             type="button"
             onClick={() => wb.setRoute("workbench")}
-            title={collapsed ? "NCNN Studio · 返回工作台" : undefined}
+            title={collapsed ? `${brandName} · 返回工作台` : undefined}
             className="flex min-w-0 items-center gap-2 rounded-lg py-1 text-left hover:opacity-90"
           >
-            <img src="/assets/logo.png" alt="NCNN Studio" className="h-7 w-7 shrink-0 rounded-lg object-contain" />
+            <img src="/assets/logo-sm.webp" alt={brandName} className="h-7 w-7 shrink-0 rounded-lg object-contain" />
             {!collapsed && (
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)]">
-                  NCNN Studio
+                  {brandName}
                 </div>
               </div>
             )}
@@ -565,7 +568,7 @@ export function App() {
             onClick={() => wb.setRoute("workbench")}
             className="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 text-left hover:opacity-90"
           >
-            <img src="/assets/logo.png" alt="NCNN Studio" className="h-7 w-7 shrink-0 rounded-lg object-contain" />
+            <img src="/assets/logo-sm.webp" alt={brandName} className="h-7 w-7 shrink-0 rounded-lg object-contain" />
             <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)]">
               {activeRouteLabel}
             </span>

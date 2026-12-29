@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build && vite build --config vite.public.config.ts"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",

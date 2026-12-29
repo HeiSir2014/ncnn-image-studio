@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Keyboard, Moon, Save, Settings, Sun, Monitor, Trash2 } from "lucide-react";
-import { api } from "../api/client";
+import { adminApi } from "../api/adminApi";
 import { useColorScheme, type ColorSchemePref } from "../lib/theme";
 import { showToast } from "../stores/toastStore";
 
@@ -11,7 +11,7 @@ export function SettingsPage() {
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
-    queryFn: () => api.getSettings(),
+    queryFn: () => adminApi.getSettings(),
   });
 
   const [apiKey, setApiKey] = useState("");
@@ -28,7 +28,7 @@ export function SettingsPage() {
 
   const saveMut = useMutation({
     mutationFn: (clearKey?: boolean) =>
-      api.saveSettings({
+      adminApi.saveSettings({
         apiKey: clearKey ? undefined : apiKey.trim() || undefined,
         clearApiKey: clearKey || undefined,
         baseUrl: baseUrl.trim() || undefined,

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { resolveModelPreset, type ModelPreset, type ServerConfig } from "../config";
 import type { HistoryItemMeta, HistoryStore } from "../history";
+import { sanitizeBackendTag } from "../history";
+import { sanitizePublicError } from "../trial";
 import type { RotatingLogger } from "../logger";
 import { getKnownLoraMeta, isInternalLora, supportsRuntimeStyleLora } from "../lora_catalog";
 import { autoFormatIdeogramPromptIfNeeded } from "../optimizer";
@@ -216,6 +218,55 @@ interface StreamJobParams {
   runUpscale?: UpscaleRunner | null;
 }
 
+function validateTrialImageRequest(
+  cfg: ServerConfig,
+  preset: ModelPreset,
+  opts: {
+    width: number;
+    height: number;
+    steps: number | undefined;
+    batch: number;
+    refCount: number;
+    srScale?: UpscaleScale;
+  }
+): string | null {
+  if (cfg.requestScope?.role !== "trial") return null;
+  if (cfg.trialAllowedModels.length > 0) {
+    const allowed = cfg.trialAllowedModels.some(
+      (m) => m.trim().toLowerCase() === preset.id.trim().toLowerCase()
+    );
+    if (!allowed) {
+      return `Model '${preset.id}' is not enabled for public trial. Allowed models: ${cfg.trialAllowedModels.join(", ")}`;
+    }
+  }
+  if (opts.batch > 1) {
+    return "Public trial supports batch size n=1 only.";
+  }
+  if (opts.width * opts.height > cfg.trialMaxImagePixels) {
+    return `Requested resolution ${opts.width}x${opts.height} exceeds public trial limit (${cfg.trialMaxImagePixels} pixels, up to 1K).`;
+  }
+  if (opts.steps !== undefined && opts.steps > preset.defaultSteps) {
+    return `Requested steps=${opts.steps} exceeds public trial limit for '${preset.id}' (max ${preset.defaultSteps}).`;
+  }
+  if (opts.refCount > cfg.trialMaxRefImages) {
+    return `Public trial supports up to ${cfg.trialMaxRefImages} reference images per request.`;
+  }
+  if (opts.srScale && opts.srScale > 2) {
+    return "Public trial supports super-resolution up to 2x (sr_scale <= 2).";
+  }
+  return null;
+}
+
+function exposeBackend(cfg: ServerConfig, rawBackend: string): string {
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
+  return isAdmin ? rawBackend : sanitizeBackendTag(rawBackend);
+}
+
+function exposeError(cfg: ServerConfig, rawMessage: string): string {
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
+  return isAdmin ? rawMessage : sanitizePublicError(rawMessage);
+}
+
 function createStreamingImageResponse(params: StreamJobParams): Response {
   const {
     engine,
@@ -416,9 +467,10 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           loraScale: cleanLora ? baseOptions.loraScale : undefined,
           srScale,
           srCreativity: srScale ? srCreativity : undefined,
-          backend: itemBackend,
+          backend: exposeBackend(cfg, itemBackend),
         });
         const fileName = url.slice(url.lastIndexOf("/") + 1);
+        cfg.requestScope?.registerMedia?.("static", fileName);
         if (img.thumbData && img.thumbData.byteLength > 0) {
           sharedThumbnailEngine.savePrecomputedThumb(
             cfg.staticDir,
@@ -454,7 +506,7 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           history_id: jobId,
           usage: {
             timings_ms: itemTimings,
-            backend: itemBackend,
+            backend: exposeBackend(cfg, itemBackend),
           },
         };
         if (responseFormat === "url") {
@@ -502,8 +554,10 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
           if (savedFileNames.length > 0) {
             history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
+            cfg.requestScope?.trialPermit?.commit();
           } else {
             history.failJob(jobId, "Cancelled by client");
+            cfg.requestScope?.trialPermit?.refund();
           }
           logger?.info("http", "stream job cancelled by client", {
             jobId,
@@ -520,6 +574,7 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
             savedItems,
             srScale ? { width: finalWidth, height: finalHeight, backend: backendName } : undefined
           );
+          cfg.requestScope?.trialPermit?.commit();
           const totalWallMs = Math.round(performance.now() - jobStart);
           safeEnqueue(
             formatEvent("done", {
@@ -529,7 +584,7 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
               total_wall_ms: totalWallMs,
               usage: {
                 timings_ms: accTimings,
-                backend: backendName,
+                backend: exposeBackend(cfg, backendName),
               },
             })
           );
@@ -546,8 +601,10 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           const workerIdFromBackend = extractWorkerIdFromBackend(backendName);
           if (savedFileNames.length > 0) {
             history.completeJob(jobId, savedFileNames, accTimings, workerIdFromBackend, savedItems);
+            cfg.requestScope?.trialPermit?.commit();
           } else {
             history.failJob(jobId, "Cancelled by client");
+            cfg.requestScope?.trialPermit?.refund();
           }
           logger?.info("http", "stream job aborted mid-inference", {
             jobId,
@@ -556,12 +613,13 @@ function createStreamingImageResponse(params: StreamJobParams): Response {
           });
         } else {
           history.failJob(jobId, msg);
+          cfg.requestScope?.trialPermit?.refund();
           logger?.error("http", "stream job failed", { jobId, error: msg });
           safeEnqueue(
             formatEvent("error", {
               type: "error",
               history_id: jobId,
-              error: { message: msg, type: "internal_error" },
+              error: { message: exposeError(cfg, msg), type: "internal_error" },
             })
           );
         }
@@ -662,7 +720,8 @@ export async function handleOpenAIGenerations(
     for (const rawId of body.asset_ids) {
       const id = typeof rawId === "string" ? rawId.trim() : "";
       if (!id) continue;
-      const asset = history.getStudioAsset(id);
+      const assetOwner = cfg.requestScope && !cfg.requestScope.isAdmin ? cfg.requestScope.ownerId : undefined;
+      const asset = history.getStudioAsset(id, assetOwner);
       if (!asset) {
         return errorResponse(`Studio asset not found: '${id}'`, 400, "invalid_request_error");
       }
@@ -708,6 +767,7 @@ export async function handleOpenAIGenerations(
             staticDir: cfg.staticDir,
             dataDir: cfg.dataDir,
             publicBaseUrl: cfg.publicBaseUrl,
+            canAccessStaticFile: cfg.requestScope?.canAccessMedia,
           })
         );
       }
@@ -719,6 +779,7 @@ export async function handleOpenAIGenerations(
           staticDir: cfg.staticDir,
           dataDir: cfg.dataDir,
           publicBaseUrl: cfg.publicBaseUrl,
+          canAccessStaticFile: cfg.requestScope?.canAccessMedia,
         });
       }
     } catch (e) {
@@ -805,19 +866,8 @@ export async function handleOpenAIGenerations(
     }
     const effectiveNegPrompt = preset.family === "ideogram" ? undefined : body.negative_prompt;
 
+    const ownerId = cfg.requestScope?.ownerId ?? "admin";
     const source = req.headers.get("x-client-source") === "studio" ? "studio" : isEdit ? "openai_edit" : "openai_gen";
-    const refFiles = isEdit ? history.saveRefBuffers(refBuffers) : [];
-    let localControlImagePath: string | undefined;
-    if (controlBuffer) {
-      const savedCtrl = history.saveRefBuffers([controlBuffer]);
-      if (savedCtrl[0]) {
-        refFiles.push(savedCtrl[0]);
-        if (cfg.role !== "gateway") {
-          localControlImagePath = `${cfg.staticDir}/refs/${savedCtrl[0]}`;
-        }
-      }
-    }
-    const resolvedSeed = resolveBaseSeed(seedVal);
     let srScale: UpscaleScale | undefined;
     let srCreativity: number | undefined;
     if (body.sr_scale !== undefined && body.sr_scale !== null && Number(body.sr_scale) !== 0) {
@@ -831,13 +881,36 @@ export async function handleOpenAIGenerations(
         return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
       }
     }
+    const trialErr = validateTrialImageRequest(cfg, preset, {
+      width,
+      height,
+      steps,
+      batch: n,
+      refCount: refBuffers.length,
+      srScale,
+    });
+    if (trialErr) {
+      return errorResponse(trialErr, 403, "trial_policy_error");
+    }
+    const refFiles = isEdit ? history.saveRefBuffers(refBuffers, ownerId) : [];
+    let localControlImagePath: string | undefined;
+    if (controlBuffer) {
+      const savedCtrl = history.saveRefBuffers([controlBuffer], ownerId);
+      if (savedCtrl[0]) {
+        refFiles.push(savedCtrl[0]);
+        if (cfg.role !== "gateway") {
+          localControlImagePath = `${cfg.staticDir}/refs/${savedCtrl[0]}`;
+        }
+      }
+    }
+    const resolvedSeed = resolveBaseSeed(seedVal);
     let inferredParentId = typeof body.parent_id === "string" && body.parent_id.trim() ? body.parent_id.trim() : undefined;
     if (!inferredParentId && rawRefInputs.length > 0) {
       for (const refInput of rawRefInputs) {
         const m = refInput.match(/\/files\/([^/?#]+)$/);
         if (m) {
           const found = history.findByOutputFile(m[1]);
-          if (found) {
+          if (found && (cfg.requestScope?.isAdmin !== false || found.ownerId === ownerId)) {
             inferredParentId = found.id;
             break;
           }
@@ -845,6 +918,7 @@ export async function handleOpenAIGenerations(
       }
     }
     const jobId = history.startJob({
+      ownerId,
       parentId: inferredParentId,
       source,
       model: preset.id,
@@ -1005,10 +1079,11 @@ export async function handleOpenAIGenerations(
         loraScale: cleanGenLora ? loraScale : undefined,
         srScale,
         srCreativity: srScale ? srCreativity : undefined,
-        backend: it.backend,
+        backend: exposeBackend(cfg, it.backend),
       })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    for (const f of savedFileNames) cfg.requestScope?.registerMedia?.("static", f);
     batchRun.items.forEach((it, idx) => {
       const fname = savedFileNames[idx];
       if (fname && it.image.thumbData && it.image.thumbData.byteLength > 0) {
@@ -1054,7 +1129,7 @@ export async function handleOpenAIGenerations(
         seed: it.seed,
         elapsed_ms: Math.round(it.timings.totalMs),
         timings_ms: it.timings,
-        backend: it.backend,
+        backend: exposeBackend(cfg, it.backend),
         revised_prompt: body.prompt,
       };
       if (responseFormat === "url") {
@@ -1063,6 +1138,8 @@ export async function handleOpenAIGenerations(
       return { b64_json: it.image.data.toString("base64"), ...common };
     });
 
+    cfg.requestScope?.trialPermit?.commit();
+    const exposedBatchBackend = exposeBackend(cfg, batchRun.backend);
     return jsonResponse(
       {
         created: Math.floor(Date.now() / 1000),
@@ -1070,13 +1147,13 @@ export async function handleOpenAIGenerations(
         usage: {
           timings_ms: batchRun.accTimings,
           total_wall_ms: wallMs,
-          backend: batchRun.backend,
+          backend: exposedBatchBackend,
         },
       },
       200,
       {
         "X-Inference-Total-Ms": String(Math.round(batchRun.accTimings.totalMs)),
-        "X-Inference-Backend": batchRun.backend,
+        "X-Inference-Backend": exposedBatchBackend,
         "X-History-Id": jobId,
       }
     );
@@ -1130,6 +1207,7 @@ export async function handleOpenAIEdits(
             staticDir: cfg.staticDir,
             dataDir: cfg.dataDir,
             publicBaseUrl: cfg.publicBaseUrl,
+            canAccessStaticFile: cfg.requestScope?.canAccessMedia,
           })
         );
       } catch (e) {
@@ -1150,6 +1228,7 @@ export async function handleOpenAIEdits(
         staticDir: cfg.staticDir,
         dataDir: cfg.dataDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
     } catch (e) {
       return errorResponse(e instanceof Error ? e.message : String(e), 400);
@@ -1257,18 +1336,7 @@ export async function handleOpenAIEdits(
       }
     }
 
-    const refFiles = refBuffers.length > 0 ? history.saveRefBuffers(refBuffers) : [];
-    let localControlImagePath: string | undefined;
-    if (controlBuffer) {
-      const savedCtrl = history.saveRefBuffers([controlBuffer]);
-      if (savedCtrl[0]) {
-        refFiles.push(savedCtrl[0]);
-        if (cfg.role !== "gateway") {
-          localControlImagePath = `${cfg.staticDir}/refs/${savedCtrl[0]}`;
-        }
-      }
-    }
-    const resolvedEditSeed = resolveBaseSeed(seedVal);
+    const ownerId = cfg.requestScope?.ownerId ?? "admin";
     let srScale: UpscaleScale | undefined;
     let srCreativity: number | undefined;
     const rawSrScale = form.get("sr_scale");
@@ -1283,6 +1351,30 @@ export async function handleOpenAIEdits(
         return errorResponse("Kandinsky-SR upscale requested (sr_scale), but no SR worker is online", 503, "service_unavailable");
       }
     }
+    const trialEditErr = validateTrialImageRequest(cfg, preset, {
+      width,
+      height,
+      steps,
+      batch: n,
+      refCount: refBuffers.length,
+      srScale,
+    });
+    if (trialEditErr) {
+      return errorResponse(trialEditErr, 403, "trial_policy_error");
+    }
+
+    const refFiles = refBuffers.length > 0 ? history.saveRefBuffers(refBuffers, ownerId) : [];
+    let localControlImagePath: string | undefined;
+    if (controlBuffer) {
+      const savedCtrl = history.saveRefBuffers([controlBuffer], ownerId);
+      if (savedCtrl[0]) {
+        refFiles.push(savedCtrl[0]);
+        if (cfg.role !== "gateway") {
+          localControlImagePath = `${cfg.staticDir}/refs/${savedCtrl[0]}`;
+        }
+      }
+    }
+    const resolvedEditSeed = resolveBaseSeed(seedVal);
     let inferredEditParentId =
       form.get("parent_id") && String(form.get("parent_id")).trim() ? String(form.get("parent_id")).trim() : undefined;
     if (!inferredEditParentId) {
@@ -1291,7 +1383,7 @@ export async function handleOpenAIEdits(
           const m = entry.match(/\/files\/([^/?#]+)$/);
           if (m) {
             const found = history.findByOutputFile(m[1]);
-            if (found) {
+            if (found && (cfg.requestScope?.isAdmin !== false || found.ownerId === ownerId)) {
               inferredEditParentId = found.id;
               break;
             }
@@ -1300,6 +1392,7 @@ export async function handleOpenAIEdits(
       }
     }
     const jobId = history.startJob({
+      ownerId,
       parentId: inferredEditParentId,
       source: req.headers.get("x-client-source") === "studio" ? "studio" : "openai_edit",
       model: preset.id,
@@ -1460,10 +1553,11 @@ export async function handleOpenAIEdits(
         loraScale: cleanEditLora ? loraScale : undefined,
         srScale,
         srCreativity: srScale ? srCreativity : undefined,
-        backend: it.backend,
+        backend: exposeBackend(cfg, it.backend),
       })
     );
     const savedFileNames = savedUrls.map((u) => u.slice(u.lastIndexOf("/") + 1));
+    for (const f of savedFileNames) cfg.requestScope?.registerMedia?.("static", f);
     batchRun.items.forEach((it, idx) => {
       const fname = savedFileNames[idx];
       if (fname && it.image.thumbData && it.image.thumbData.byteLength > 0) {
@@ -1509,7 +1603,7 @@ export async function handleOpenAIEdits(
         seed: it.seed,
         elapsed_ms: Math.round(it.timings.totalMs),
         timings_ms: it.timings,
-        backend: it.backend,
+        backend: exposeBackend(cfg, it.backend),
       };
       if (responseFormat === "url") {
         return { url: savedUrls[idx], ...common };
@@ -1517,6 +1611,8 @@ export async function handleOpenAIEdits(
       return { b64_json: it.image.data.toString("base64"), ...common };
     });
 
+    cfg.requestScope?.trialPermit?.commit();
+    const exposedEditBackend = exposeBackend(cfg, batchRun.backend);
     return jsonResponse(
       {
         created: Math.floor(Date.now() / 1000),
@@ -1524,13 +1620,13 @@ export async function handleOpenAIEdits(
         usage: {
           timings_ms: batchRun.accTimings,
           total_wall_ms: wallMs,
-          backend: batchRun.backend,
+          backend: exposedEditBackend,
         },
       },
       200,
       {
         "X-Inference-Total-Ms": String(Math.round(batchRun.accTimings.totalMs)),
-        "X-Inference-Backend": batchRun.backend,
+        "X-Inference-Backend": exposedEditBackend,
         "X-History-Id": jobId,
       }
     );

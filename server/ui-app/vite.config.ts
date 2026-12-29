@@ -5,6 +5,9 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "/",
+  define: {
+    __PUBLIC_BUILD__: false,
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

@@ -10,6 +10,7 @@ import {
   Maximize2,
   Paintbrush,
   Scissors,
+  Share2,
   Sparkles,
   Square,
   UserPlus,
@@ -21,6 +22,7 @@ import type { HistoryRecord } from "../api/types";
 import { SmartImage } from "./SmartImage";
 import { SplitCompareStage } from "./SplitCompareStage";
 import { useQueueStore } from "../stores/queueStore";
+import { showToast } from "../stores/toastStore";
 import { selectUpscaleStateForImage, useUpscaleStore } from "../stores/upscaleStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -59,6 +61,22 @@ export function HeroStage({
   const [postOpStatus, setPostOpStatus] = useState<string | null>(null);
   const [postOpError, setPostOpError] = useState<string | null>(null);
   const [srCreativity, setSrCreativity] = useState<number>(4);
+  const [sharing, setSharing] = useState(false);
+
+  const handleShareCurrent = async () => {
+    const recId = activeRecord?.id ?? wb.stage.activeRecordId;
+    if (!recId || sharing) return;
+    setSharing(true);
+    try {
+      const res = await api.createShare(recId, 0);
+      await navigator.clipboard.writeText(res.share_url).catch(() => {});
+      showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3600);
+    } catch (err) {
+      showToast(`生成分享链接失败：${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const isRunning = Boolean(queue.runningId);
 
@@ -561,6 +579,18 @@ export function HeroStage({
               <FileSearch className="h-3 w-3" />
               PNG 信息
             </button>
+            {(activeRecord?.id || wb.stage.activeRecordId) && (
+              <button
+                type="button"
+                disabled={sharing}
+                onClick={() => void handleShareCurrent()}
+                title="生成免登录公开分享页链接（7 天有效，仅公开成品图）"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+              >
+                <Share2 className="h-3 w-3" />
+                {sharing ? "分享中…" : "分享"}
+              </button>
+            )}
             <a
               href={currentUrl}
               download

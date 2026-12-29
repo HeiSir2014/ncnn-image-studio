@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("color-scheme");
+        var val = saved === "dark" || saved === "light" ? saved : "light dark";
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.setAttribute("content", val);
+      } catch (e) {
+        /* ignore restricted storage */
+      }
+    })();
+  </script>
+  <title>{{BRAND_NAME}} — {{BRAND_TAGLINE}}</title>
+  <meta
+    name="description"
+    content="{{BRAND_NAME}}：{{BRAND_TAGLINE}}。汇集多模型 AI 生图、音画视频、分镜导演、语音合成与智能抠图，免登录即享隔离试用与 AI Agent 开放接口。"
+  />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <link rel="preload" as="image" href="/showcase/hero_cinema.webp" fetchpriority="high" />
+  <!--__STUDIO_RUNTIME_CONFIG__-->
+  <style>
+    :root {
+      color-scheme: light dark;
+
+      --bg-canvas: light-dark(#f5f7fb, #0b0d12);
+      --bg-panel: light-dark(#ffffff, #12151e);
+      --bg-surface: light-dark(#f1f4fa, #181c27);
+      --bg-elevated: light-dark(#ffffff, #1d2230);
+      --bg-hover: light-dark(#e9eef8, #252c3f);
+      --bg-topbar: light-dark(rgba(255, 255, 255, 0.84), rgba(11, 13, 18, 0.80));
+      --bg-composer: light-dark(rgba(255, 255, 255, 0.94), rgba(18, 21, 30, 0.90));
+      --bg-code: light-dark(#f8fafc, #0d1018);
+
+      --border-hairline: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.08));
+      --border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.16));
+
+      --ink-primary: light-dark(#0f172a, #f1f5f9);
+      --ink-secondary: light-dark(#475569, #9aa6be);
+      --ink-muted: light-dark(#64748b, #6f7c95);
+
+      --accent: light-dark(#4f46e5, #6366f1);
+      --accent-hover: light-dark(#4338ca, #7579f7);
+      --accent-ink: #ffffff;
+      --accent-soft: light-dark(rgba(79, 70, 229, 0.09), rgba(99, 102, 241, 0.16));
+      --accent-border: light-dark(rgba(79, 70, 229, 0.28), rgba(99, 102, 241, 0.42));
+
+      --ok: light-dark(#059669, #10b981);
+      --ok-soft: light-dark(rgba(5, 150, 105, 0.11), rgba(16, 185, 129, 0.15));
+
+      --shadow-composer: light-dark(0 24px 64px rgba(15, 23, 42, 0.10), 0 28px 80px rgba(0, 0, 0, 0.55));
+      --shadow-card: light-dark(0 6px 20px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(0, 0, 0, 0.25));
+
+      --hero-img-opacity: 0.44;
+      --hero-scrim-top: rgba(245, 247, 251, 0.42);
+      --hero-scrim-mid: rgba(245, 247, 251, 0.28);
+      --hero-scrim-edge: rgba(245, 247, 251, 0.82);
+      --hero-scrim-bottom: #f5f7fb;
+
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --max-w: 1240px;
+
+      &:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+      }
+
+      &:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
+      }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+        --hero-img-opacity: 0.46;
+        --hero-scrim-top: rgba(11, 13, 18, 0.55);
+        --hero-scrim-mid: rgba(11, 13, 18, 0.28);
+        --hero-scrim-edge: rgba(11, 13, 18, 0.84);
+        --hero-scrim-bottom: #0b0d12;
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      --hero-img-opacity: 0.46;
+      --hero-scrim-top: rgba(11, 13, 18, 0.55);
+      --hero-scrim-mid: rgba(11, 13, 18, 0.28);
+      --hero-scrim-edge: rgba(11, 13, 18, 0.84);
+      --hero-scrim-bottom: #0b0d12;
+    }
+
+    /* Screen-reader only label + CSS-driven theme toggle icons (zero JS flicker) */
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .icon-sun {
+      display: none;
+    }
+
+    .icon-moon {
+      display: inline-flex;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .icon-sun {
+        display: inline-flex;
+      }
+
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .icon-moon {
+        display: none;
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .icon-sun {
+      display: inline-flex;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .icon-moon {
+      display: none;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      accent-color: var(--accent);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Sticky Glass Navigation */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background-color: var(--bg-topbar);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 650;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      color: var(--ink-secondary);
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .nav-links a {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .nav-links a:hover {
+      color: var(--ink-primary);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-panel);
+      color: var(--ink-secondary);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background-color: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-panel);
+      color: var(--ink-primary);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.25;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      background-color: var(--bg-hover);
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+    }
+
+    /* Hero Stage with Embedded Creative Composer */
+    .hero {
+      position: relative;
+      min-height: min(84dvh, 720px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 108px 20px 60px;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .hero-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+    }
+
+    .hero-backdrop img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 22%;
+      opacity: var(--hero-img-opacity);
+      filter: saturate(1.02) contrast(1.04);
+    }
+
+    .hero-scrim {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 78% 68% at 50% 34%, var(--hero-scrim-mid) 0%, var(--hero-scrim-edge) 72%, var(--hero-scrim-bottom) 100%),
+        linear-gradient(to bottom, var(--hero-scrim-top) 0%, var(--hero-scrim-mid) 44%, var(--hero-scrim-bottom) 100%);
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 860px;
+      text-align: center;
+    }
+
+    .hero-title {
+      margin: 0;
+      font-size: clamp(26px, 4.2vw, 50px);
+      font-weight: 650;
+      line-height: 1.2;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+      color: var(--ink-primary);
+    }
+
+    .hero-lead {
+      margin: 14px auto 0;
+      max-width: 620px;
+      font-size: clamp(13px, 1.55vw, 15.5px);
+      color: var(--ink-secondary);
+      line-height: 1.65;
+      text-wrap: pretty;
+    }
+
+    /* Floating Prompt Launcher */
+    .composer {
+      margin: 30px auto 0;
+      max-width: 780px;
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-composer);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      padding: 14px 16px 12px;
+      text-align: left;
+      box-shadow: var(--shadow-composer);
+    }
+
+    .composer-modes {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .mode-tab {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background-color: transparent;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .mode-tab:hover {
+      color: var(--ink-primary);
+      background-color: var(--bg-hover);
+    }
+
+    .mode-tab[aria-pressed="true"] {
+      color: var(--accent);
+      background-color: var(--accent-soft);
+      border-color: var(--accent-border);
+      font-weight: 600;
+    }
+
+    .composer textarea {
+      width: 100%;
+      min-height: 74px;
+      resize: none;
+      border: 0;
+      background-color: transparent;
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 15px;
+      line-height: 1.55;
+      outline: none;
+    }
+
+    .composer textarea::placeholder {
+      color: var(--ink-muted);
+    }
+
+    .composer-footer {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .composer-meta {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 auto;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .composer-meta select {
+      min-width: 0;
+      max-width: 268px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 12px;
+      line-height: 1.3;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+
+    .quota-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .quota-dot {
+      width: 6px;
+      height: 6px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background-color: var(--ok);
+    }
+
+    .idea-chips {
+      margin: 16px auto 0;
+      max-width: 780px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .idea-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-panel);
+      color: var(--ink-secondary);
+      font-size: 12px;
+      line-height: 1.3;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .idea-chip:hover {
+      border-color: var(--border-strong);
+      background-color: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+
+    /* Main Content Sections */
+    .section {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 68px 20px;
+    }
+
+    /* Defer rendering strictly below-the-fold sections to speed up initial paint */
+    .deferred-section {
+      content-visibility: auto;
+      contain-intrinsic-size: auto none auto 560px;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 26px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: clamp(21px, 2.6vw, 30px);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+    }
+
+    .section-sub {
+      margin: 6px 0 0;
+      color: var(--ink-secondary);
+      font-size: 14px;
+      max-width: 640px;
+      text-wrap: pretty;
+    }
+
+    /* Filter Pills */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filter-pill {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-panel);
+      color: var(--ink-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.25;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .filter-pill:hover {
+      color: var(--ink-primary);
+      border-color: var(--border-strong);
+    }
+
+    .filter-pill[aria-pressed="true"] {
+      background-color: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Masonry Inspiration Gallery */
+    .masonry {
+      columns: 3;
+      column-gap: 16px;
+    }
+
+    .shot-card {
+      break-inside: avoid;
+      margin-bottom: 16px;
+      position: relative;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+    }
+
+    .shot-card[hidden] {
+      display: none;
+    }
+
+    .shot-media {
+      position: relative;
+      display: block;
+      width: 100%;
+      background-color: var(--bg-surface);
+    }
+
+    .shot-media img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .shot-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px;
+      background: linear-gradient(
+        to bottom,
+        rgba(9, 9, 11, 0.5) 0%,
+        rgba(9, 9, 11, 0) 36%,
+        rgba(9, 9, 11, 0.08) 60%,
+        rgba(9, 9, 11, 0.86) 100%
+      );
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .shot-card:hover .shot-overlay,
+    .shot-card:focus-within .shot-overlay {
+      opacity: 1;
+    }
+
+    .shot-badge {
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background-color: rgba(9, 9, 11, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f4f4f5;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+    }
+
+    .shot-foot {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .shot-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: #ffffff;
+      line-height: 1.4;
+      min-width: 0;
+    }
+
+    .shot-remix {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 0;
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .shot-remix:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .shot-caption-mobile {
+      display: none;
+      padding: 10px 12px;
+      border-top: 1px solid var(--border-hairline);
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .shot-caption-mobile span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Workshops Grid */
+    .workshop-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .workshop-item {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 20px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .workshop-item:hover {
+      border-color: var(--border-strong);
+      background-color: var(--bg-elevated);
+    }
+
+    .workshop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .workshop-name {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .cost-tag {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.4;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .cost-tag.free {
+      background-color: var(--ok-soft);
+      border-color: transparent;
+      color: var(--ok);
+    }
+
+    .workshop-desc {
+      margin: 8px 0 0;
+      color: var(--ink-secondary);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .workshop-go {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    /* Dual Access Band */
+    .dual-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .access-panel {
+      padding: 28px;
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .access-panel.featured {
+      border-color: var(--accent-border);
+      background: linear-gradient(180deg, var(--accent-soft) 0%, var(--bg-panel) 50%);
+    }
+
+    .access-panel h3 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .access-panel p {
+      margin: 0;
+      color: var(--ink-secondary);
+      font-size: 13px;
+    }
+
+    .spec-list {
+      list-style: none;
+      margin: 18px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--ink-primary);
+    }
+
+    .spec-list li {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .spec-list li:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .spec-key {
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .spec-val {
+      text-align: right;
+      min-width: 0;
+    }
+
+    .code-box {
+      margin-top: 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-code);
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--ink-primary);
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .panel-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border-hairline);
+      padding: 32px 20px 44px;
+      color: var(--ink-muted);
+      font-size: 12px;
+    }
+
+    .footer-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      white-space: nowrap;
+    }
+
+    .footer-links a:hover {
+      color: var(--ink-primary);
+    }
+
+    /* Native Lightbox Dialog */
+    dialog.shot-dialog {
+      width: min(94vw, 980px);
+      max-height: 90dvh;
+      padding: 0;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-panel);
+      color: var(--ink-primary);
+      overflow: hidden;
+    }
+
+    dialog.shot-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.shot-dialog::backdrop {
+      background-color: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(8px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    dialog.shot-dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .dialog-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .dialog-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr);
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .dialog-img-wrap {
+      background-color: var(--bg-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .dialog-img-wrap img {
+      max-width: 100%;
+      max-height: 70dvh;
+      border-radius: 10px;
+      object-fit: contain;
+    }
+
+    .dialog-meta {
+      padding: 18px;
+      border-left: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .dialog-prompt {
+      margin: 0;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-surface);
+      color: var(--ink-secondary);
+      font-size: 12px;
+      line-height: 1.65;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    /* Tablet & Compact Laptop Breakpoints */
+    @media (max-width: 1024px) {
+      .masonry {
+        columns: 2;
+        column-gap: 14px;
+      }
+      .workshop-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .dual-grid {
+        grid-template-columns: 1fr;
+      }
+      .dialog-body {
+        grid-template-columns: 1fr;
+      }
+      .dialog-meta {
+        border-left: 0;
+        border-top: 1px solid var(--border-hairline);
+      }
+    }
+
+    @media (max-width: 960px) {
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .composer-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .composer-meta {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .composer-meta select {
+        width: 100%;
+        max-width: none;
+      }
+      .composer-footer .btn-primary {
+        width: 100%;
+        padding: 10px 18px;
+      }
+    }
+
+    /* Mobile Breakpoint */
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 10px 14px;
+        gap: 10px;
+      }
+      .hero {
+        min-height: auto;
+        padding: 88px 14px 44px;
+      }
+      .composer {
+        margin-top: 22px;
+        padding: 12px;
+      }
+      .composer-modes {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }
+      .composer-modes::-webkit-scrollbar,
+      .idea-chips::-webkit-scrollbar,
+      .filter-bar::-webkit-scrollbar {
+        display: none;
+      }
+      .idea-chips {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-bottom: 4px;
+      }
+      .section {
+        padding: 48px 14px;
+      }
+      .filter-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        width: 100%;
+        padding-bottom: 2px;
+      }
+      .masonry {
+        columns: 1;
+      }
+      .workshop-grid {
+        grid-template-columns: 1fr;
+      }
+      .access-panel {
+        padding: 20px;
+      }
+      .shot-overlay {
+        display: none;
+      }
+      .shot-caption-mobile {
+        display: flex;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .nav-agent-btn {
+        display: none;
+      }
+      .spec-list li {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+      }
+      .spec-val {
+        text-align: left;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <img src="/assets/logo-sm.webp" alt="{{BRAND_NAME}}" width="28" height="28" decoding="async" />
+        <span>{{BRAND_NAME}}</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#showcase">灵感画廊</a>
+        <a href="#workshops">创作工坊</a>
+        <a href="#trial">试用与 Agent</a>
+        <a href="/docs">OpenAPI 文档</a>
+      </nav>
+      <div class="nav-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          id="theme-toggle-btn"
+          title="切换浅色 / 深色主题（默认跟随系统）"
+        >
+          <span class="icon-sun">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2"></path>
+              <path d="M12 20v2"></path>
+              <path d="m4.93 4.93 1.41 1.41"></path>
+              <path d="m17.66 17.66 1.41 1.41"></path>
+              <path d="M2 12h2"></path>
+              <path d="M20 12h2"></path>
+              <path d="m6.34 17.66-1.41 1.41"></path>
+              <path d="m19.07 4.93-1.41 1.41"></path>
+            </svg>
+            <span class="sr-only">切换到浅色主题</span>
+          </span>
+          <span class="icon-moon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+            <span class="sr-only">切换到深色主题</span>
+          </span>
+        </button>
+        <a href="/docs" class="btn-ghost nav-agent-btn">Agent 接入</a>
+        <a href="/workbench" class="btn-primary" data-track-cta="topbar_workbench">进入工作台</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Stage with Direct Prompt Composer -->
+    <section class="hero">
+      <div class="hero-backdrop" aria-hidden="true">
+        <img
+          src="/showcase/hero_cinema.webp"
+          alt=""
+          width="1344"
+          height="768"
+          fetchpriority="high"
+        />
+        <div class="hero-scrim"></div>
+      </div>
+
+      <div class="hero-inner">
+        <h1 class="hero-title">把一句话变成电影画面与音画短片</h1>
+        <p class="hero-lead">
+          汇集 Qwen-Image-2.1、FLUX.3 Klein、Ideogram 4.6、MiniMax H3 图像与音画视频引擎。
+          无需注册登录，打开即享独立隔离试用空间与 AI Agent 开放接口。
+        </p>
+
+        <form class="composer" id="hero-composer">
+          <div class="composer-modes" role="group" aria-label="选择创作入口">
+            <button type="button" class="mode-tab" data-target="/workbench" aria-pressed="true">文生图 / 编辑</button>
+            <button type="button" class="mode-tab" data-target="/video" aria-pressed="false">音画视频</button>
+            <button type="button" class="mode-tab" data-target="/storyboard" aria-pressed="false">分镜导演</button>
+            <button type="button" class="mode-tab" data-target="/cutout" aria-pressed="false">免费抠图</button>
+            <button type="button" class="mode-tab" data-target="/3dbox" aria-pressed="false">3D 白模舞台</button>
+          </div>
+          <textarea
+            id="hero-prompt"
+            placeholder="描述你想拍的镜头、海报排版或人物光影，例如：午后金色阳光斜穿海滨复古木质列车车厢，微风拂动亚麻窗帘，35mm 电影胶片质感…"
+          ></textarea>
+          <div class="composer-footer">
+            <div class="composer-meta">
+              <select id="hero-model" aria-label="默认生图模型">
+                <option value="qwen-image-2.1-turbo">Qwen-Image-2.1（中文海报 / 透明图）</option>
+                <option value="flux3-klein">FLUX.3 Klein（写实写真 / 多图编辑）</option>
+                <option value="ideogram-4.6">Ideogram 4.6（排版海报 / 精准重打光）</option>
+                <option value="minimax-h3-image">MiniMax H3-Image（电影光影质感）</option>
+                <option value="z-image-turbo">Z-Image-Turbo（概念场景极速出图）</option>
+              </select>
+              <span class="quota-hint">
+                <span class="quota-dot" aria-hidden="true"></span>
+                免登录 30 点算力 · 300 次润色
+              </span>
+            </div>
+            <button type="submit" class="btn-primary">免登录开始创作</button>
+          </div>
+        </form>
+
+        <div class="idea-chips" aria-label="快捷灵感示例">
+          <button
+            type="button"
+            class="idea-chip"
+            data-model="ideogram-4.6"
+            data-prompt="Minimalist Swiss-Japanese contemporary design exhibition poster photography on warm alabaster paper, sculptural frosted cobalt glass and matte white ceramic vessels casting crisp diagonal sunlight shadows, bold Swiss grotesk headline 'FORM & LIGHT' and subtitle 'AUTUMN EXHIBITION 2026'"
+          >
+            极简器物设计展海报
+          </button>
+          <button
+            type="button"
+            class="idea-chip"
+            data-model="qwen-image-2.1-turbo"
+            data-prompt="现代宋式极简美学茶展艺术海报摄影，浅米白宣纸素雅背景，深青石板上天青色汝窑瓷壶倾注清澈碧绿春茶落入白瓷茶盏，细柔热气袅袅升腾，右上方留白处排版深墨色竖排宋体大字「春山茶事」"
+          >
+            宋式美学《春山茶事》
+          </button>
+          <button
+            type="button"
+            class="idea-chip"
+            data-model="minimax-h3-image"
+            data-prompt="Poetic Japanese coastal cinema film still on 35mm anamorphic lens, warm late-afternoon golden sunlight streaming through tall windows of a quiet vintage wooden seaside train carriage overlooking the sparkling Pacific Ocean, soft sea breeze lifting a sheer linen curtain"
+          >
+            海滨复古列车电影剧照
+          </button>
+          <button
+            type="button"
+            class="idea-chip"
+            data-model="flux3-klein"
+            data-prompt="清透自然光时尚杂志胶片人像写真实拍，年轻东亚女性身着象牙白亚麻西装外套轻坐于清水混凝土艺术馆高窗旁，柔和午前漫射光斜洒墙面并投下橄榄枝树影，85mm 浅景深 Kodak Portra 400 色调"
+          >
+            自然光时尚杂志人像
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inspiration Showcase Masonry -->
+    <section class="section" id="showcase">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">实拍样图画廊</h2>
+          <p class="section-sub">全部由本引擎真实渲染输出，点击任意作品可查看完整提示词或直接「做同款」进入工作台。</p>
+        </div>
+        <div class="filter-bar" role="group" aria-label="按模型筛选样图">
+          <button type="button" class="filter-pill" data-filter="all" aria-pressed="true">全部作品</button>
+          <button type="button" class="filter-pill" data-filter="ideogram" aria-pressed="false">Ideogram 4.6 海报与商业</button>
+          <button type="button" class="filter-pill" data-filter="h3image" aria-pressed="false">H3-Image 电影剧照</button>
+          <button type="button" class="filter-pill" data-filter="flux3" aria-pressed="false">FLUX.3 写实摄影</button>
+          <button type="button" class="filter-pill" data-filter="qwen" aria-pressed="false">Qwen-Image 东方美学</button>
+          <button type="button" class="filter-pill" data-filter="zimage" aria-pressed="false">Z-Image 极简建筑</button>
+        </div>
+      </div>
+
+      <div class="masonry" id="showcase-grid"></div>
+    </section>
+
+    <!-- All Open Creative Workshops -->
+    <section class="section deferred-section" id="workshops" style="padding-top: 24px;">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">一站式全链路创作工坊</h2>
+          <p class="section-sub">打开浏览器即可使用全部创作模块，采用统一点数扣减，生成失败自动退回点数。</p>
+        </div>
+      </div>
+
+      <div class="workshop-grid">
+        <a class="workshop-item" href="/workbench" data-track-cta="workshop_workbench">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">生图与多图编辑</h3>
+              <span class="cost-tag">1 点 / 次</span>
+            </div>
+            <p class="workshop-desc">支持多模型切换、LoRA 风格注入、多参考图融合重打光与 2x 超分精修。</p>
+          </div>
+          <span class="workshop-go">打开工作台</span>
+        </a>
+
+        <a class="workshop-item" href="/video" data-track-cta="workshop_video">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">H3 音画视频工坊</h3>
+              <span class="cost-tag">6 点 / 条</span>
+            </div>
+            <p class="workshop-desc">文生视频、首尾帧平滑运镜与参考图角色驱动，原生同步生成对白与环境音效。</p>
+          </div>
+          <span class="workshop-go">打开视频工坊</span>
+        </a>
+
+        <a class="workshop-item" href="/storyboard" data-track-cta="workshop_storyboard">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">分镜与导演画布</h3>
+              <span class="cost-tag">按次计点</span>
+            </div>
+            <p class="workshop-desc">将文字剧本拆解为多镜头分镜节点，串联角色锚点、配音与镜头渲染。</p>
+          </div>
+          <span class="workshop-go">打开分镜板</span>
+        </a>
+
+        <a class="workshop-item" href="/cutout" data-track-cta="workshop_cutout">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">BiRefNet 智能抠图</h3>
+              <span class="cost-tag free">WASM 免费</span>
+            </div>
+            <p class="workshop-desc">支持浏览器本地 WebAssembly 发丝级透明抠图，零算力消耗即刻导出 PNG。</p>
+          </div>
+          <span class="workshop-go">打开抠图工坊</span>
+        </a>
+
+        <a class="workshop-item" href="/assets" data-track-cta="workshop_assets">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">角色与场景资产库</h3>
+              <span class="cost-tag free">独立隔离</span>
+            </div>
+            <p class="workshop-desc">管理专属 @角色、场景与道具锚点，在生图和分镜中一键引用保持视觉一致。</p>
+          </div>
+          <span class="workshop-go">管理资产库</span>
+        </a>
+
+        <a class="workshop-item" href="/faces" data-track-cta="workshop_faces">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">双核人脸资产库</h3>
+              <span class="cost-tag free">独立隔离</span>
+            </div>
+            <p class="workshop-desc">注册专属角色多姿态人脸特征并执行相似度门禁校验，24 小时到期自动销毁。</p>
+          </div>
+          <span class="workshop-go">打开人脸库</span>
+        </a>
+
+        <a class="workshop-item" href="/tts" data-track-cta="workshop_tts">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">Qwen3 语音工坊</h3>
+              <span class="cost-tag">1 点 / 次</span>
+            </div>
+            <p class="workshop-desc">情感语音合成、音色设计与零样本声纹克隆，直接服务于短片角色配音。</p>
+          </div>
+          <span class="workshop-go">打开语音工坊</span>
+        </a>
+
+        <a class="workshop-item" href="/3dbox" data-track-cta="workshop_3dbox">
+          <div>
+            <div class="workshop-head">
+              <h3 class="workshop-name">3D 白模导演舞台</h3>
+              <span class="cost-tag free">含 AI 搭景</span>
+            </div>
+            <p class="workshop-desc">拖放人偶与 GLB 模型锁定机位和焦段，一键导出深度图或构图直连工作台。</p>
+          </div>
+          <span class="workshop-go">打开 3D 舞台</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Dual Access: Zero-Login Human Trial & Self-Registering AI Agents -->
+    <section class="section deferred-section" id="trial" style="padding-top: 24px;">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">面向创作者与 AI Agent 的开放试用</h2>
+          <p class="section-sub">无需账号密码，数据按会话 Key 严格隔离，到期自动清理。</p>
+        </div>
+      </div>
+
+      <div class="dual-grid">
+        <div class="access-panel featured">
+          <div>
+            <h3>创作者免登录体验</h3>
+            <p>进入工作台后自动按浏览器指纹与网络会话分配独立空间，其他访客无法查看你的作品、参考图、人脸或音色。</p>
+            <ul class="spec-list">
+              <li><span class="spec-key">GPU 算力额度</span><span class="spec-val">30 点 / 24 小时</span></li>
+              <li><span class="spec-key">点数权重</span><span class="spec-val">生图/编辑/超分/TTS = 1 点 · 视频 = 6 点</span></li>
+              <li><span class="spec-key">DeepSeek 导演与润色</span><span class="spec-val">300 次 / 24 小时免费试用</span></li>
+              <li><span class="spec-key">试用参数上限</span><span class="spec-val">图片 ≤ 1K (n=1) · 视频 ≤ 480P (81 帧)</span></li>
+              <li><span class="spec-key">数据隐私与留存</span><span class="spec-val">按 Key 隔离 · 到期 24h 后自动彻底清除</span></li>
+            </ul>
+          </div>
+          <div class="panel-actions">
+            <a href="/workbench" class="btn-primary" data-track-cta="trial_workbench">立即进入工作台</a>
+            <a href="/gallery" class="btn-ghost" data-track-cta="trial_gallery">查看我的画廊</a>
+          </div>
+        </div>
+
+        <div class="access-panel">
+          <div>
+            <h3>AI Agent 免 API Key 自助注册</h3>
+            <p>OpenAI Images 兼容接口。将引导文档交给 Claude Code、OpenClaw 或自定义脚本，即可自动完成 SHA-256 PoW 防刷验证并领取独立临时 Key。</p>
+            <pre class="code-box" id="agent-code"># 1. 读取 Agent 接入规范（含 10 行 PoW 注册代码）
+curl -s <span data-origin></span>/llms.txt
+
+# 2. 两步领取临时 sk-trial-... Key
+POST /v1/trial/challenge  # 获取 PoW 挑战
+POST /v1/trial/register   # 提交 nonce 领取独立 Key
+
+# 3. 携带 Bearer Token 直接调用生图/视频/任务查询
+POST /v1/images/generations
+GET  /v1/tasks/{task_id}</pre>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn-primary" id="copy-agent-btn">复制 Agent 接入命令</button>
+            <a href="/llms.txt" target="_blank" rel="noreferrer" class="btn-ghost">打开 llms.txt</a>
+            <a href="/openapi.json" target="_blank" rel="noreferrer" class="btn-ghost">OpenAPI JSON</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer deferred-section">
+    <div class="footer-inner">
+      <span>{{BRAND_NAME}} · {{BRAND_TAGLINE}}</span>
+      <div class="footer-links">
+        <a href="/workbench">工作台</a>
+        <a href="/docs">API 文档</a>
+        <a href="/llms.txt" target="_blank" rel="noreferrer">llms.txt</a>
+        <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.1</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Native Dialog for Showcase Inspection -->
+  <dialog class="shot-dialog" id="shot-dialog" aria-labelledby="shot-dialog-title">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="shot-dialog-title">作品详情</h2>
+      <button type="button" class="btn-ghost" id="shot-dialog-close" aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <div class="dialog-img-wrap">
+        <img id="shot-dialog-img" src="" alt="" />
+      </div>
+      <div class="dialog-meta">
+        <div>
+          <span class="cost-tag" id="shot-dialog-model"></span>
+        </div>
+        <p class="dialog-prompt" id="shot-dialog-prompt"></p>
+        <div class="panel-actions">
+          <a id="shot-dialog-remix" href="/workbench" class="btn-primary">用此提示词创作</a>
+          <button type="button" id="shot-dialog-copy" class="btn-ghost">复制提示词</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      var pubCfg = window.__STUDIO_PUBLIC_CONFIG__ || {};
+      var STORAGE_KEY = "color-scheme";
+      var metaScheme = document.querySelector('meta[name="color-scheme"]');
+      var mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+      function readStoredScheme() {
+        try {
+          var v = localStorage.getItem(STORAGE_KEY);
+          if (v === "light" || v === "dark") return v;
+        } catch (e) {
+          /* ignore */
+        }
+        return null;
+      }
+
+      function applyScheme(stored) {
+        if (metaScheme) {
+          metaScheme.setAttribute("content", stored || "light dark");
+        }
+      }
+
+      function currentResolvedScheme() {
+        var stored = readStoredScheme();
+        if (stored === "light" || stored === "dark") return stored;
+        return mqDark.matches ? "dark" : "light";
+      }
+
+      // Privacy-safe multi-channel telemetry (GA4 + Baidu Tongji + First-Party Beacon)
+      var sid = "";
+      try {
+        sid = sessionStorage.getItem("studio_sid") || "";
+        if (!sid) {
+          sid = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+          sessionStorage.setItem("studio_sid", sid);
+        }
+      } catch (e) {
+        sid = String(Date.now());
+      }
+      var urlParams = new URLSearchParams(window.location.search);
+      var utmSource = urlParams.get("utm_source") || "";
+      var utmMedium = urlParams.get("utm_medium") || "";
+      var utmCampaign = urlParams.get("utm_campaign") || "";
+
+      function track(eventName, opts) {
+        var o = opts || {};
+        try {
+          if (typeof window.gtag === "function" && pubCfg.gaId) {
+            window.gtag("event", eventName, {
+              event_category: "landing",
+              model: o.model || undefined,
+              target: o.meta && o.meta.target ? o.meta.target : undefined,
+              item_id: o.meta && o.meta.item_id ? o.meta.item_id : undefined,
+            });
+          }
+          if (Array.isArray(window._hmt) && pubCfg.baiduId) {
+            var label = o.model || (o.meta && (o.meta.item_id || o.meta.filter || o.meta.target)) || "";
+            window._hmt.push(["_trackEvent", "landing", eventName, String(label)]);
+          }
+          if (pubCfg.telemetryEnabled !== false) {
+            var body = JSON.stringify({
+              event: eventName,
+              session_id: sid,
+              path: window.location.pathname,
+              model: o.model || "",
+              referrer: document.referrer || "",
+              utm_source: utmSource,
+              utm_medium: utmMedium,
+              utm_campaign: utmCampaign,
+              viewport_w: window.innerWidth || 0,
+              theme: currentResolvedScheme(),
+              duration_ms: o.duration_ms || 0,
+              meta: o.meta || {},
+            });
+            if (navigator.sendBeacon) {
+              navigator.sendBeacon("/api/public/telemetry", new Blob([body], { type: "text/plain" }));
+            } else {
+              fetch("/api/public/telemetry", { method: "POST", body: body, keepalive: true }).catch(function () {});
+            }
+          }
+        } catch (e) {
+          /* never disrupt UX */
+        }
+      }
+
+      track("landing_view");
+
+      // Passive Core Web Vitals collection (LCP, FCP, CLS) flushed on page hide
+      var vitals = { lcp_ms: 0, fcp_ms: 0, cls: 0 };
+      var vitalsSent = false;
+      try {
+        if (typeof PerformanceObserver !== "undefined") {
+          new PerformanceObserver(function (list) {
+            var entries = list.getEntries();
+            if (entries.length) vitals.lcp_ms = Math.round(entries[entries.length - 1].startTime);
+          }).observe({ type: "largest-contentful-paint", buffered: true });
+          new PerformanceObserver(function (list) {
+            list.getEntries().forEach(function (entry) {
+              if (entry.name === "first-contentful-paint") vitals.fcp_ms = Math.round(entry.startTime);
+            });
+          }).observe({ type: "paint", buffered: true });
+          new PerformanceObserver(function (list) {
+            list.getEntries().forEach(function (entry) {
+              if (!entry.hadRecentInput) vitals.cls += entry.value || 0;
+            });
+          }).observe({ type: "layout-shift", buffered: true });
+        }
+      } catch (e) {
+        /* unsupported observer type */
+      }
+      function flushVitals() {
+        if (vitalsSent) return;
+        vitalsSent = true;
+        if (vitals.lcp_ms > 0 || vitals.fcp_ms > 0) {
+          track("web_vitals", {
+            meta: {
+              lcp_ms: vitals.lcp_ms,
+              fcp_ms: vitals.fcp_ms,
+              cls: Math.round(vitals.cls * 1000) / 1000,
+            },
+          });
+        }
+      }
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") flushVitals();
+      });
+      window.addEventListener("pagehide", flushVitals, { once: true });
+
+      document.getElementById("theme-toggle-btn").addEventListener("click", function () {
+        var current = currentResolvedScheme();
+        var target = current === "dark" ? "light" : "dark";
+        var sys = mqDark.matches ? "dark" : "light";
+        var nextStored = target === sys ? null : target;
+        try {
+          if (nextStored === null) localStorage.removeItem(STORAGE_KEY);
+          else localStorage.setItem(STORAGE_KEY, nextStored);
+        } catch (e) {
+          /* ignore */
+        }
+        applyScheme(nextStored);
+        track("theme_toggle", { meta: { target: target } });
+      });
+
+      window.addEventListener("storage", function (ev) {
+        if (ev.key === STORAGE_KEY || ev.key === null) {
+          applyScheme(readStoredScheme());
+        }
+      });
+
+      var origin = window.location.origin;
+      document.querySelectorAll("[data-origin]").forEach(function (el) {
+        el.textContent = origin;
+      });
+
+      var SHOWCASE_ITEMS = [
+        {
+          id: "land_01",
+          category: "ideogram",
+          modelId: "ideogram-4.6",
+          modelLabel: "Ideogram 4.6",
+          title: "FORM & LIGHT · 当代器物设计展海报",
+          src: "/showcase/land_01_editorial_poster.webp",
+          width: 896,
+          height: 1152,
+          prompt: "Minimalist Swiss-Japanese contemporary design exhibition poster photography on warm alabaster travertine plinth, sculptural frosted cobalt glass and matte white bisque ceramic vessels casting crisp diagonal afternoon shadows, bold Swiss grotesk headline 'FORM & LIGHT' and subtitle 'AUTUMN EXHIBITION 2026'"
+        },
+        {
+          id: "land_05",
+          category: "h3image",
+          modelId: "minimax-h3-image",
+          modelLabel: "MiniMax H3-Image",
+          title: "海滨复古列车 · 35mm 日系电影剧照",
+          src: "/showcase/land_05_cinema_train.webp",
+          width: 1344,
+          height: 768,
+          prompt: "Poetic Japanese coastal cinema film still on 35mm anamorphic lens, warm late-afternoon golden sunlight streaming obliquely through tall windows of a quiet vintage wooden seaside train carriage traveling along the sparkling azure Pacific Ocean, soft sea breeze lifting a sheer white linen curtain, olive velvet seats glowing in warm sunbeams"
+        },
+        {
+          id: "land_03",
+          category: "ideogram",
+          modelId: "ideogram-4.6",
+          modelLabel: "Ideogram 4.6",
+          title: "NO. 04 CEDAR · 商业香水静物摄影",
+          src: "/showcase/land_03_perfume_still.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Luxury Scandinavian botanical perfume commercial still-life photography, sunlit fluted amber-smoked glass flacon with matte black ceramic cap resting on wet dark volcanic basalt stone beside a fresh cedar twig, crisp luminous amber glass caustics, minimalist cream cotton paper label printed with 'NO. 04 CEDAR' and 'EAU DE PARFUM'"
+        },
+        {
+          id: "land_07",
+          category: "flux3",
+          modelId: "flux3-klein",
+          modelLabel: "FLUX.3 Klein",
+          title: "午后高窗 · 胶片时尚杂志人像",
+          src: "/showcase/land_07_fashion_portrait.webp",
+          width: 896,
+          height: 1152,
+          prompt: "清透自然光时尚杂志胶片人像写真实拍，年轻东亚女性侧身轻坐于极简清水混凝土艺术馆高窗旁，白皙清透的自然柔和哑光肤色与乌黑低挽长发，身着剪裁利落的象牙白亚麻羊毛西装外套，柔和明亮的午前漫射自然光斜洒肩头与浅灰墙面并投下橄榄枝树影，85mm 浅景深 Kodak Portra 400 胶片色调"
+        },
+        {
+          id: "land_02",
+          category: "ideogram",
+          modelId: "ideogram-4.6",
+          modelLabel: "Ideogram 4.6",
+          title: "《雾渡》· 东方文艺电影海报",
+          src: "/showcase/land_02_zh_film_poster.webp",
+          width: 896,
+          height: 1152,
+          prompt: "Refined East Asian arthouse cinema film poster photographed on 35mm film, quiet misty Jiangnan lakeside wooden veranda at cool blue-hour dawn, poised young East Asian woman in a tailored charcoal wool coat holding a pale oiled-paper umbrella looking toward the misty water, vertical Song-serif Chinese title '雾渡' in upper-right pale fog and subtle credit 'A FILM BY STUDIO'"
+        },
+        {
+          id: "land_10",
+          category: "zimage",
+          modelId: "z-image-turbo",
+          modelLabel: "Z-Image-Turbo",
+          title: "蓝调峡湾 · 北欧极简建筑摄影",
+          src: "/showcase/land_10_nordic_pavilion.webp",
+          width: 1344,
+          height: 768,
+          prompt: "Minimalist Nordic architectural photography captured on medium-format camera at crisp blue-hour twilight, cantilevered pale concrete and warm cedar glass pavilion perched quietly beside a mirror-still glacial fjord surrounded by snow-dusted granite peaks, warm golden interior light reflecting cleanly across glassy dark water"
+        },
+        {
+          id: "land_09",
+          category: "qwen",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "《春山茶事》· 现代宋式美学茶展海报",
+          src: "/showcase/land_09_zh_tea_poster.webp",
+          width: 896,
+          height: 1152,
+          prompt: "现代宋式极简美学茶展艺术海报摄影，浅米白宣纸质感素雅背景，深青石板上天青色汝窑瓷壶正轻缓倾注清澈碧绿春茶落入白瓷茶盏，细腻柔白热气在清晨柔和自然光里袅袅升腾，旁置嫩绿春茶新芽，右上方留白处排版深墨色竖排宋体大字「春山茶事」，左下角配印章与细字「清明新茶 · 雅集」"
+        },
+        {
+          id: "land_08",
+          category: "flux3",
+          modelId: "flux3-klein",
+          modelLabel: "FLUX.3 Klein",
+          title: "京都陶艺工坊 · 杂志级自然光室内",
+          src: "/showcase/land_08_ceramic_atelier.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "杂志级极简建筑室内自然光摄影实拍，京都安静通透的木构陶艺工作室，旧橡木长工作台上错落陈列手工拉坯哑光粗陶花器、米白釉面茶碗与竹制修坯刀，柔和清亮的清晨日光穿过半透明和纸障子门斜照桌面与素泥墙面，50mm 中画幅胶片实拍"
+        },
+        {
+          id: "land_06",
+          category: "h3image",
+          modelId: "minimax-h3-image",
+          modelLabel: "MiniMax H3-Image",
+          title: "云端植物穹顶 · 太阳朋克电影宽银幕",
+          src: "/showcase/land_06_scifi_botanical.webp",
+          width: 1344,
+          height: 768,
+          prompt: "Breathtaking solarpunk cinema wide shot filmed on IMAX 70mm, soaring curved glass and warm timber botanical conservatory atrium suspended high above clouds, lush terraced ferns and ancient olive trees reflected in a mirror-still shallow stone water channel, crisp afternoon sunbeams piercing fine drifting mist"
+        },
+        {
+          id: "land_04",
+          category: "ideogram",
+          modelId: "ideogram-4.6",
+          modelLabel: "Ideogram 4.6",
+          title: "MIDNIGHT ECHO · 包豪斯黑胶唱片封面",
+          src: "/showcase/land_04_vinyl_cover.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Contemporary mid-century Bauhaus indie jazz vinyl album cover graphic design printed on tactile warm ivory cotton paper, overlapping ultramarine blue quarter-circle arch, warm vermilion red solid sun disc, and crisp ink-black architectural lines, bold Swiss neo-grotesk title 'MIDNIGHT ECHO' and 'QUARTET — STEREO'"
+        }
+      ];
+
+      function buildWorkbenchUrl(prompt, modelId, targetPath) {
+        var base = targetPath || "/workbench";
+        var params = new URLSearchParams();
+        if (prompt && prompt.trim()) params.set("prompt", prompt.trim());
+        if (modelId && modelId.trim() && base === "/workbench") params.set("model", modelId.trim());
+        var qs = params.toString();
+        return qs ? base + "?" + qs : base;
+      }
+
+      var activeTarget = "/workbench";
+      var promptInput = document.getElementById("hero-prompt");
+      var modelSelect = document.getElementById("hero-model");
+      document.querySelectorAll(".mode-tab").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeTarget = btn.getAttribute("data-target") || "/workbench";
+          document.querySelectorAll(".mode-tab").forEach(function (b) {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          modelSelect.style.display = activeTarget === "/workbench" ? "" : "none";
+          track("hero_mode_select", { meta: { target: activeTarget } });
+        });
+      });
+
+      document.getElementById("hero-composer").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        track("hero_composer_submit", { model: modelSelect.value, meta: { target: activeTarget } });
+        window.location.href = buildWorkbenchUrl(promptInput.value, modelSelect.value, activeTarget);
+      });
+
+      document.querySelectorAll(".idea-chip").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          var p = chip.getAttribute("data-prompt") || "";
+          var m = chip.getAttribute("data-model") || "";
+          promptInput.value = p;
+          if (m) modelSelect.value = m;
+          promptInput.focus();
+          track("hero_idea_click", { model: m });
+        });
+      });
+
+      document.querySelectorAll("[data-track-cta]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          track("cta_enter_workbench", { meta: { target: el.getAttribute("data-track-cta") || "" } });
+        });
+      });
+
+      var grid = document.getElementById("showcase-grid");
+      var dialog = document.getElementById("shot-dialog");
+      var dialogTitle = document.getElementById("shot-dialog-title");
+      var dialogImg = document.getElementById("shot-dialog-img");
+      var dialogModel = document.getElementById("shot-dialog-model");
+      var dialogPrompt = document.getElementById("shot-dialog-prompt");
+      var dialogRemix = document.getElementById("shot-dialog-remix");
+      var dialogCopy = document.getElementById("shot-dialog-copy");
+      var currentPrompt = "";
+      var currentItem = null;
+
+      var supportsClosedBy = typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
+      if (supportsClosedBy) {
+        dialog.setAttribute("closedby", "any");
+      } else {
+        var pointerDownOutside = false;
+        var isOutside = function (e) {
+          var r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        dialog.addEventListener("pointerdown", function (e) {
+          pointerDownOutside = e.target === dialog && isOutside(e);
+        });
+        dialog.addEventListener("pointerup", function (e) {
+          if (pointerDownOutside && isOutside(e)) dialog.close();
+          pointerDownOutside = false;
+        });
+      }
+
+      document.getElementById("shot-dialog-close").addEventListener("click", function () {
+        dialog.close();
+      });
+
+      dialogRemix.addEventListener("click", function () {
+        if (currentItem) {
+          track("showcase_remix_click", { model: currentItem.modelId, meta: { item_id: currentItem.id } });
+        }
+      });
+
+      dialogCopy.addEventListener("click", function () {
+        if (!currentPrompt) return;
+        navigator.clipboard.writeText(currentPrompt).then(function () {
+          dialogCopy.textContent = "已复制";
+          setTimeout(function () {
+            dialogCopy.textContent = "复制提示词";
+          }, 1600);
+        });
+      });
+
+      function openShotDialog(item) {
+        currentItem = item;
+        currentPrompt = item.prompt;
+        dialogTitle.textContent = item.title;
+        dialogImg.src = item.src;
+        dialogImg.alt = item.title;
+        dialogModel.textContent = item.modelLabel;
+        dialogPrompt.textContent = item.prompt;
+        dialogRemix.href = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench");
+        track("showcase_open", { model: item.modelId, meta: { item_id: item.id, category: item.category } });
+        if (!dialog.open) dialog.showModal();
+      }
+
+      SHOWCASE_ITEMS.forEach(function (item) {
+        var card = document.createElement("article");
+        card.className = "shot-card";
+        card.setAttribute("data-category", item.category);
+        card.tabIndex = 0;
+
+        var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench");
+        card.innerHTML =
+          '<div class="shot-media">' +
+          '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '" loading="lazy" decoding="async" />' +
+          '<div class="shot-overlay">' +
+          '<span class="shot-badge">' + item.modelLabel + "</span>" +
+          '<div class="shot-foot">' +
+          '<p class="shot-title">' + item.title + "</p>" +
+          '<a class="shot-remix" href="' + remixUrl + '">做同款</a>' +
+          "</div>" +
+          "</div>" +
+          "</div>" +
+          '<div class="shot-caption-mobile">' +
+          "<span>" + item.title + "</span>" +
+          '<a class="shot-remix" href="' + remixUrl + '">做同款</a>' +
+          "</div>";
+
+        card.addEventListener("click", function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest(".shot-remix")) {
+            track("showcase_remix_click", { model: item.modelId, meta: { item_id: item.id } });
+            return;
+          }
+          openShotDialog(item);
+        });
+        card.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            openShotDialog(item);
+          }
+        });
+        grid.appendChild(card);
+      });
+
+      document.querySelectorAll(".filter-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          var target = pill.getAttribute("data-filter") || "all";
+          document.querySelectorAll(".filter-pill").forEach(function (p) {
+            p.setAttribute("aria-pressed", p === pill ? "true" : "false");
+          });
+          grid.querySelectorAll(".shot-card").forEach(function (card) {
+            var cat = card.getAttribute("data-category");
+            card.hidden = target !== "all" && cat !== target;
+          });
+          track("showcase_filter", { meta: { filter: target } });
+        });
+      });
+
+      var copyAgentBtn = document.getElementById("copy-agent-btn");
+      copyAgentBtn.addEventListener("click", function () {
+        var cmd = "curl -s " + origin + "/llms.txt";
+        track("agent_cmd_copy");
+        navigator.clipboard.writeText(cmd).then(function () {
+          copyAgentBtn.textContent = "已复制命令";
+          setTimeout(function () {
+            copyAgentBtn.textContent = "复制 Agent 接入命令";
+          }, 1600);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

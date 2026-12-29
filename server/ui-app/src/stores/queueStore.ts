@@ -355,6 +355,9 @@ export const useQueueStore = create<QueueStoreState>()(
                 useWorkbenchStore.getState().setStage({ liveStatus: msg });
               },
               onCompleted: (ev) => {
+                if (ev.cached) {
+                  showToast("样图缓存秒出（未消耗点数）；修改提示词或再次点击生成将实机重绘", "info", 4200);
+                }
                 if (ev.url) {
                   const url = ev.url;
                   set((s) => ({

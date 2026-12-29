@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Download, Grid3x3, ListPlus, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { resolveMediaUrl, resolveThumbUrl } from "../api/client";
-import type { HealthResponse } from "../api/types";
+import { isPresetAvailable, type HealthResponse } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
 import { SmartImage } from "../components/SmartImage";
 import {
@@ -42,7 +42,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
   useEffect(() => {
     const presets = health?.presets ?? [];
     if (!matrix.running && presets.length > 0 && !presets.some((p) => p.id === matrix.baseModel)) {
-      const preferred = presets.find((p) => p.onlineWorkers > 0) ?? presets[0];
+      const preferred = presets.find((p) => isPresetAvailable(p)) ?? presets[0];
       if (preferred) matrix.patch({ baseModel: preferred.id });
     }
   }, [health?.presets, matrix.baseModel, matrix.running]);
@@ -140,7 +140,7 @@ export function MatrixPage({ health }: MatrixPageProps) {
         ? "自然散射光, 黄昏侧逆光, 影棚柔和轮廓光"
         : kind === "model"
           ? (health?.presets ?? [])
-              .filter((p) => p.onlineWorkers > 0)
+              .filter((p) => isPresetAvailable(p))
               .slice(0, 3)
               .map((p) => p.id)
               .join(", ") || "qwen-image-2.1-turbo, flux3-klein"

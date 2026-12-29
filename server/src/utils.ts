@@ -479,7 +479,8 @@ export function resolveServerStaticFileBuffer(
   input: string,
   staticDir: string,
   kind: "image" | "audio",
-  publicBaseUrl?: string
+  publicBaseUrl?: string,
+  canAccessStaticFile?: (bucket: "static" | "refs", filename: string) => boolean
 ): Buffer | null {
   const trimmed = input.trim();
   const parsed = stripServerStaticPrefix(trimmed, publicBaseUrl);
@@ -493,22 +494,38 @@ export function resolveServerStaticFileBuffer(
     return null;
   }
 
+  let resolvedBucket: "static" | "refs" | null = null;
   let fullPath: string | null = null;
   if (parsed.bucket === "refs") {
     const candidate = path.join(staticDir, "refs", parsed.filename);
-    if (fs.existsSync(candidate)) fullPath = candidate;
+    if (fs.existsSync(candidate)) {
+      fullPath = candidate;
+      resolvedBucket = "refs";
+    }
   } else if (parsed.bucket === "static") {
     const candidate = path.join(staticDir, parsed.filename);
-    if (fs.existsSync(candidate)) fullPath = candidate;
+    if (fs.existsSync(candidate)) {
+      fullPath = candidate;
+      resolvedBucket = "static";
+    }
   } else {
     const c1 = path.join(staticDir, parsed.filename);
     const c2 = path.join(staticDir, "refs", parsed.filename);
-    if (fs.existsSync(c1)) fullPath = c1;
-    else if (fs.existsSync(c2)) fullPath = c2;
-    else return null; // bare string might be base64 or local path
+    if (fs.existsSync(c1)) {
+      fullPath = c1;
+      resolvedBucket = "static";
+    } else if (fs.existsSync(c2)) {
+      fullPath = c2;
+      resolvedBucket = "refs";
+    } else {
+      return null; // bare string might be base64 or local path
+    }
   }
 
-  if (!fullPath) {
+  if (!fullPath || !resolvedBucket) {
+    throw new Error(`Server ${kind} file not found: ${parsed.filename}`);
+  }
+  if (canAccessStaticFile && !canAccessStaticFile(resolvedBucket, parsed.filename)) {
     throw new Error(`Server ${kind} file not found: ${parsed.filename}`);
   }
   const buf = fs.readFileSync(fullPath);
@@ -531,6 +548,7 @@ export async function resolveImageInputToBuffer(
     staticDir?: string;
     dataDir?: string;
     publicBaseUrl?: string;
+    canAccessStaticFile?: (bucket: "static" | "refs", filename: string) => boolean;
   }
 ): Promise<Buffer> {
   const trimmed = input.trim();
@@ -576,7 +594,13 @@ export async function resolveImageInputToBuffer(
   }
   // 3. Server-hosted static / refs file zero-reupload reuse (/files/<name>, /files/refs/<name>, or same-origin URL)
   if (opts.staticDir) {
-    const serverBuf = resolveServerStaticFileBuffer(trimmed, opts.staticDir, "image", opts.publicBaseUrl);
+    const serverBuf = resolveServerStaticFileBuffer(
+      trimmed,
+      opts.staticDir,
+      "image",
+      opts.publicBaseUrl,
+      opts.canAccessStaticFile
+    );
     if (serverBuf) return serverBuf;
   }
   if (trimmed.startsWith("data:")) {
@@ -665,13 +689,23 @@ export async function resolveImageInputToBuffer(
 
 export function resolveAudioInputToBuffer(
   input: string,
-  opts: { staticDir: string; publicBaseUrl?: string }
+  opts: {
+    staticDir: string;
+    publicBaseUrl?: string;
+    canAccessStaticFile?: (bucket: "static" | "refs", filename: string) => boolean;
+  }
 ): Buffer {
   const trimmed = input.trim();
   if (!trimmed) {
     throw new Error("Empty reference audio input");
   }
-  const serverBuf = resolveServerStaticFileBuffer(trimmed, opts.staticDir, "audio", opts.publicBaseUrl);
+  const serverBuf = resolveServerStaticFileBuffer(
+    trimmed,
+    opts.staticDir,
+    "audio",
+    opts.publicBaseUrl,
+    opts.canAccessStaticFile
+  );
   if (serverBuf) return serverBuf;
   if (trimmed.startsWith("data:")) {
     const commaIdx = trimmed.indexOf(",");

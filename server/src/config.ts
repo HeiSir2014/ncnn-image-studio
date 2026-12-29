@@ -13,7 +13,21 @@ export interface DesktopUserConfig {
   hfEndpoint?: string;
 }
 
+export interface RequestScope {
+  role: "admin" | "user" | "trial";
+  ownerId: string;
+  isAdmin: boolean;
+  trialId?: string;
+  canAccessMedia?: (bucket: "static" | "refs", filename: string) => boolean;
+  registerMedia?: (bucket: "static" | "refs", filename: string) => void;
+  trialPermit?: {
+    commit: () => void;
+    refund: () => void;
+  };
+}
+
 export interface ServerConfig {
+  requestScope?: RequestScope;
   role: ServerRole;
   desktopMode: boolean;
   desktopToken: string;
@@ -70,9 +84,38 @@ export interface ServerConfig {
   maxStorageMb: number;
   authRequired: boolean;
   apiKeys: string[];
+  userApiKeys: string[];
   workerTokens: string[];
   sessionSecret: string;
   sessionTtlSec: number;
+  publicTrialEnabled: boolean;
+  adminLoginPath: string;
+  brandName: string;
+  brandTagline: string;
+  brandLogoDir: string;
+  analyticsGaId: string;
+  analyticsBaiduId: string;
+  telemetryEnabled: boolean;
+  shareTtlDays: number;
+  trustedProxies: string[];
+  trialTtlHours: number;
+  trialPointsPerKey: number;
+  trialLlmQuotaPerKey: number;
+  trialVideoCostPoints: number;
+  trialMaxKeysPerIpPerChannel: number;
+  trialIpDailyPointsCap: number;
+  trialGlobalDailyPoints: number;
+  trialGlobalLlmDailyLimit: number;
+  trialAgentPowBaseBits: number;
+  trialAllowedModels: string[];
+  trialMaxImagePixels: number;
+  trialMaxRefImages: number;
+  trialMaxVideoRes: "360P" | "480P" | "720P";
+  trialMaxVideoFrames: number;
+  trialMaxConcurrencyPerKey: number;
+  trialMaxQueued: number;
+  trialLlmMaxPromptChars: number;
+  trialLlmRpm: number;
   gatewayUrl: string;
   workerId: string;
   workerToken: string;
@@ -778,10 +821,21 @@ export function loadConfig(): ServerConfig {
       .map((s) => s.trim())
       .filter(Boolean);
   const apiKeys = parseCsv(process.env.QI_API_KEYS);
+  const userApiKeys = parseCsv(process.env.QI_USER_API_KEYS);
   const workerTokens = parseCsv(process.env.QI_WORKER_TOKENS);
+  const publicTrialEnabled = process.env.QI_PUBLIC_TRIAL_ENABLED === "1";
   const authRequired =
+    publicTrialEnabled ||
     process.env.QI_AUTH_REQUIRED === "1" ||
-    (process.env.QI_AUTH_REQUIRED !== "0" && (role === "gateway" || apiKeys.length > 0));
+    (process.env.QI_AUTH_REQUIRED !== "0" && (role === "gateway" || apiKeys.length > 0 || userApiKeys.length > 0));
+  const rawAdminLoginPath = (process.env.QI_ADMIN_LOGIN_PATH ?? "/admin").trim();
+  const adminLoginPath = rawAdminLoginPath.startsWith("/") ? rawAdminLoginPath : `/${rawAdminLoginPath}`;
+  const trustedProxiesRaw = parseCsv(process.env.QI_TRUSTED_PROXIES);
+  const trustedProxies = trustedProxiesRaw.length > 0 ? trustedProxiesRaw : ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+  const rawVideoRes = (process.env.QI_TRIAL_MAX_VIDEO_RES ?? "480P").trim().toUpperCase();
+  const trialMaxVideoRes: "360P" | "480P" | "720P" =
+    rawVideoRes === "360P" || rawVideoRes === "720P" ? rawVideoRes : "480P";
+  const trialAllowedModels = parseCsv(process.env.QI_TRIAL_ALLOWED_MODELS);
   const defaultStorageMb = role === "gateway" ? 2048 : 0;
 
   const isMac = process.platform === "darwin";
@@ -917,9 +971,40 @@ export function loadConfig(): ServerConfig {
     maxStorageMb: Math.max(0, Number(process.env.QI_MAX_STORAGE_MB ?? defaultStorageMb)),
     authRequired,
     apiKeys,
+    userApiKeys,
     workerTokens,
     sessionSecret: process.env.QI_SESSION_SECRET ?? "",
     sessionTtlSec: Math.max(300, Number(process.env.QI_SESSION_TTL_SEC ?? 7 * 86400)),
+    publicTrialEnabled,
+    adminLoginPath,
+    brandName: process.env.QI_BRAND_NAME?.trim() || "NCNN AIGC Studio",
+    brandTagline: process.env.QI_BRAND_TAGLINE?.trim() || "多模型 AI 影像与音画创作工作室",
+    brandLogoDir: process.env.QI_BRAND_LOGO_DIR?.trim()
+      ? path.resolve(process.env.QI_BRAND_LOGO_DIR.trim())
+      : "",
+    analyticsGaId: process.env.QI_ANALYTICS_GA_ID?.trim() || "",
+    analyticsBaiduId: process.env.QI_ANALYTICS_BAIDU_ID?.trim() || "",
+    telemetryEnabled: process.env.QI_TELEMETRY_ENABLED !== "0",
+    shareTtlDays: Math.max(1, Math.min(90, Number(process.env.QI_SHARE_TTL_DAYS ?? 7))),
+    trustedProxies,
+    trialTtlHours: Math.max(1, Number(process.env.QI_TRIAL_TTL_HOURS ?? 24)),
+    trialPointsPerKey: Math.max(1, Number(process.env.QI_TRIAL_POINTS_PER_KEY ?? 30)),
+    trialLlmQuotaPerKey: Math.max(0, Number(process.env.QI_TRIAL_LLM_QUOTA_PER_KEY ?? 300)),
+    trialVideoCostPoints: Math.max(1, Number(process.env.QI_TRIAL_VIDEO_COST_POINTS ?? 6)),
+    trialMaxKeysPerIpPerChannel: Math.max(1, Number(process.env.QI_TRIAL_MAX_KEYS_PER_IP_PER_CHANNEL ?? 5)),
+    trialIpDailyPointsCap: Math.max(1, Number(process.env.QI_TRIAL_IP_DAILY_POINTS_CAP ?? 90)),
+    trialGlobalDailyPoints: Math.max(1, Number(process.env.QI_TRIAL_GLOBAL_DAILY_POINTS ?? 600)),
+    trialGlobalLlmDailyLimit: Math.max(0, Number(process.env.QI_TRIAL_GLOBAL_LLM_DAILY_LIMIT ?? 5000)),
+    trialAgentPowBaseBits: Math.max(0, Math.min(24, Number(process.env.QI_TRIAL_AGENT_POW_BASE_BITS ?? 18))),
+    trialAllowedModels,
+    trialMaxImagePixels: Math.max(262_144, Number(process.env.QI_TRIAL_MAX_IMAGE_PIXELS ?? 1024 * 1280)),
+    trialMaxRefImages: Math.max(0, Math.min(10, Number(process.env.QI_TRIAL_MAX_REF_IMAGES ?? 4))),
+    trialMaxVideoRes,
+    trialMaxVideoFrames: Math.max(17, Number(process.env.QI_TRIAL_MAX_VIDEO_FRAMES ?? 81)),
+    trialMaxConcurrencyPerKey: Math.max(1, Number(process.env.QI_TRIAL_MAX_CONCURRENCY_PER_KEY ?? 1)),
+    trialMaxQueued: Math.max(1, Number(process.env.QI_TRIAL_MAX_QUEUED ?? 6)),
+    trialLlmMaxPromptChars: Math.max(100, Number(process.env.QI_TRIAL_LLM_MAX_PROMPT_CHARS ?? 2000)),
+    trialLlmRpm: Math.max(1, Number(process.env.QI_TRIAL_LLM_RPM ?? 10)),
     gatewayUrl: process.env.QI_GATEWAY_URL ?? "ws://127.0.0.1:8787/ws/worker",
     workerId: process.env.QI_WORKER_ID ?? os.hostname(),
     workerToken: process.env.QI_WORKER_TOKEN ?? workerTokens[0] ?? "",

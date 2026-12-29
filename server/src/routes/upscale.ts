@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ServerConfig } from "../config";
 import type { HistoryStore } from "../history";
+import { sanitizePublicError } from "../trial";
 import type { RotatingLogger } from "../logger";
 import type { UpscaleProgressEvent, UpscaleResult, UpscaleRunner, UpscaleScale } from "../types";
 import { embedPngMetadata } from "../png_info";
@@ -59,6 +60,8 @@ export async function handleImageUpscale(
   let parentId: string | undefined;
   let sourceImageRef = "";
 
+  const ownerId = cfg.requestScope?.ownerId ?? "admin";
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
   const resolveOpts = {
     allowLocalFiles: cfg.allowLocalRefFiles,
     localRefRoot: cfg.localRefRoot,
@@ -66,6 +69,7 @@ export async function handleImageUpscale(
     staticDir: cfg.staticDir,
     dataDir: cfg.dataDir,
     publicBaseUrl: cfg.publicBaseUrl,
+    canAccessStaticFile: cfg.requestScope?.canAccessMedia,
   };
 
   if (ct.includes("application/json")) {
@@ -100,7 +104,7 @@ export async function handleImageUpscale(
     if (typeof body.prompt === "string" && body.prompt.trim()) {
       parentPrompt = body.prompt.trim();
     } else if (parentId && history) {
-      const parent = history.getById(parentId);
+      const parent = history.getById(parentId, isAdmin ? undefined : ownerId);
       if (parent?.prompt) parentPrompt = parent.prompt;
     }
   } else {
@@ -143,7 +147,7 @@ export async function handleImageUpscale(
     if (typeof rawPrompt === "string" && rawPrompt.trim()) {
       parentPrompt = rawPrompt.trim();
     } else if (parentId && history) {
-      const parent = history.getById(parentId);
+      const parent = history.getById(parentId, isAdmin ? undefined : ownerId);
       if (parent?.prompt) parentPrompt = parent.prompt;
     }
   }
@@ -186,20 +190,25 @@ export async function handleImageUpscale(
     ? `[超分 ${modeLabel} · 强度${creativity}] ${cleanSnippet}`
     : `[超分 ${modeLabel} · 强度${creativity}] Kandinsky-ImageSR-2.0-Flash 2B`;
 
+  if (cfg.requestScope?.role === "trial" && scale > 2) {
+    return errorResponse("Public trial supports super-resolution up to 2x (scale <= 2).", 403, "trial_policy_error");
+  }
+
   if (!parentId && sourceImageRef && history) {
     const fileMatch = sourceImageRef.match(/\/files\/([^/?#]+)$/);
     if (fileMatch) {
       const inferred = history.findByOutputFile(fileMatch[1]);
-      if (inferred) {
+      if (inferred && (isAdmin || inferred.ownerId === ownerId)) {
         parentId = inferred.id;
         if (!parentPrompt && inferred.prompt) parentPrompt = inferred.prompt;
       }
     }
   }
 
-  const refFiles = history ? history.saveRefBuffers([imageBuffer]) : [];
+  const refFiles = history ? history.saveRefBuffers([imageBuffer], ownerId) : [];
   history?.startJob({
     id: jobId,
+    ownerId,
     parentId,
     source: "upscale",
     model: "kandinsky-sr-2b",
@@ -235,7 +244,7 @@ export async function handleImageUpscale(
       return errorResponse("Upscale cancelled", 499, "cancelled");
     }
     logger?.error("upscale", "upscale failed", { jobId, error: msg, lastProgress });
-    return errorResponse(msg, 500, "upscale_error");
+    return errorResponse(isAdmin ? msg : sanitizePublicError(msg), 500, "upscale_error");
   } finally {
     activeUpscaleCancelers.delete(jobId);
     req.signal.removeEventListener("abort", onReqAbort);
@@ -253,12 +262,13 @@ export async function handleImageUpscale(
           height: result.height,
           srScale: scale,
           srCreativity: creativity,
-          backend: result.workerId ? `kandinsky-sr@${result.workerId}` : "kandinsky-sr",
+          backend: isAdmin && result.workerId ? `kandinsky-sr@${result.workerId}` : "kandinsky-sr",
         })
       : result.data;
   const hash = crypto.createHash("sha256").update(finalBuf).digest("hex").slice(0, 10);
   const outFile = `upscale_x${scale}_${Date.now()}_${hash}.${ext}`;
   fs.writeFileSync(path.join(cfg.staticDir, outFile), finalBuf);
+  cfg.requestScope?.registerMedia?.("static", outFile);
   if (result.thumbData && result.thumbData.byteLength > 0) {
     sharedThumbnailEngine.savePrecomputedThumb(
       cfg.staticDir,
@@ -340,7 +350,7 @@ export async function handleImageUpscale(
     scale: result.scale,
     creativity: result.creativity,
     model: result.model,
-    worker_id: result.workerId ?? null,
+    ...(isAdmin ? { worker_id: result.workerId ?? null } : {}),
     timings: result.timings,
   };
   if (responseFormat === "b64_json") {

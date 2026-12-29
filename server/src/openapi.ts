@@ -2,10 +2,20 @@ import type { EngineDescriptor } from "./engines/driver";
 import { buildLoraAgentGuide, type LoraCatalogItem } from "./lora_catalog";
 import { H3_SIX_SECTION_PROMPT_GUIDE } from "./optimizer";
 
+export interface OpenApiOptions {
+  publicTrial?: boolean;
+  trialPointsPerKey?: number;
+  trialVideoCostPoints?: number;
+  trialLlmQuotaPerKey?: number;
+  trialTtlHours?: number;
+  trialAgentPowBaseBits?: number;
+}
+
 export function buildOpenApiSpec(
   baseUrl: string,
   presets: EngineDescriptor[],
-  loras: LoraCatalogItem[] = []
+  loras: LoraCatalogItem[] = [],
+  options: OpenApiOptions = {}
 ) {
   const modelIds = presets.map((p) => p.id);
   const defaultModel = modelIds[0] ?? "qwen-image-2.1-4step";
@@ -24,13 +34,71 @@ export function buildOpenApiSpec(
       "LoRA strength multiplier (0.05–2.0). Omit to automatically use the selected LoRA's recommended_scale from GET /v1/loras.",
   };
 
+  const trialPaths: Record<string, unknown> = options.publicTrial
+    ? {
+        "/v1/trial/challenge": {
+          post: {
+            tags: ["Public Trial"],
+            security: [],
+            summary: "Request a stateless SHA-256 PoW challenge for Agent trial key registration (no API key required)",
+            description:
+              "Step 1 of self-service Agent onboarding. Returns `{ challenge_token, salt, difficulty_bits, expires_at }`. Find a string `nonce` such that `SHA-256(salt + ':' + nonce)` has at least `difficulty_bits` leading zero bits, then submit it to `POST /v1/trial/register`.",
+            responses: {
+              "200": { description: "PoW challenge payload" },
+              "429": { description: "Per-IP 24h key issuance limit reached" },
+            },
+          },
+        },
+        "/v1/trial/register": {
+          post: {
+            tags: ["Public Trial"],
+            security: [],
+            summary: "Register a temporary isolated trial API key (`sk-trial-...`) without pre-existing credentials",
+            description: `Step 2 of self-service Agent onboarding. Issues an isolated tenant key with ${options.trialPointsPerKey ?? 30} GPU points (1 pt/image, ${options.trialVideoCostPoints ?? 6} pts/video) and ${options.trialLlmQuotaPerKey ?? 300} DeepSeek prompt-assist credits valid for ${options.trialTtlHours ?? 24} hours. All generated media, assets, faces, and voices are strictly isolated per key and purged on expiry.`,
+            requestBody: {
+              required: true,
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      challenge_token: { type: "string", description: "Token returned by POST /v1/trial/challenge" },
+                      nonce: { type: "string", description: "Solution nonce satisfying leading zero bits" },
+                      agent_name: { type: "string", description: "Optional display name for your agent" },
+                      client_id: { type: "string", description: "Optional stable agent identifier" },
+                    },
+                  },
+                },
+              },
+            },
+            responses: {
+              "201": { description: "Issued trial API key (`api_key`), quota snapshot, and allowed models" },
+              "400": { description: "Missing or invalid PoW nonce / expired challenge" },
+              "429": { description: "Per-IP 24h key issuance limit reached" },
+            },
+          },
+        },
+        "/v1/trial/me": {
+          get: {
+            tags: ["Public Trial"],
+            summary: "Inspect remaining GPU points, DeepSeek assist quota, parameter limits, and expiry for the current trial key",
+            responses: {
+              "200": { description: "Current trial quota snapshot" },
+              "401": { description: "Unauthorized or expired trial key" },
+            },
+          },
+        },
+      }
+    : {};
+
   return {
     openapi: "3.1.0",
     info: {
-      title: "Yt.AGI Studio API",
-      version: "3.0.0",
-      description:
-        "Multi-Model AI Image Generation (Qwen-Image-2.1 / FLUX.3 Klein 16-Step Q8_SQ / Z-Image-Turbo / MiniMax H3-Image), Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ) 1-Step Super-Resolution & Micro-Detail Refinement, Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan GPU Worker Cluster.",
+      title: "NCNN Image Studio API",
+      version: "3.1.0",
+      description: options.publicTrial
+        ? `Multi-Model AI Image, Video, TTS, Cutout & Face Bank API. Public Trial enabled: AI Agents can self-register without an API key via POST /v1/trial/challenge -> POST /v1/trial/register (see ${baseUrl.replace(/\/+$/, "")}/llms.txt).`
+        : "Multi-Model AI Image Generation (Qwen-Image-2.1 / FLUX.3 Klein 16-Step Q8_SQ / Z-Image-Turbo / MiniMax H3-Image), Kandinsky-ImageSR-2.0-Flash (2B Q8_SQ) 1-Step Super-Resolution & Micro-Detail Refinement, Synchronized Audio-Video Generation (MiniMax H3-Video T2VA/FL2VA/Ref2VA), BiRefNet Cutout & DeepSeek Prompt Optimization API powered by ncnn-vulkan.",
     },
     servers: [{ url: baseUrl.replace(/\/+$/, "") }],
     components: {
@@ -49,6 +117,7 @@ export function buildOpenApiSpec(
     },
     security: [{ BearerAuth: [] }, { ApiKeyHeader: [] }],
     paths: {
+      ...trialPaths,
       "/v1/models": {
         get: {
           tags: ["Models"],

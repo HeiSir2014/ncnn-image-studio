@@ -1,8 +1,6 @@
 import type {
   BoardRecord,
-  ClusterWorkersResponse,
   CutoutResponse,
-  DashboardResponse,
   FaceIdentityRecord,
   FaceListResponse,
   FaceVerifyResponse,
@@ -16,12 +14,13 @@ import type {
   ParsedPngInfo,
   ProjectRecord,
   RecipeRecord,
-  SettingsResponse,
+  ShareLinkResponse,
   StoryboardShot,
   StreamCompletedEvent,
   StreamProgressEvent,
   StudioAssetKind,
   StudioAssetRecord,
+  TrialQuotaSnapshot,
   TtsVoicesResponse,
 } from "./types";
 
@@ -130,7 +129,7 @@ function buildHeaders(extra?: HeadersInit): Headers {
   return headers;
 }
 
-async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   await initDesktopRuntime();
   const res = await fetch(resolveApiUrl(input), {
     credentials: "include",
@@ -234,8 +233,40 @@ export function normalizeOptimizeVideoPromptResult(raw: Record<string, unknown>)
 }
 
 export const api = {
-  authMe(): Promise<{ authenticated: boolean; authRequired: boolean; username?: string }> {
+  authMe(): Promise<{
+    authenticated: boolean;
+    authRequired: boolean;
+    publicTrialEnabled?: boolean;
+    role?: "admin" | "user" | "trial" | null;
+    trial?: TrialQuotaSnapshot | null;
+    username?: string;
+  }> {
     return requestJson("/api/auth/me");
+  },
+
+  initPublicTrialSession(
+    fingerprint: string,
+    rotateKey = false
+  ): Promise<{
+    ok: boolean;
+    resumed: boolean;
+    api_key?: string;
+    trial: TrialQuotaSnapshot;
+  }> {
+    return requestJson("/api/public/trial/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fingerprint, rotate_key: rotateKey }),
+    });
+  },
+
+  getTrialMe(): Promise<{
+    ok: boolean;
+    role: string;
+    trial: TrialQuotaSnapshot | null;
+    unlimited?: boolean;
+  }> {
+    return requestJson("/v1/trial/me");
   },
 
   login(apiKey: string): Promise<{ ok: boolean; authenticated: boolean }> {
@@ -623,86 +654,6 @@ export const api = {
     });
   },
 
-  getClusterWorkers(): Promise<ClusterWorkersResponse> {
-    return requestJson("/api/cluster/workers");
-  },
-
-  workerAction(
-    workerId: string,
-    action: "unload" | "drain" | "reconnect",
-    body?: Record<string, unknown>
-  ): Promise<{ ok: boolean }> {
-    return requestJson(`/api/cluster/workers/${encodeURIComponent(workerId)}/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-  },
-
-  getDashboard(params?: { granularity?: "day" | "week" | "month"; range?: "7d" | "30d" | "90d" | "all" }): Promise<DashboardResponse> {
-    const sp = new URLSearchParams();
-    if (params?.granularity) sp.set("granularity", params.granularity);
-    if (params?.range) sp.set("range", params.range);
-    const qs = sp.toString();
-    return requestJson(`/api/dashboard${qs ? `?${qs}` : ""}`);
-  },
-
-  getRecentLogs(
-    limit = 120,
-    level?: "debug" | "info" | "warn" | "error"
-  ): Promise<{
-    file?: string;
-    items: Array<{
-      ts?: string;
-      tsMs?: number;
-      level?: string;
-      source?: string;
-      tag?: string;
-      scope?: string;
-      msg?: string;
-    }>;
-  }> {
-    const qs = new URLSearchParams({ limit: String(limit) });
-    if (level) qs.set("level", level);
-    return requestJson(`/api/logs/recent?${qs.toString()}`).then((raw) => {
-      if (Array.isArray(raw)) {
-        return { items: raw };
-      }
-      if (raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)) {
-        return raw as {
-          file?: string;
-          items: Array<{
-            ts?: string;
-            tsMs?: number;
-            level?: string;
-            source?: string;
-            tag?: string;
-            scope?: string;
-            msg?: string;
-          }>;
-        };
-      }
-      return { items: [] };
-    });
-  },
-
-  getSettings(): Promise<SettingsResponse> {
-    return requestJson("/api/settings");
-  },
-
-  saveSettings(payload: {
-    apiKey?: string;
-    clearApiKey?: boolean;
-    baseUrl?: string;
-    model?: string;
-  }): Promise<{ ok: boolean; llm: SettingsResponse["llm"] }> {
-    return requestJson("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  },
-
   getOpenApiSpec(): Promise<Record<string, unknown>> {
     return requestJson("/openapi.json");
   },
@@ -731,10 +682,6 @@ export const api = {
 
   cancelJob(jobId: string): Promise<{ ok: boolean; cancelled: boolean }> {
     return requestJson(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
-  },
-
-  unloadVram(): Promise<{ ok: boolean }> {
-    return requestJson("/api/unload", { method: "POST" });
   },
 
   /**
@@ -832,4 +779,16 @@ export const api = {
     if (buffer.trim()) processBlock(buffer);
     return { historyId, items: completedItems };
   },
+
+  createShare: (historyId: string, fileIndex = 0) =>
+    requestJson<ShareLinkResponse>("/api/shares", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ history_id: historyId, file_index: fileIndex }),
+    }),
+
+  revokeShare: (token: string) =>
+    requestJson<{ ok: boolean; token: string }>(`/api/shares/${encodeURIComponent(token)}`, {
+      method: "DELETE",
+    }),
 };

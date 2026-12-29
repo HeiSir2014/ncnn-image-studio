@@ -20,6 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   Scissors,
+  Share2,
   Sparkles,
   Trash2,
   ZoomIn,
@@ -103,6 +104,8 @@ export function LightboxModal({
   const [srResultUrl, setSrResultUrl] = useState<string | null>(null);
   const seenSrDoneIdRef = useRef<string | null>(null);
   const [copiedSeed, setCopiedSeed] = useState(false);
+  const [sharingLink, setSharingLink] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedNegPrompt, setCopiedNegPrompt] = useState(false);
   const [copiedTaskId, setCopiedTaskId] = useState(false);
@@ -369,6 +372,31 @@ export function LightboxModal({
             <Heart className={`h-3.5 w-3.5 ${record.favorite ? "fill-current" : ""}`} />
             {record.favorite ? "已收藏" : "收藏"}
           </button>
+          {record.status === "done" && record.files.length > 0 && (
+            <button
+              type="button"
+              disabled={sharingLink}
+              onClick={async () => {
+                setSharingLink(true);
+                try {
+                  const res = await api.createShare(record.id, activeFileIdx);
+                  await navigator.clipboard.writeText(res.share_url).catch(() => {});
+                  setSharedCopied(true);
+                  showToast("已生成公开分享页并复制链接（7 天有效，免登录可看图与做同款）", "ok", 3400);
+                  setTimeout(() => setSharedCopied(false), 1600);
+                } catch (err) {
+                  showToast(`生成分享失败：${err instanceof Error ? err.message : String(err)}`, "error");
+                } finally {
+                  setSharingLink(false);
+                }
+              }}
+              title="生成免登录公开分享页链接（7 天有效，仅公开成品图）"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+            >
+              {sharedCopied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
+              {sharedCopied ? "已复制分享页" : sharingLink ? "生成中…" : "分享"}
+            </button>
+          )}
           {publicImageUrl && (
             <button
               type="button"

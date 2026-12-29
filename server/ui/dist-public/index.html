@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("color-scheme");
+          var val = saved === "dark" || saved === "light" ? saved : "light dark";
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute("content", val);
+        } catch (e) {
+          /* ignore storage access errors in restricted frames */
+        }
+        document.addEventListener(
+          "gesturestart",
+          function (e) {
+            e.preventDefault();
+          },
+          { passive: false }
+        );
+      })();
+    </script>
+    <title>NCNN AIGC Studio</title>
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
+    <script type="module" crossorigin src="/ui-public/public-Deqv1wwf.js"></script>
+    <link rel="stylesheet" crossorigin href="/ui-public/public-IBum09AR.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

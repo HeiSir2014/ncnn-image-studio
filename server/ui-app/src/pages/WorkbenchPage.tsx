@@ -32,7 +32,14 @@ import {
   X,
 } from "lucide-react";
 import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
-import type { GenerateRequestPayload, HealthResponse, HistoryRecord, ParsedPngInfo, StudioAssetRecord } from "../api/types";
+import {
+  isPresetAvailable,
+  type GenerateRequestPayload,
+  type HealthResponse,
+  type HistoryRecord,
+  type ParsedPngInfo,
+  type StudioAssetRecord,
+} from "../api/types";
 import { AnchoredPopover } from "../components/AnchoredPopover";
 import { CanvasEditorModal } from "../components/CanvasEditorModal";
 import { HeroStage } from "../components/HeroStage";
@@ -158,7 +165,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   // Keep persisted wb.model aligned with actual online presets from /health
   useEffect(() => {
     if (presets.length > 0 && !presets.some((p) => p.id === wb.model)) {
-      const preferred = presets.find((p) => p.onlineWorkers > 0) ?? presets[0];
+      const preferred = presets.find((p) => isPresetAvailable(p)) ?? presets[0];
       if (preferred) wb.patch({ model: preferred.id });
     }
   }, [presets, wb]);
@@ -1367,7 +1374,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               >
                 <Sparkles
                   className={`h-3.5 w-3.5 shrink-0 ${
-                    activePreset && activePreset.onlineWorkers > 0 ? "text-[var(--accent)]" : "text-[var(--warn)]"
+                    isPresetAvailable(activePreset) ? "text-[var(--accent)]" : "text-[var(--warn)]"
                   }`}
                 />
                 <span className="truncate">{activePreset?.label ?? wb.model}</span>
@@ -1403,13 +1410,20 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       >
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
-                            p.onlineWorkers > 0 ? "bg-[var(--ok)]" : "bg-[var(--ink-muted)]/40"
+                            isPresetAvailable(p) ? "bg-[var(--ok)]" : "bg-[var(--ink-muted)]/40"
                           }`}
                         />
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-xs font-medium">{p.label}</div>
                           <div className="font-mono-num truncate text-[10px] text-[var(--ink-muted)]">
-                            {p.onlineWorkers > 0 ? `${p.onlineWorkers} 节点在线` : "当前离线"} · 默认 {p.defaultSteps} 步
+                            {typeof p.onlineWorkers === "number"
+                              ? p.onlineWorkers > 0
+                                ? `${p.onlineWorkers} 节点在线`
+                                : "当前离线"
+                              : isPresetAvailable(p)
+                                ? "在线可用"
+                                : "暂不可用"}{" "}
+                            · 默认 {p.defaultSteps} 步
                           </div>
                         </div>
                         {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />}

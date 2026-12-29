@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "../api/client";
-import type { HealthResponse } from "../api/types";
+import { isPresetAvailable, type HealthResponse } from "../api/types";
 import { useColorScheme } from "../lib/theme";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
@@ -129,25 +129,29 @@ export function CommandPalette({ open, onClose, health }: CommandPaletteProps) {
         icon: "view",
         run: () => wb.setRoute("legacy-3dbox"),
       },
-      {
-        id: "nav-nodes",
-        group: "系统与运维",
-        label: "GPU 算力节点监控与效能看板",
-        hint: "/nodes",
-        icon: "view",
-        run: () => wb.setRoute("nodes"),
-      },
-      {
-        id: "nav-settings",
-        group: "系统与运维",
-        label: "系统与 DeepSeek 润色设置",
-        hint: "/settings",
-        icon: "view",
-        run: () => wb.setRoute("settings"),
-      },
+      ...(!(typeof __PUBLIC_BUILD__ !== "undefined" && __PUBLIC_BUILD__)
+        ? ([
+            {
+              id: "nav-nodes",
+              group: "系统与运维",
+              label: "GPU 算力节点监控与效能看板",
+              hint: "/nodes",
+              icon: "view",
+              run: () => wb.setRoute("nodes"),
+            },
+            {
+              id: "nav-settings",
+              group: "系统与运维",
+              label: "系统与 DeepSeek 润色设置",
+              hint: "/settings",
+              icon: "view",
+              run: () => wb.setRoute("settings"),
+            },
+          ] as CommandItem[])
+        : []),
       {
         id: "nav-docs",
-        group: "系统与运维",
+        group: "系统与开发",
         label: "OpenAPI 开发者文档与 LoRA 指南",
         hint: "/docs",
         icon: "view",
@@ -160,34 +164,47 @@ export function CommandPalette({ open, onClose, health }: CommandPaletteProps) {
         icon: "action",
         run: () => toggle(),
       },
-      {
-        id: "action-unload",
-        group: "快捷操作",
-        label: "释放所有节点 GPU 显存 (Unload VRAM)",
-        icon: "action",
-        run: () =>
-          void api
-            .unloadVram()
-            .then(() => showToast("已通知所有节点释放 GPU 显存", "ok"))
-            .catch((err) => showToast(`释放显存失败：${err instanceof Error ? err.message : String(err)}`, "error")),
-      },
-      {
-        id: "action-legacy",
-        group: "快捷操作",
-        label: "打开旧版经典 Studio UI (/legacy)",
-        icon: "action",
-        run: () => {
-          window.location.href = "/legacy";
-        },
-      },
+      ...(!(typeof __PUBLIC_BUILD__ !== "undefined" && __PUBLIC_BUILD__)
+        ? ([
+            {
+              id: "action-unload",
+              group: "快捷操作",
+              label: "释放所有节点 GPU 显存 (Unload VRAM)",
+              icon: "action",
+              run: () =>
+                void import("../api/adminApi")
+                  .then(({ adminApi }) => adminApi.unloadVram())
+                  .then(() => showToast("已通知所有节点释放 GPU 显存", "ok"))
+                  .catch((err) => showToast(`释放显存失败：${err instanceof Error ? err.message : String(err)}`, "error")),
+            },
+            {
+              id: "action-legacy",
+              group: "快捷操作",
+              label: "打开旧版经典 Studio UI (/legacy)",
+              icon: "action",
+              run: () => {
+                window.location.href = "/legacy";
+              },
+            },
+          ] as CommandItem[])
+        : []),
     ];
 
     for (const p of health?.presets ?? []) {
+      const online = isPresetAvailable(p);
+      const hintStatus =
+        typeof p.onlineWorkers === "number"
+          ? p.onlineWorkers > 0
+            ? `${p.onlineWorkers} 在线`
+            : "离线"
+          : online
+            ? "在线可用"
+            : "暂不可用";
       list.push({
         id: `model-${p.id}`,
         group: "切换生成模型",
         label: p.label,
-        hint: `${p.id} · ${p.onlineWorkers > 0 ? `${p.onlineWorkers} 在线` : "离线"}`,
+        hint: `${p.id} · ${hintStatus}`,
         icon: "model",
         run: () => {
           wb.patch({ model: p.id });

@@ -13,7 +13,7 @@ import { KandinskySrRunner } from "./engines/kandinsky_sr_driver";
 import { Qwen3TtsRunner } from "./engines/tts_driver";
 import { EngineRegistry } from "./engines/registry";
 import { GpuScheduler } from "./gpu_scheduler";
-import { HistoryStore } from "./history";
+import { HistoryStore, sanitizeHistoryRecordForPublic } from "./history";
 import { RotatingLogger, type LogLevel } from "./logger";
 import { buildLoraAgentGuide, listLocalLoras, resolveLoraCatalog, supportsRuntimeStyleLora } from "./lora_catalog";
 import { isDistilledModelPreset } from "./prompt_skills/model_profiles";
@@ -38,6 +38,7 @@ import {
   handleSearchFaces,
   handleUpdateFace,
   handleVerifyFace,
+  purgeFacesForOwner,
   type FaceRunner,
 } from "./routes/faces";
 import { handleExtractGarmentContract, handleVerifyCandidateVisual } from "./routes/vision_qa";
@@ -50,10 +51,28 @@ import {
   handleTtsVoices,
   handleVoiceClone,
   handleVoiceDesign,
+  purgeVoicesForOwner,
   type TtsExecutor,
 } from "./routes/tts";
 import { cancelActiveVideoJob, handleVideoConcat, handleVideoGeneration, handleVideoLastFrame } from "./routes/video";
 import { parseThumbTarget, sharedThumbnailEngine } from "./thumb";
+import { RemixCacheService } from "./remix_cache";
+import { renderPublicShareHtml, shareMediaContentType, ShareStore } from "./shares";
+import {
+  buildPublicRuntimeBootstrapSnippet,
+  escapeHtmlText,
+  TelemetryStore,
+  type TelemetryIngestPayload,
+} from "./telemetry";
+import {
+  buildAgentLlmsGuide,
+  extractClientIp,
+  renderAdminLoginHtml,
+  sanitizePublicError,
+  TrialManager,
+  TrialPolicyError,
+  type TrialGpuPermit,
+} from "./trial";
 import type { NativeCutoutEngine, NativeFaceEngine, UpscaleRunner } from "./types";
 import { detectMediaFormat, errorResponse, jsonResponse, resolveImageInputToBuffer, setDefaultCorsOrigin } from "./utils";
 
@@ -305,6 +324,123 @@ if (cfg.role === "worker") {
   });
 } else {
   const auth = new AuthManager(cfg);
+  const trialManager = new TrialManager(history.database, cfg, auth.sessionSecret);
+  const telemetryStore = new TelemetryStore(history.database, auth.sessionSecret);
+  const remixCache = new RemixCacheService();
+  const shareStore = new ShareStore(history.database, cfg.dataDir, cfg.shareTtlDays);
+
+  // In-memory gzip cache for static text bundles (JS/CSS) & dynamic HTML to slash public load size (~72% smaller)
+  const gzipAssetCache = new Map<string, { mtimeMs: number; size: number; gzip: Uint8Array<ArrayBuffer> }>();
+  const acceptsGzip = (req: Request): boolean => (req.headers.get("accept-encoding") ?? "").toLowerCase().includes("gzip");
+  const appendVary = (existing: string | undefined, value: string): string => {
+    if (!existing) return value;
+    const parts = existing.split(",").map((s) => s.trim().toLowerCase());
+    return parts.includes(value.toLowerCase()) ? existing : `${existing}, ${value}`;
+  };
+  const respondCompressedHtml = (req: Request, html: string, headers: Record<string, string>): Response => {
+    const outHeaders: Record<string, string> = {
+      "Content-Type": "text/html; charset=utf-8",
+      ...headers,
+    };
+    outHeaders.Vary = appendVary(outHeaders.Vary, "Accept-Encoding");
+    if (req.method === "HEAD") {
+      return new Response(null, { status: 200, headers: outHeaders });
+    }
+    if (acceptsGzip(req) && html.length >= 1024) {
+      const gz = new Uint8Array(Bun.gzipSync(Buffer.from(html, "utf8")));
+      outHeaders["Content-Encoding"] = "gzip";
+      return new Response(gz, { headers: outHeaders });
+    }
+    return new Response(html, { headers: outHeaders });
+  };
+  const serveCompressedAsset = async (
+    req: Request,
+    filePath: string,
+    contentType: string,
+    headers: Record<string, string>
+  ): Promise<Response | null> => {
+    const f = Bun.file(filePath);
+    if (!(await f.exists())) return null;
+    const isCompressible =
+      contentType.startsWith("application/javascript") ||
+      contentType.startsWith("text/") ||
+      contentType.startsWith("image/svg+xml") ||
+      contentType.startsWith("application/json");
+    if (isCompressible && acceptsGzip(req)) {
+      try {
+        const st = fs.statSync(filePath);
+        if (st.size >= 1024 && st.size <= 4 * 1024 * 1024) {
+          let entry = gzipAssetCache.get(filePath);
+          if (!entry || entry.mtimeMs !== st.mtimeMs || entry.size !== st.size) {
+            const raw = new Uint8Array(await f.arrayBuffer());
+            entry = { mtimeMs: st.mtimeMs, size: st.size, gzip: new Uint8Array(Bun.gzipSync(raw)) };
+            if (gzipAssetCache.size > 128) gzipAssetCache.clear();
+            gzipAssetCache.set(filePath, entry);
+          }
+          return new Response(entry.gzip, {
+            headers: {
+              "Content-Type": contentType,
+              ...headers,
+              "Content-Encoding": "gzip",
+              Vary: appendVary(headers.Vary, "Accept-Encoding"),
+            },
+          });
+        }
+      } catch {
+        // fall through to uncompressed file response
+      }
+    }
+    return new Response(f, {
+      headers: {
+        "Content-Type": contentType,
+        ...headers,
+        ...(isCompressible ? { Vary: appendVary(headers.Vary, "Accept-Encoding") } : {}),
+      },
+    });
+  };
+  const renderBrandedHtml = async (filePath: string): Promise<string | null> => {
+    const f = Bun.file(filePath);
+    if (!(await f.exists())) return null;
+    let html = await f.text();
+    const safeBrand = escapeHtmlText(cfg.brandName);
+    const safeTagline = escapeHtmlText(cfg.brandTagline);
+    const snippet = buildPublicRuntimeBootstrapSnippet(cfg);
+    if (html.includes("{{BRAND_NAME}}") || html.includes("<!--__STUDIO_RUNTIME_CONFIG__-->")) {
+      html = html
+        .replaceAll("{{BRAND_NAME}}", safeBrand)
+        .replaceAll("{{BRAND_TAGLINE}}", safeTagline)
+        .replace("<!--__STUDIO_RUNTIME_CONFIG__-->", snippet);
+    } else {
+      html = html.replace(/<title>[^<]*<\/title>/i, `<title>${safeBrand}</title>`);
+      if (html.includes("</head>")) {
+        html = html.replace("</head>", `  ${snippet}\n  </head>`);
+      }
+    }
+    return html;
+  };
+
+  const runTrialPurge = () => {
+    try {
+      const expiredOwners = trialManager.collectAndDeleteExpired();
+      for (const ownerId of expiredOwners) {
+        const res = history.purgeOwnerData(ownerId);
+        purgeFacesForOwner(cfg, ownerId);
+        purgeVoicesForOwner(cfg, ownerId);
+        logger.info("trial", "purged expired trial tenant data", { ownerId, ...res });
+      }
+      telemetryStore.pruneOlderThan(30);
+      shareStore.purgeExpired();
+    } catch (err) {
+      logger.warn("trial", "failed to purge expired trials", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+  if (cfg.publicTrialEnabled) {
+    runTrialPurge();
+    const purgeTimer = setInterval(runTrialPurge, 15 * 60 * 1000);
+    if (typeof purgeTimer.unref === "function") purgeTimer.unref();
+  }
   const uiCandidates = [
     path.resolve(import.meta.dir, "..", "ui"),
     path.join(cfg.resourceDir, "server", "ui"),
@@ -312,8 +448,13 @@ if (cfg.role === "worker") {
   ];
   const uiDir = uiCandidates.find((d) => fs.existsSync(path.join(d, "index.html"))) ?? uiCandidates[uiCandidates.length - 1];
   const uiIndexPath = path.join(uiDir, "index.html");
+  const uiLandingPath = path.join(uiDir, "landing.html");
+  const ui3dboxStandalonePath = path.join(uiDir, "3dbox-standalone.html");
   const uiV2DistDir = path.join(uiDir, "dist");
   const uiV2IndexPath = path.join(uiV2DistDir, "index.html");
+  const uiPublicDistDir = path.join(uiDir, "dist-public");
+  const uiPublicIndexPath = path.join(uiPublicDistDir, "index.html");
+  const showcaseDir = path.join(uiDir, "showcase");
 
   const localRegistry = cfg.role === "standalone" ? await createLocalRegistry() : null;
   let localCutout = cfg.role === "standalone" ? await createLocalCutoutEngine() : null;
@@ -516,7 +657,7 @@ if (cfg.role === "worker") {
     return localRegistry ? localRegistry.getActiveDescriptor() : presets[0];
   };
 
-  const acquireEngine = (preset: EngineDescriptor): EngineDriver => {
+  const acquireEngine = (preset: EngineDescriptor, isTrial = false): EngineDriver => {
     if (hub) {
       return hub.createRemoteDriver(preset);
     }
@@ -534,7 +675,12 @@ if (cfg.role === "worker") {
       cancelCurrent: () => localRegistry!.getActiveDriver().cancelCurrent?.(),
       generate: (opts) =>
         scheduler.schedule(
-          { id: opts.jobId || crypto.randomUUID(), kind: "image", signal: opts.signal },
+          {
+            id: opts.jobId || crypto.randomUUID(),
+            kind: "image",
+            priority: isTrial ? -10 : 0,
+            signal: opts.signal,
+          },
           () => localRegistry!.acquire(preset).generate(opts)
         ),
     };
@@ -575,6 +721,9 @@ if (cfg.role === "worker") {
       }
 
       const handleRequest = async (): Promise<Response> => {
+      const socketIp = srv.requestIP(req)?.address ?? null;
+      const clientIp = extractClientIp(req, socketIp, cfg.trustedProxies);
+      let resolvedAuthForError: { isAdmin: boolean } = { isAdmin: !cfg.publicTrialEnabled };
       try {
         // Reverse WebSocket endpoint for GPU Workers (Gateway role)
         if (url.pathname === "/ws/worker") {
@@ -600,20 +749,30 @@ if (cfg.role === "worker") {
           return errorResponse("WebSocket upgrade failed", 400);
         }
 
-        // Public brand assets (logo & favicon accessible on login gate)
+        // Public brand assets (logo, compact WebP navbar icon & favicon accessible on login gate)
         if (
-          req.method === "GET" &&
+          (req.method === "GET" || req.method === "HEAD") &&
           (url.pathname === "/assets/logo.png" ||
+            url.pathname === "/assets/logo-sm.webp" ||
             url.pathname === "/assets/favicon.png" ||
             url.pathname === "/favicon.ico")
         ) {
-          const assetName = url.pathname === "/assets/logo.png" ? "logo.png" : "favicon.png";
-          const assetFile = Bun.file(path.join(uiDir, assetName));
+          const assetName =
+            url.pathname === "/assets/logo.png"
+              ? "logo.png"
+              : url.pathname === "/assets/logo-sm.webp"
+                ? "logo-sm.webp"
+                : "favicon.png";
+          const overridePath = cfg.brandLogoDir ? path.join(cfg.brandLogoDir, assetName) : "";
+          const overrideFile = overridePath ? Bun.file(overridePath) : null;
+          const assetFile = overrideFile && (await overrideFile.exists()) ? overrideFile : Bun.file(path.join(uiDir, assetName));
           if (await assetFile.exists()) {
-            return new Response(assetFile, {
+            const isWebp = assetName.endsWith(".webp");
+            return new Response(req.method === "HEAD" ? null : assetFile, {
               headers: {
-                "Content-Type": "image/png",
-                "Cache-Control": "public, max-age=86400",
+                "Content-Type": isWebp ? "image/webp" : "image/png",
+                "Cache-Control": "public, max-age=604800",
+                "Cross-Origin-Resource-Policy": "same-origin",
                 "X-Content-Type-Options": "nosniff",
               },
             });
@@ -668,44 +827,135 @@ if (cfg.role === "worker") {
           }
         }
 
-        // Public Studio UI v2 bundled assets (/ui-v2/*)
-        if (req.method === "GET" && url.pathname.startsWith("/ui-v2/")) {
-          const relAsset = url.pathname.slice("/ui-v2/".length);
-          if (relAsset && !relAsset.includes("..") && !relAsset.includes("\\")) {
-            const assetPath = path.join(uiV2DistDir, "ui-v2", relAsset);
-            const assetFile = Bun.file(assetPath);
-            if (await assetFile.exists()) {
-              const ext = path.extname(relAsset).toLowerCase();
+        const resolveBundleContentType = (relAsset: string): string => {
+          const ext = path.extname(relAsset).toLowerCase();
+          return ext === ".js"
+            ? "application/javascript; charset=utf-8"
+            : ext === ".css"
+              ? "text/css; charset=utf-8"
+              : ext === ".svg"
+                ? "image/svg+xml"
+                : ext === ".woff2"
+                  ? "font/woff2"
+                  : ext === ".wasm"
+                    ? "application/wasm"
+                    : ext === ".png"
+                      ? "image/png"
+                      : "application/octet-stream";
+        };
+
+        // Public Showcase gallery images (/showcase/*.webp|png|jpg|jpeg) for portal landing page
+        if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/showcase/")) {
+          const rawName = url.pathname.slice("/showcase/".length);
+          if (
+            rawName &&
+            !rawName.includes("/") &&
+            !rawName.includes("\\") &&
+            !rawName.includes("..") &&
+            /^[a-zA-Z0-9._-]+\.(webp|png|jpe?g)$/i.test(rawName)
+          ) {
+            const imgPath = path.join(showcaseDir, rawName);
+            const imgFile = Bun.file(imgPath);
+            if (await imgFile.exists()) {
+              const ext = path.extname(rawName).toLowerCase();
               const ct =
-                ext === ".js"
-                  ? "application/javascript; charset=utf-8"
-                  : ext === ".css"
-                    ? "text/css; charset=utf-8"
-                    : ext === ".svg"
-                      ? "image/svg+xml"
-                      : ext === ".woff2"
-                        ? "font/woff2"
-                        : ext === ".wasm"
-                          ? "application/wasm"
-                          : ext === ".png"
-                            ? "image/png"
-                            : "application/octet-stream";
-              return new Response(assetFile, {
+                ext === ".webp"
+                  ? "image/webp"
+                  : ext === ".png"
+                    ? "image/png"
+                    : "image/jpeg";
+              return new Response(req.method === "HEAD" ? null : imgFile, {
                 headers: {
                   "Content-Type": ct,
-                  "Cache-Control": "public, max-age=31536000, immutable",
+                  "Cache-Control": "public, max-age=604800",
                   "Cross-Origin-Resource-Policy": "same-origin",
                   "X-Content-Type-Options": "nosniff",
                 },
               });
             }
           }
+          return errorResponse("Not found", 404, "not_found_error");
         }
 
-        // Public Studio HTML shell + Dual-Route SPA rollout:
-        // - UI v2 mounted at all modernized routes (falls back to legacy if dist not built)
-        // - Legacy monolith preserved at `/legacy` and `/3dbox` (dedicated Three.js WebGL stage)
-        const uiV2SpaPaths = new Set([
+        // Public zero-login Share pages (/s/:token and /s/:token/media) — strictly opt-in output snapshots
+        if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/s/")) {
+          const rest = url.pathname.slice("/s/".length);
+          const mediaMatch = rest.match(/^([a-zA-Z0-9_-]{8,32})\/media$/);
+          if (mediaMatch) {
+            const share = shareStore.getActiveShare(mediaMatch[1], false);
+            if (!share) return errorResponse("Not found", 404, "not_found_error");
+            const mediaFile = Bun.file(shareStore.getMediaFilePath(share));
+            if (!(await mediaFile.exists())) return errorResponse("Not found", 404, "not_found_error");
+            return new Response(req.method === "HEAD" ? null : mediaFile, {
+              headers: {
+                "Content-Type": shareMediaContentType(share.mediaFile),
+                "Cache-Control": "public, max-age=86400",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+                "X-Content-Type-Options": "nosniff",
+              },
+            });
+          }
+          if (/^[a-zA-Z0-9_-]{8,32}$/.test(rest)) {
+            const share = shareStore.getActiveShare(rest, req.method === "GET");
+            if (!share) return errorResponse("Share link not found or expired", 404, "not_found_error");
+            const origin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+            const html = renderPublicShareHtml({ share, origin, cfg });
+            return respondCompressedHtml(req, html, {
+              "Cache-Control": "no-cache",
+            });
+          }
+          return errorResponse("Not found", 404, "not_found_error");
+        }
+
+        // Public Trial UI bundle (/ui-public/*) — contains ONLY public-safe studio modules (zero admin JS)
+        if (req.method === "GET" && url.pathname.startsWith("/ui-public/")) {
+          const relAsset = url.pathname.slice("/ui-public/".length);
+          if (relAsset && !relAsset.includes("..") && !relAsset.includes("\\")) {
+            const assetPath = path.join(uiPublicDistDir, "ui-public", relAsset);
+            const resp = await serveCompressedAsset(req, assetPath, resolveBundleContentType(relAsset), {
+              "Cache-Control": "public, max-age=31536000, immutable",
+              "Cross-Origin-Resource-Policy": "same-origin",
+              "X-Content-Type-Options": "nosniff",
+            });
+            if (resp) return resp;
+          }
+        }
+
+        // Full / Admin Studio UI v2 bundled assets (/ui-v2/*)
+        // When publicTrialEnabled is on, strictly gate full bundle behind admin authentication so non-admins cannot even download admin JS chunks.
+        if (req.method === "GET" && url.pathname.startsWith("/ui-v2/")) {
+          if (cfg.publicTrialEnabled) {
+            const preAuth = auth.authenticateRequest(req, trialManager);
+            if (!preAuth.authenticated || preAuth.role !== "admin") {
+              return errorResponse("Not found", 404, "not_found_error");
+            }
+          }
+          const relAsset = url.pathname.slice("/ui-v2/".length);
+          if (relAsset && !relAsset.includes("..") && !relAsset.includes("\\")) {
+            const assetPath = path.join(uiV2DistDir, "ui-v2", relAsset);
+            const resp = await serveCompressedAsset(req, assetPath, resolveBundleContentType(relAsset), {
+              "Cache-Control": cfg.publicTrialEnabled ? "private, max-age=31536000, immutable" : "public, max-age=31536000, immutable",
+              "Cross-Origin-Resource-Policy": "same-origin",
+              "X-Content-Type-Options": "nosniff",
+              ...(cfg.publicTrialEnabled ? { Vary: "Cookie, Authorization" } : {}),
+            });
+            if (resp) return resp;
+          }
+        }
+
+        // Hidden minimal Admin Sign-In HTML (zero admin application JS until authenticated)
+        if (cfg.publicTrialEnabled && req.method === "GET" && url.pathname === cfg.adminLoginPath) {
+          const preAuth = auth.authenticateRequest(req, trialManager);
+          if (preAuth.authenticated && preAuth.role === "admin") {
+            return Response.redirect(new URL("/", url).toString(), 302);
+          }
+          return respondCompressedHtml(req, renderAdminLoginHtml(cfg.brandName), {
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+          });
+        }
+
+        const publicCreativeSpaPaths = new Set([
           "/",
           "/workbench",
           "/gallery",
@@ -717,13 +967,11 @@ if (cfg.role === "worker") {
           "/storyboard",
           "/tts",
           "/cutout",
-          "/nodes",
-          "/dashboard",
-          "/settings",
-          "/models",
           "/docs",
         ]);
-        const legacySpaPaths = new Set(["/legacy", "/studio", "/create", "/3dbox", "/works", "/tasks"]);
+        const adminOnlySpaPaths = new Set(["/nodes", "/dashboard", "/settings", "/models"]);
+        const legacyAdminSpaPaths = new Set(["/legacy", "/studio", "/create", "/works", "/tasks"]);
+
         if (req.method === "GET" && url.pathname === "/ui/3dbox.js") {
           const jsFile = Bun.file(path.join(uiDir, "3dbox.js"));
           if (await jsFile.exists()) {
@@ -735,11 +983,15 @@ if (cfg.role === "worker") {
             });
           }
         }
-        if (req.method === "GET" && uiV2SpaPaths.has(url.pathname)) {
-          const v2Html = Bun.file(uiV2IndexPath);
-          const targetHtml = (await v2Html.exists()) ? v2Html : Bun.file(uiIndexPath);
-          if (await targetHtml.exists()) {
-            return new Response(targetHtml, {
+
+        // Dedicated 3D Box Stage iframe route (/3dbox):
+        // In public trial mode, serve clean 3dbox-standalone.html (zero legacy admin markup/JS) for non-admins.
+        if (req.method === "GET" && url.pathname === "/3dbox") {
+          const preAuth = cfg.publicTrialEnabled ? auth.authenticateRequest(req, trialManager) : null;
+          const useClean3d = cfg.publicTrialEnabled && (!preAuth?.authenticated || preAuth.role !== "admin");
+          const target3d = useClean3d ? Bun.file(ui3dboxStandalonePath) : Bun.file(uiIndexPath);
+          if (await target3d.exists()) {
+            return new Response(target3d, {
               headers: {
                 "Content-Type": "text/html; charset=utf-8",
                 "Cache-Control": "no-cache",
@@ -748,11 +1000,63 @@ if (cfg.role === "worker") {
               },
             });
           }
+          return errorResponse("3D stage asset unavailable", 404, "not_found_error");
         }
+
+        if (
+          (req.method === "GET" || req.method === "HEAD") &&
+          (publicCreativeSpaPaths.has(url.pathname) || adminOnlySpaPaths.has(url.pathname))
+        ) {
+          if (cfg.publicTrialEnabled) {
+            const preAuth = auth.authenticateRequest(req, trialManager);
+            const isAdminSession = preAuth.authenticated && preAuth.role === "admin";
+            if (adminOnlySpaPaths.has(url.pathname) && !isAdminSession) {
+              return errorResponse("Not found", 404, "not_found_error");
+            }
+            // Serve zero-cost public portal landing page at `/` for non-admin visitors so bots/guests
+            // browse showcase samples without consuming per-IP trial key quotas until entering /workbench.
+            if (url.pathname === "/" && !isAdminSession) {
+              const landingHtml = await renderBrandedHtml(uiLandingPath);
+              if (landingHtml) {
+                return respondCompressedHtml(req, landingHtml, {
+                  "Cache-Control": "no-cache",
+                  Vary: "Cookie",
+                });
+              }
+            }
+            const targetHtmlPath = isAdminSession ? uiV2IndexPath : uiPublicIndexPath;
+            const renderedHtml = await renderBrandedHtml(targetHtmlPath);
+            if (renderedHtml) {
+              return respondCompressedHtml(req, renderedHtml, {
+                "Cache-Control": "no-store",
+                "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Embedder-Policy": "credentialless",
+                Vary: "Cookie",
+              });
+            }
+            return errorResponse("Public UI bundle not built yet. Run `bun run build:ui`.", 503, "service_unavailable");
+          }
+          const v2Exists = await Bun.file(uiV2IndexPath).exists();
+          const renderedHtml = await renderBrandedHtml(v2Exists ? uiV2IndexPath : uiIndexPath);
+          if (renderedHtml) {
+            return respondCompressedHtml(req, renderedHtml, {
+              "Cache-Control": "no-cache",
+              "Cross-Origin-Opener-Policy": "same-origin",
+              "Cross-Origin-Embedder-Policy": "credentialless",
+            });
+          }
+        }
+
         if (
           req.method === "GET" &&
-          (legacySpaPaths.has(url.pathname) || url.pathname.startsWith("/studio/") || url.pathname.startsWith("/legacy/"))
+          (legacyAdminSpaPaths.has(url.pathname) || url.pathname.startsWith("/studio/") || url.pathname.startsWith("/legacy/"))
         ) {
+          if (cfg.publicTrialEnabled) {
+            const preAuth = auth.authenticateRequest(req, trialManager);
+            if (!preAuth.authenticated || preAuth.role !== "admin") {
+              return errorResponse("Not found", 404, "not_found_error");
+            }
+          }
           const htmlFile = Bun.file(uiIndexPath);
           if (await htmlFile.exists()) {
             return new Response(htmlFile, {
@@ -766,21 +1070,205 @@ if (cfg.role === "worker") {
           }
         }
 
+        // Public self-discovery endpoints for AI Agents when public trial mode is enabled
+        if (cfg.publicTrialEnabled && req.method === "GET" && (url.pathname === "/llms.txt" || url.pathname === "/.well-known/studio-agent.json")) {
+          const allPresets = listPresets();
+          const trialPresets = allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id));
+          const allowedIds = trialPresets.map((p) => p.id);
+          const origin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+          if (url.pathname === "/llms.txt") {
+            return new Response(buildAgentLlmsGuide(origin, cfg, allowedIds), {
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "Cache-Control": "public, max-age=60",
+              },
+            });
+          }
+          return jsonResponse({
+            name: cfg.brandName,
+            tagline: cfg.brandTagline,
+            public_trial: true,
+            openapi_url: `${origin}/openapi.json`,
+            llms_txt_url: `${origin}/llms.txt`,
+            registration: {
+              challenge_endpoint: `${origin}/v1/trial/challenge`,
+              register_endpoint: `${origin}/v1/trial/register`,
+              quota_endpoint: `${origin}/v1/trial/me`,
+              pow_base_bits: cfg.trialAgentPowBaseBits,
+            },
+            policy: {
+              ttl_hours: cfg.trialTtlHours,
+              points_per_key: cfg.trialPointsPerKey,
+              video_cost_points: cfg.trialVideoCostPoints,
+              llm_quota_per_key: cfg.trialLlmQuotaPerKey,
+              max_image_pixels: cfg.trialMaxImagePixels,
+              max_ref_images: cfg.trialMaxRefImages,
+              max_video_res: cfg.trialMaxVideoRes,
+              max_video_frames: cfg.trialMaxVideoFrames,
+              max_concurrency: cfg.trialMaxConcurrencyPerKey,
+              allowed_models: allowedIds,
+            },
+          });
+        }
+
+        if (cfg.publicTrialEnabled && req.method === "GET" && url.pathname === "/openapi.json") {
+          const preAuth = auth.authenticateRequest(req, trialManager);
+          const isAdminReq = preAuth.authenticated && preAuth.role === "admin";
+          const allPresets = listPresets();
+          const visiblePresets = isAdminReq ? allPresets : allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id));
+          const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, visiblePresets);
+          const origin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+          return jsonResponse(
+            buildOpenApiSpec(origin, visiblePresets, loraCatalog, {
+              publicTrial: true,
+              trialPointsPerKey: cfg.trialPointsPerKey,
+              trialVideoCostPoints: cfg.trialVideoCostPoints,
+              trialLlmQuotaPerKey: cfg.trialLlmQuotaPerKey,
+              trialTtlHours: cfg.trialTtlHours,
+              trialAgentPowBaseBits: cfg.trialAgentPowBaseBits,
+            })
+          );
+        }
+
+        // Public lightweight first-party telemetry beacon (zero PII / zero prompt text; rate-limited; admin-only reads)
+        if (cfg.telemetryEnabled && req.method === "POST" && url.pathname === "/api/public/telemetry") {
+          try {
+            const rawText = await req.text();
+            if (rawText.length > 0 && rawText.length <= 2048) {
+              const parsed = JSON.parse(rawText) as TelemetryIngestPayload;
+              telemetryStore.ingest(parsed, clientIp, req.headers.get("user-agent") ?? "");
+            }
+          } catch {
+            // Silently drop malformed telemetry beacons so client UI is never disrupted
+          }
+          return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+        }
+
+        // Public zero-login browser trial session (Fingerprint + IP)
+        if (cfg.publicTrialEnabled && req.method === "POST" && url.pathname === "/api/public/trial/session") {
+          let body: { fingerprint?: string; rotate_key?: boolean };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          const existingTrialId = auth.readTrialCookieId(req);
+          const issued = trialManager.issueOrResumeWebTrial({
+            clientIp,
+            fingerprint: String(body.fingerprint ?? ""),
+            existingTrialId,
+            rotateKey: Boolean(body.rotate_key),
+          });
+          const setCookie = auth.buildTrialSetCookie(req, issued.record.id, issued.record.expiresAt);
+          return jsonResponse(
+            {
+              ok: true,
+              resumed: issued.resumed,
+              ...(issued.apiKey ? { api_key: issued.apiKey } : {}),
+              trial: trialManager.toSnapshot(issued.record),
+            },
+            200,
+            { "Set-Cookie": setCookie }
+          );
+        }
+
+        // Public Agent PoW Challenge & Self-Registration (No API Key required)
+        if (cfg.publicTrialEnabled && req.method === "POST" && url.pathname === "/v1/trial/challenge") {
+          const ch = trialManager.issueAgentChallenge(clientIp);
+          return jsonResponse({
+            challenge_token: ch.challengeToken,
+            salt: ch.salt,
+            difficulty_bits: ch.difficultyBits,
+            expires_at: ch.expiresAt,
+            algorithm: "sha256",
+            instruction: 'Find nonce string such that SHA-256(salt + ":" + nonce) has at least difficulty_bits leading zero bits.',
+          });
+        }
+
+        if (cfg.publicTrialEnabled && req.method === "POST" && url.pathname === "/v1/trial/register") {
+          let body: { challenge_token?: string; nonce?: string; agent_name?: string; client_id?: string };
+          try {
+            body = (await req.json()) as typeof body;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          const reg = trialManager.registerAgentTrial({
+            clientIp,
+            agentName: typeof body.agent_name === "string" ? body.agent_name : undefined,
+            clientId: typeof body.client_id === "string" ? body.client_id : undefined,
+            challengeToken: typeof body.challenge_token === "string" ? body.challenge_token : undefined,
+            nonce: body.nonce !== undefined && body.nonce !== null ? String(body.nonce) : undefined,
+          });
+          const origin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+          const allowedModels = listPresets()
+            .filter((p) => trialManager.isModelAllowedForTrial(p.id))
+            .map((p) => p.id);
+          return jsonResponse(
+            {
+              ok: true,
+              api_key: reg.apiKey,
+              key_prefix: reg.record.keyPrefix,
+              trial: trialManager.toSnapshot(reg.record),
+              allowed_models: allowedModels,
+              endpoints: {
+                quota: `${origin}/v1/trial/me`,
+                models: `${origin}/v1/models`,
+                generations: `${origin}/v1/images/generations`,
+                edits: `${origin}/v1/images/edits`,
+                upscale: `${origin}/v1/images/upscale`,
+                cutout: `${origin}/v1/images/cutout`,
+                videos: `${origin}/v1/videos/generations`,
+                tts: `${origin}/v1/audio/speech`,
+                files: `${origin}/v1/files`,
+                tasks: `${origin}/v1/tasks/{id}`,
+                optimize_prompt: `${origin}/api/optimize-prompt`,
+              },
+            },
+            201
+          );
+        }
+
         // Auth endpoints (always reachable before login)
         if (req.method === "POST" && url.pathname === "/api/auth/login") {
-          return await auth.handleLogin(req);
+          return await auth.handleLogin(req, socketIp);
         }
         if (req.method === "POST" && url.pathname === "/api/auth/logout") {
           return auth.handleLogout(req);
         }
         if (req.method === "GET" && url.pathname === "/api/auth/me") {
-          return auth.handleMe(req);
+          return auth.handleMe(req, trialManager);
         }
 
-        // Enforce API Key / Session Cookie auth for all data, files, and inference endpoints
-        const authCtx = auth.authenticateRequest(req);
+        // Enforce API Key / Session Cookie / Trial Key auth for all data, files, and inference endpoints
+        const authCtx = auth.authenticateRequest(req, trialManager);
         if (!authCtx.authenticated) {
           return errorResponse("Unauthorized: valid API key or session required", 401, "authentication_error");
+        }
+        const isAdmin = authCtx.role === "admin";
+        const isTrial = authCtx.role === "trial";
+        const ownerId = authCtx.ownerId || "admin";
+        const ownerFilter = isAdmin ? undefined : ownerId;
+        resolvedAuthForError = { isAdmin };
+
+        if (req.method === "GET" && url.pathname === "/v1/trial/me") {
+          if (!isTrial || !authCtx.trialId) {
+            return jsonResponse({
+              ok: true,
+              role: authCtx.role,
+              trial: null,
+              unlimited: isAdmin,
+            });
+          }
+          const rec = trialManager.getActiveById(authCtx.trialId);
+          if (!rec) {
+            return errorResponse("Trial session expired or revoked", 401, "authentication_error");
+          }
+          return jsonResponse({
+            ok: true,
+            role: "trial",
+            trial: trialManager.toSnapshot(rec),
+          });
         }
 
         // Authenticated browser-local ncnn WASM model weights (BiRefNet_lite 512x512 FP16, ~95 MB)
@@ -809,27 +1297,93 @@ if (cfg.role === "worker") {
           }
         }
 
-        // Optional debug endpoint for loopback physical-drop resume testing
+        // Optional debug endpoint for loopback physical-drop resume testing (admin only)
         if (
           process.env.QI_ALLOW_DEBUG_DROP === "1" &&
           req.method === "POST" &&
           url.pathname === "/api/debug/drop-workers" &&
           hub
         ) {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           const dropped = hub.forceDropAllPhysicalSockets();
           return jsonResponse({ ok: true, dropped });
         }
 
         if (req.method === "GET" && url.pathname === "/health") {
-          const presets = listPresets();
-          const activePreset = getActivePreset();
-          const activeDriver = acquireEngine(activePreset);
+          const allPresets = listPresets();
+          const visiblePresets = isTrial
+            ? allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id))
+            : allPresets;
+          const activePreset = visiblePresets[0] ?? getActivePreset();
+          const activeDriver = acquireEngine(activePreset, isTrial);
           const clusterStatus = hub ? hub.getClusterStatus() : undefined;
           const rawAvailableLoras = clusterStatus ? clusterStatus.availableLoras : listLocalLoras(cfg.loraDir);
-          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
+          const loraCatalog = resolveLoraCatalog(rawAvailableLoras, visiblePresets);
+          const trialRec =
+            isTrial && authCtx.trialId ? trialManager.getActiveById(authCtx.trialId) : null;
+
+          if (!isAdmin) {
+            // Strictly redacted health payload for non-admin / public trial clients:
+            // ZERO worker IDs, GPU names, VRAM, hostnames, LAN URLs, or local paths.
+            const anyOnline = clusterStatus ? clusterStatus.onlineWorkers > 0 : true;
+            return jsonResponse({
+              ok: true,
+              role: authCtx.role,
+              publicTrialEnabled: cfg.publicTrialEnabled,
+              desktopMode: false,
+              modelsInstalled: cfg.role === "gateway" ? true : cfg.modelsInstalled,
+              uiFeatures: {
+                auth: auth.enabled,
+                cluster: false,
+                apiDocs: true,
+                modelManager: false,
+                publicTrial: cfg.publicTrialEnabled,
+              },
+              authRequired: auth.enabled,
+              capabilities: activeDriver.capabilities,
+              controlnetAvailable: clusterStatus ? clusterStatus.controlnetAvailable : undefined,
+              cutoutAvailable: clusterStatus ? clusterStatus.cutoutAvailable : Boolean(localCutout),
+              upscaleAvailable: clusterStatus ? clusterStatus.upscaleAvailable : Boolean(localUpscaleRunner?.available),
+              videoAvailable: clusterStatus ? clusterStatus.videoAvailable : Boolean(localVideoRunner?.available),
+              serviceOnline: anyOnline,
+              availableLoras: loraCatalog.map((l) => l.id),
+              loras: loraCatalog,
+              modelName: activePreset.id,
+              isTurboModel: activePreset.isTurboModel,
+              deepseekConfigured: Boolean(loadDeepSeekSettings()),
+              trial: trialRec ? trialManager.toSnapshot(trialRec) : null,
+              activePreset: {
+                id: activePreset.id,
+                label: activePreset.label,
+                family: activePreset.family,
+                defaultSteps: activePreset.defaultSteps,
+                supportsRuntimeLora: supportsRuntimeStyleLora(activePreset),
+              },
+              presets: visiblePresets.map((p) => {
+                const baseCap = capabilitiesForFamily(p.family);
+                const distilled = isDistilledModelPreset(p.id, p.label);
+                const avail = clusterStatus ? (clusterStatus.modelAvailability[p.id] ?? 0) > 0 : true;
+                return {
+                  id: p.id,
+                  label: p.label,
+                  family: p.family,
+                  defaultSteps: p.defaultSteps,
+                  supportsRuntimeLora: supportsRuntimeStyleLora(p),
+                  capabilities: {
+                    ...baseCap,
+                    supportsNegativePrompt: baseCap.supportsNegativePrompt && !distilled,
+                  },
+                  available: avail,
+                };
+              }),
+            });
+          }
+
           return jsonResponse({
             ok: true,
             role: cfg.role,
+            principalRole: authCtx.role,
+            publicTrialEnabled: cfg.publicTrialEnabled,
             desktopMode: cfg.desktopMode,
             modelsInstalled: cfg.role === "gateway" ? true : cfg.modelsInstalled,
             modelsDir: cfg.desktopMode ? cfg.modelsDir : undefined,
@@ -841,6 +1395,7 @@ if (cfg.role === "worker") {
               cluster: !cfg.desktopMode,
               apiDocs: !cfg.desktopMode,
               modelManager: cfg.desktopMode,
+              publicTrial: cfg.publicTrialEnabled,
             },
             authRequired: auth.enabled,
             engine: activeDriver.status(),
@@ -862,7 +1417,7 @@ if (cfg.role === "worker") {
               defaultSteps: activePreset.defaultSteps,
               supportsRuntimeLora: supportsRuntimeStyleLora(activePreset),
             },
-            presets: presets.map((p) => {
+            presets: visiblePresets.map((p) => {
               const baseCap = capabilitiesForFamily(p.family);
               const distilled = isDistilledModelPreset(p.id, p.label);
               return {
@@ -895,6 +1450,10 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/api/live-preview") {
+          // Live preview writes to a single shared latest.png file; disable for non-admin tenants to prevent cross-tenant frame leakage.
+          if (!isAdmin) {
+            return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+          }
           const runningJob = history.list(8, 0).find((j) => j.status === "running");
           if (!runningJob) {
             return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
@@ -922,9 +1481,12 @@ if (cfg.role === "worker") {
         if (req.method === "GET" && url.pathname === "/api/live-video") {
           const requestedJobId = (url.searchParams.get("jobId") || "").trim();
           const runningJob = requestedJobId
-            ? history.list(16, 0).find((j) => j.id === requestedJobId)
-            : history.list(8, 0).find((j) => j.status === "running" && j.source === "video");
-          const targetJobId = (requestedJobId || runningJob?.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+            ? history.getById(requestedJobId, ownerFilter)
+            : history.list(8, 0, undefined, { ownerId: ownerFilter }).find((j) => j.status === "running" && j.source === "video");
+          if (!isAdmin && !runningJob) {
+            return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+          }
+          const targetJobId = (runningJob?.id || (isAdmin ? requestedJobId : "")).replace(/[^a-zA-Z0-9_-]/g, "");
           if (!targetJobId || targetJobId.length < 4) {
             return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
           }
@@ -1218,6 +1780,7 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/api/cluster/workers") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           const wsProto = cfg.publicBaseUrl.startsWith("https://") ? "wss://" : "ws://";
           const wsHost = cfg.publicBaseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
           const gatewayWsUrl = `${wsProto}${wsHost}/ws/worker`;
@@ -1287,6 +1850,7 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname.startsWith("/api/cluster/workers/")) {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           if (!hub) {
             return errorResponse("Per-node actions require gateway mode", 400);
           }
@@ -1319,14 +1883,25 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/openapi.json") {
-          const presets = listPresets();
+          const allPresets = listPresets();
+          const presets = isTrial ? allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id)) : allPresets;
           const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
           const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
-          return jsonResponse(buildOpenApiSpec(cfg.publicBaseUrl, presets, loraCatalog));
+          return jsonResponse(
+            buildOpenApiSpec(cfg.publicBaseUrl, presets, loraCatalog, {
+              publicTrial: cfg.publicTrialEnabled,
+              trialPointsPerKey: cfg.trialPointsPerKey,
+              trialVideoCostPoints: cfg.trialVideoCostPoints,
+              trialLlmQuotaPerKey: cfg.trialLlmQuotaPerKey,
+              trialTtlHours: cfg.trialTtlHours,
+              trialAgentPowBaseBits: cfg.trialAgentPowBaseBits,
+            })
+          );
         }
 
         if (req.method === "GET" && url.pathname === "/v1/loras") {
-          const presets = listPresets();
+          const allPresets = listPresets();
+          const presets = isTrial ? allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id)) : allPresets;
           const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
           const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
           return jsonResponse({
@@ -1337,7 +1912,8 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/v1/models") {
-          const presets = listPresets();
+          const allPresets = listPresets();
+          const presets = isTrial ? allPresets.filter((p) => trialManager.isModelAllowedForTrial(p.id)) : allPresets;
           const rawAvailableLoras = hub ? hub.getClusterStatus().availableLoras : listLocalLoras(cfg.loraDir);
           const loraCatalog = resolveLoraCatalog(rawAvailableLoras, presets);
           return jsonResponse({
@@ -1347,7 +1923,7 @@ if (cfg.role === "worker") {
               return {
                 id: p.id,
                 object: "model",
-                owned_by: hub ? `cluster-${p.family}` : `local-${p.family}`,
+                owned_by: isAdmin ? (hub ? `cluster-${p.family}` : `local-${p.family}`) : "ncnn-studio",
                 label: p.label,
                 family: p.family,
                 default_steps: p.defaultSteps,
@@ -1375,7 +1951,14 @@ if (cfg.role === "worker") {
               };
               send(`: connected\n\n`);
               const unsub = history.subscribe((ev) => {
-                send(`event: history\ndata: ${JSON.stringify(ev)}\n\n`);
+                if (!isAdmin && ev.ownerId !== ownerId) return;
+                const payload = isAdmin
+                  ? ev
+                  : {
+                      ...ev,
+                      record: ev.record ? sanitizeHistoryRecordForPublic(ev.record) : ev.record,
+                    };
+                send(`event: history\ndata: ${JSON.stringify(payload)}\n\n`);
               });
               const heartbeat = setInterval(() => {
                 send(`: ping ${Date.now()}\n\n`);
@@ -1412,13 +1995,15 @@ if (cfg.role === "worker") {
           const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
           const q = url.searchParams.get("q") ?? undefined;
           const filters = {
+            ownerId: ownerFilter,
             boardId: url.searchParams.get("boardId")?.trim() || undefined,
             favorite: url.searchParams.get("favorite") === "1" || url.searchParams.get("favorite") === "true" ? true : undefined,
             model: url.searchParams.get("model")?.trim() || undefined,
             source: url.searchParams.get("source")?.trim() || undefined,
             lora: url.searchParams.get("lora")?.trim() || undefined,
           };
-          const items = history.list(limit, offset, q, filters);
+          const rawItems = history.list(limit, offset, q, filters);
+          const items = isAdmin ? rawItems : rawItems.map(sanitizeHistoryRecordForPublic);
           const stats = history.count(q, filters);
           return jsonResponse({
             items,
@@ -1432,10 +2017,20 @@ if (cfg.role === "worker") {
 
         if (req.method === "GET" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/lineage")) {
           const id = decodeURIComponent(url.pathname.slice("/api/history/".length, -"/lineage".length));
-          const lineage = history.getLineage(id);
-          return lineage.current
-            ? jsonResponse(lineage)
-            : errorResponse("History record not found", 404, "not_found_error");
+          const lineage = history.getLineage(id, ownerFilter);
+          if (!lineage.current) {
+            return errorResponse("History record not found", 404, "not_found_error");
+          }
+          return jsonResponse(
+            isAdmin
+              ? lineage
+              : {
+                  targetId: lineage.targetId,
+                  ancestors: lineage.ancestors.map(sanitizeHistoryRecordForPublic),
+                  current: sanitizeHistoryRecordForPublic(lineage.current),
+                  descendants: lineage.descendants.map(sanitizeHistoryRecordForPublic),
+                }
+          );
         }
 
         // Single-task lookup by Task ID (for AI Agents & Studio deep linking)
@@ -1446,10 +2041,11 @@ if (cfg.role === "worker") {
         ) {
           const prefix = url.pathname.startsWith("/v1/tasks/") ? "/v1/tasks/" : "/api/history/";
           const id = decodeURIComponent(url.pathname.slice(prefix.length)).trim();
-          const rec = id ? history.getById(id) : null;
-          if (!rec) {
+          const rawRec = id ? history.getById(id, ownerFilter) : null;
+          if (!rawRec) {
             return errorResponse("Task not found", 404, "not_found_error");
           }
+          const rec = isAdmin ? rawRec : sanitizeHistoryRecordForPublic(rawRec);
           const baseOrigin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
           const imageUrls = rec.files.map((f) => `${baseOrigin}/files/${f}`);
           const refUrls = rec.refFiles.map((f) => `${baseOrigin}/files/refs/${f}`);
@@ -1467,7 +2063,7 @@ if (cfg.role === "worker") {
 
         // Studio v2 Recipes API
         if (req.method === "GET" && url.pathname === "/api/recipes") {
-          return jsonResponse({ items: history.listRecipes() });
+          return jsonResponse({ items: history.listRecipes(ownerFilter) });
         }
 
         if (req.method === "POST" && url.pathname === "/api/recipes") {
@@ -1480,6 +2076,7 @@ if (cfg.role === "worker") {
           try {
             const saved = history.saveRecipe({
               id: typeof body.id === "string" ? body.id : undefined,
+              ownerId,
               name: String(body.name ?? ""),
               description: typeof body.description === "string" ? body.description : undefined,
               model: String(body.model ?? ""),
@@ -1502,7 +2099,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/recipes/")) {
           const id = decodeURIComponent(url.pathname.slice("/api/recipes/".length));
-          const deleted = history.deleteRecipe(id);
+          const deleted = history.deleteRecipe(id, ownerFilter);
           return deleted
             ? jsonResponse({ ok: true, id })
             : errorResponse("Recipe not found", 404, "not_found_error");
@@ -1510,7 +2107,7 @@ if (cfg.role === "worker") {
 
         // Studio v2 Boards (Collections) API
         if (req.method === "GET" && url.pathname === "/api/boards") {
-          return jsonResponse({ items: history.listBoards() });
+          return jsonResponse({ items: history.listBoards(ownerFilter) });
         }
 
         if (req.method === "POST" && url.pathname === "/api/boards") {
@@ -1521,7 +2118,7 @@ if (cfg.role === "worker") {
             return errorResponse("Invalid JSON body", 400, "invalid_request_error");
           }
           try {
-            const item = history.createBoard(String(body.name ?? ""), body.color);
+            const item = history.createBoard(String(body.name ?? ""), body.color, ownerId);
             return jsonResponse({ ok: true, item }, 201);
           } catch (err) {
             return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
@@ -1538,7 +2135,7 @@ if (cfg.role === "worker") {
           }
           const genId = String(body.generationId ?? "").trim();
           if (!genId) return errorResponse("generationId is required", 400, "invalid_request_error");
-          const ok = history.addToBoard(boardId, genId);
+          const ok = history.addToBoard(boardId, genId, ownerFilter);
           return ok
             ? jsonResponse({ ok: true, boardId, generationId: genId })
             : errorResponse("Board or generation not found", 404, "not_found_error");
@@ -1550,11 +2147,11 @@ if (cfg.role === "worker") {
           if (itemIdx > 0) {
             const boardId = decodeURIComponent(rest.slice(0, itemIdx));
             const genId = decodeURIComponent(rest.slice(itemIdx + "/items/".length));
-            const removed = history.removeFromBoard(boardId, genId);
+            const removed = history.removeFromBoard(boardId, genId, ownerFilter);
             return jsonResponse({ ok: true, boardId, generationId: genId, removed });
           }
           const boardId = decodeURIComponent(rest);
-          const deleted = history.deleteBoard(boardId);
+          const deleted = history.deleteBoard(boardId, ownerFilter);
           return deleted
             ? jsonResponse({ ok: true, id: boardId })
             : errorResponse("Board not found", 404, "not_found_error");
@@ -1570,12 +2167,13 @@ if (cfg.role === "worker") {
               const ref = (body.image_url || body.image || "").trim();
               if (!ref) return errorResponse("Missing image_url or image", 400, "invalid_request_error");
               imgBuf = await resolveImageInputToBuffer(ref, {
-                allowLocalFiles: cfg.allowLocalRefFiles,
+                allowLocalFiles: isAdmin ? cfg.allowLocalRefFiles : false,
                 localRefRoot: cfg.localRefRoot,
-                allowRemoteUrls: cfg.allowRemoteRefUrls,
+                allowRemoteUrls: isAdmin ? cfg.allowRemoteRefUrls : false,
                 staticDir: cfg.staticDir,
                 dataDir: cfg.dataDir,
                 publicBaseUrl: cfg.publicBaseUrl,
+                canAccessStaticFile: (b, f) => history.canAccessMediaFile(b, f, ownerId, isAdmin),
               });
             } else {
               const form = await req.formData();
@@ -1598,12 +2196,12 @@ if (cfg.role === "worker") {
         if (req.method === "GET" && url.pathname === "/api/studio-assets") {
           const kind = url.searchParams.get("kind") ?? undefined;
           const q = url.searchParams.get("q") ?? undefined;
-          return jsonResponse({ items: history.listStudioAssets(kind, q) });
+          return jsonResponse({ items: history.listStudioAssets(kind, q, ownerFilter) });
         }
 
         if (req.method === "GET" && url.pathname.startsWith("/api/studio-assets/")) {
           const id = decodeURIComponent(url.pathname.slice("/api/studio-assets/".length));
-          const item = history.getStudioAsset(id);
+          const item = history.getStudioAsset(id, ownerFilter);
           return item
             ? jsonResponse({ item })
             : errorResponse("Asset not found", 404, "not_found_error");
@@ -1619,6 +2217,7 @@ if (cfg.role === "worker") {
           try {
             const item = history.saveStudioAsset({
               id: typeof body.id === "string" ? body.id : undefined,
+              ownerId,
               name: typeof body.name === "string" ? body.name : undefined,
               kind: typeof body.kind === "string" ? (body.kind as "character" | "scene" | "prop" | "style") : undefined,
               description: typeof body.description === "string" ? body.description : undefined,
@@ -1639,7 +2238,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/studio-assets/")) {
           const id = decodeURIComponent(url.pathname.slice("/api/studio-assets/".length));
-          const deleted = history.deleteStudioAsset(id);
+          const deleted = history.deleteStudioAsset(id, ownerFilter);
           return deleted
             ? jsonResponse({ ok: true, id })
             : errorResponse("Asset not found", 404, "not_found_error");
@@ -1648,12 +2247,12 @@ if (cfg.role === "worker") {
         // Studio v2 Projects & Storyboards API
         if (req.method === "GET" && url.pathname === "/api/projects") {
           const series = url.searchParams.get("series") ?? undefined;
-          return jsonResponse({ items: history.listProjects(series) });
+          return jsonResponse({ items: history.listProjects(series, ownerFilter) });
         }
 
         if (req.method === "GET" && url.pathname.startsWith("/api/projects/")) {
           const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
-          const item = history.getProject(id);
+          const item = history.getProject(id, ownerFilter);
           return item
             ? jsonResponse({ item })
             : errorResponse("Project not found", 404, "not_found_error");
@@ -1669,6 +2268,7 @@ if (cfg.role === "worker") {
           try {
             const item = history.saveProject({
               id: typeof body.id === "string" ? body.id : undefined,
+              ownerId,
               name: String(body.name ?? ""),
               series: typeof body.series === "string" ? body.series : undefined,
               description: typeof body.description === "string" ? body.description : undefined,
@@ -1684,7 +2284,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/projects/")) {
           const id = decodeURIComponent(url.pathname.slice("/api/projects/".length));
-          const deleted = history.deleteProject(id);
+          const deleted = history.deleteProject(id, ownerFilter);
           return deleted
             ? jsonResponse({ ok: true, id })
             : errorResponse("Project not found", 404, "not_found_error");
@@ -1696,6 +2296,7 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/api/lora-overrides") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           let body: Record<string, unknown>;
           try {
             body = (await req.json()) as Record<string, unknown>;
@@ -1721,13 +2322,14 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname.startsWith("/api/history/") && url.pathname.endsWith("/favorite")) {
           const id = url.pathname.slice("/api/history/".length, -"/favorite".length);
-          const fav = history.toggleFavorite(id);
+          const fav = history.toggleFavorite(id, ownerFilter);
           return fav !== null
             ? jsonResponse({ ok: true, id, favorite: fav })
             : errorResponse("History record not found", 404, "not_found_error");
         }
 
         if (req.method === "GET" && url.pathname === "/api/dashboard") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           const gran = url.searchParams.get("granularity") as "day" | "week" | "month" | null;
           const range = url.searchParams.get("range") as "7d" | "30d" | "90d" | "all" | null;
           const worker = url.searchParams.get("worker") ?? undefined;
@@ -1740,21 +2342,83 @@ if (cfg.role === "worker") {
           );
         }
 
-        if (req.method === "POST" && url.pathname === "/api/3dbox/generate-scene") {
-          let body: any = {};
+        if (req.method === "GET" && url.pathname === "/api/admin/telemetry") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
+          const hours = Number(url.searchParams.get("hours") ?? 24);
+          return jsonResponse(telemetryStore.summarize(Number.isFinite(hours) ? hours : 24));
+        }
+
+        // Opt-in public share creation & revocation (tenant-isolated, persists 7 days independently of 24h trial purge)
+        if (req.method === "POST" && url.pathname === "/api/shares") {
+          let body: { history_id?: string; file_index?: number };
           try {
-            body = await req.json();
+            body = (await req.json()) as typeof body;
           } catch {
             return errorResponse("Invalid JSON body", 400, "invalid_request_error");
           }
+          const historyId = typeof body.history_id === "string" ? body.history_id.trim() : "";
+          if (!historyId) {
+            return errorResponse("history_id is required", 400, "invalid_request_error");
+          }
+          const share = shareStore.createOrGetShare({
+            history,
+            staticDir: cfg.staticDir,
+            historyId,
+            fileIndex: typeof body.file_index === "number" ? body.file_index : 0,
+            ownerId: authCtx.ownerId,
+            isAdmin,
+          });
+          if (!share) {
+            return errorResponse("Generation output not found or not accessible", 404, "not_found_error");
+          }
+          const origin = (cfg.publicBaseUrl || url.origin).replace(/\/+$/, "");
+          if (cfg.telemetryEnabled) {
+            telemetryStore.ingest(
+              { event: "share_create", path: "/api/shares", model: share.model },
+              clientIp,
+              req.headers.get("user-agent") ?? ""
+            );
+          }
+          return jsonResponse(
+            {
+              ok: true,
+              token: share.token,
+              share_url: `${origin}/s/${share.token}`,
+              media_url: `${origin}/s/${share.token}/media`,
+              expires_at: share.expiresAt,
+            },
+            201
+          );
+        }
+
+        if (req.method === "DELETE" && url.pathname.startsWith("/api/shares/")) {
+          const token = decodeURIComponent(url.pathname.slice("/api/shares/".length));
+          const ok = shareStore.revokeShare(token, authCtx.ownerId, isAdmin);
+          return ok
+            ? jsonResponse({ ok: true, token })
+            : errorResponse("Share link not found", 404, "not_found_error");
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/3dbox/generate-scene") {
+          let body: Record<string, unknown> = {};
+          try {
+            body = (await req.json()) as Record<string, unknown>;
+          } catch {
+            return errorResponse("Invalid JSON body", 400, "invalid_request_error");
+          }
+          const description = typeof body.description === "string" ? body.description : "";
+          if (isTrial && authCtx.trialId) {
+            trialManager.consumeLlmQuota(authCtx.trialId, "llm_3d", description.length);
+          }
           try {
             const scene = await generate3DBoxSceneWithDeepSeek({
-              description: typeof body.description === "string" ? body.description : "",
+              description,
               aspect: typeof body.aspect === "string" ? body.aspect : undefined,
             });
             return jsonResponse(scene);
           } catch (err) {
-            return errorResponse(err instanceof Error ? err.message : String(err), 400, "scene_generation_error");
+            const rawErr = err instanceof Error ? err.message : String(err);
+            return errorResponse(isAdmin ? rawErr : sanitizePublicError(rawErr), 400, "scene_generation_error");
           }
         }
 
@@ -1772,9 +2436,13 @@ if (cfg.role === "worker") {
             web_search?: boolean;
             images?: string[];
           };
+          const rawPromptStr = String(body.prompt ?? "");
+          if (isTrial && authCtx.trialId) {
+            trialManager.consumeLlmQuota(authCtx.trialId, "llm_opt", rawPromptStr.length);
+          }
           const resolvedRefDataUrls: string[] = [];
           if (Array.isArray(body.images)) {
-            for (const raw of body.images.slice(0, 6)) {
+            for (const raw of body.images.slice(0, isTrial ? cfg.trialMaxRefImages : 6)) {
               if (typeof raw !== "string") continue;
               const trimmed = raw.trim();
               if (!trimmed) continue;
@@ -1784,12 +2452,13 @@ if (cfg.role === "worker") {
               }
               try {
                 const buf = await resolveImageInputToBuffer(trimmed, {
-                  allowLocalFiles: cfg.allowLocalRefFiles,
+                  allowLocalFiles: isAdmin ? cfg.allowLocalRefFiles : false,
                   localRefRoot: cfg.localRefRoot,
-                  allowRemoteUrls: cfg.allowRemoteRefUrls,
+                  allowRemoteUrls: isAdmin ? cfg.allowRemoteRefUrls : false,
                   staticDir: cfg.staticDir,
                   dataDir: cfg.dataDir,
                   publicBaseUrl: cfg.publicBaseUrl,
+                  canAccessStaticFile: (b, f) => history.canAccessMediaFile(b, f, ownerId, isAdmin),
                 });
                 const fmt = detectMediaFormat(buf);
                 const mime = fmt?.kind === "image" ? fmt.mime : "image/png";
@@ -1860,6 +2529,10 @@ if (cfg.role === "worker") {
             prev_shot_summary?: string;
             agent_review?: boolean;
           };
+          const rawVidPrompt = String(body.prompt ?? "");
+          if (isTrial && authCtx.trialId) {
+            trialManager.consumeLlmQuota(authCtx.trialId, "llm_video_opt", rawVidPrompt.length);
+          }
           const resolveImgToDataUrl = async (raw?: string): Promise<string | undefined> => {
             if (!raw || typeof raw !== "string") return undefined;
             const trimmed = raw.trim();
@@ -1867,12 +2540,13 @@ if (cfg.role === "worker") {
             if (trimmed.startsWith("data:image/")) return trimmed;
             try {
               const buf = await resolveImageInputToBuffer(trimmed, {
-                allowLocalFiles: cfg.allowLocalRefFiles,
+                allowLocalFiles: isAdmin ? cfg.allowLocalRefFiles : false,
                 localRefRoot: cfg.localRefRoot,
-                allowRemoteUrls: cfg.allowRemoteRefUrls,
+                allowRemoteUrls: isAdmin ? cfg.allowRemoteRefUrls : false,
                 staticDir: cfg.staticDir,
                 dataDir: cfg.dataDir,
                 publicBaseUrl: cfg.publicBaseUrl,
+                canAccessStaticFile: (b, f) => history.canAccessMediaFile(b, f, ownerId, isAdmin),
               });
               const fmt = detectMediaFormat(buf);
               const mime = fmt?.kind === "image" ? fmt.mime : "image/png";
@@ -1940,6 +2614,7 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/api/settings") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           return jsonResponse({
             llm: getMaskedDeepSeekSettings(),
             desktopMode: cfg.desktopMode,
@@ -1953,6 +2628,7 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/api/settings") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           let body: {
             apiKey?: string;
             clearApiKey?: boolean;
@@ -1984,7 +2660,7 @@ if (cfg.role === "worker") {
 
         if (req.method === "DELETE" && url.pathname.startsWith("/api/history/")) {
           const id = url.pathname.slice("/api/history/".length);
-          const deleted = history.delete(id);
+          const deleted = history.delete(id, ownerFilter);
           return deleted
             ? jsonResponse({ ok: true, id })
             : errorResponse("History record not found", 404, "not_found_error");
@@ -1992,11 +2668,18 @@ if (cfg.role === "worker") {
 
         if (req.method === "POST" && url.pathname.startsWith("/api/jobs/") && url.pathname.endsWith("/cancel")) {
           const jobId = decodeURIComponent(url.pathname.slice("/api/jobs/".length, -"/cancel".length));
+          if (!isAdmin) {
+            const owned = history.getById(jobId, ownerId);
+            if (!owned) {
+              return errorResponse("Job not found", 404, "not_found_error");
+            }
+          }
           const cancelled = cancelActiveJob(jobId) || cancelActiveVideoJob(jobId) || cancelActiveUpscaleJob(jobId);
           return jsonResponse({ ok: true, jobId, cancelled });
         }
 
         if (req.method === "POST" && url.pathname === "/api/unload") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           if (hub) {
             hub.unloadAll();
             return jsonResponse({ ok: true, cluster: hub.getClusterStatus() });
@@ -2013,6 +2696,10 @@ if (cfg.role === "worker") {
           const target = parseThumbTarget(rawSubpath);
           if (!target) {
             return errorResponse("Invalid thumbnail filename", 400, "invalid_request_error");
+          }
+          const bucket = target.scope === "refs" ? "refs" : "static";
+          if (!history.canAccessMediaFile(bucket, target.filename, ownerId, isAdmin)) {
+            return errorResponse("Thumbnail unavailable", 404, "not_found_error");
           }
           const resolved = await sharedThumbnailEngine.resolve(cfg.staticDir, target);
           if (!resolved) {
@@ -2034,6 +2721,9 @@ if (cfg.role === "worker") {
           if (!SAFE_STATIC_REF_FILE_RE.test(filename)) {
             return errorResponse("Invalid reference filename", 400, "invalid_request_error");
           }
+          if (!history.canAccessMediaFile("refs", filename, ownerId, isAdmin)) {
+            return errorResponse("Reference file not found", 404, "not_found_error");
+          }
           const file = Bun.file(path.join(cfg.staticDir, "refs", filename));
           if (!(await file.exists())) {
             return errorResponse("Reference file not found", 404, "not_found_error");
@@ -2052,6 +2742,9 @@ if (cfg.role === "worker") {
           const filename = path.basename(url.pathname.slice("/files/".length));
           if (!SAFE_STATIC_FILE_RE.test(filename)) {
             return errorResponse("Invalid filename", 400, "invalid_request_error");
+          }
+          if (!history.canAccessMediaFile("static", filename, ownerId, isAdmin)) {
+            return errorResponse("File not found", 404, "not_found_error");
           }
           const file = Bun.file(path.join(cfg.staticDir, filename));
           if (!(await file.exists())) {
@@ -2101,13 +2794,30 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "GET" && url.pathname === "/api/logs/recent") {
+          if (!isAdmin) return errorResponse("Not found", 404, "not_found_error");
           const limit = Number(url.searchParams.get("limit") ?? 200);
           const level = (url.searchParams.get("level") ?? undefined) as LogLevel | undefined;
           return jsonResponse(logger.readRecent(limit, level));
         }
 
-        // Refresh cfg.presets dynamically in gateway mode so resolveModelPreset matches connected workers
-        const effectiveCfg = hub ? { ...cfg, presets: listPresets() } : cfg;
+        // Build request-scoped config enforcing strict tenant isolation, media ACLs, and public security bounds
+        const baseEffectiveCfg = {
+          ...(hub ? { ...cfg, presets: listPresets() } : cfg),
+          allowLocalRefFiles: isAdmin ? cfg.allowLocalRefFiles : false,
+          allowRemoteRefUrls: isAdmin ? cfg.allowRemoteRefUrls : false,
+          requestScope: {
+            role: authCtx.role,
+            ownerId,
+            isAdmin,
+            trialId: authCtx.trialId,
+            canAccessMedia: (bucket: "static" | "refs", filename: string) =>
+              history.canAccessMediaFile(bucket, filename, ownerId, isAdmin),
+            registerMedia: (bucket: "static" | "refs", filename: string) =>
+              history.registerMediaFile(bucket, filename, ownerId),
+          },
+        };
+        const effectiveCfg = baseEffectiveCfg;
+        const acquireScopedEngine = (preset: EngineDescriptor) => acquireEngine(preset, isTrial);
 
         if (req.method === "POST" && url.pathname === "/v1/files") {
           let form: FormData;
@@ -2131,8 +2841,11 @@ if (cfg.role === "worker") {
               400
             );
           }
+          const ownerTag = isAdmin
+            ? ""
+            : `${crypto.createHash("sha256").update(ownerId, "utf8").digest("hex").slice(0, 8)}-`;
           const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
-          const filename = `ref-${hash}.${fmt.ext}`;
+          const filename = `ref-${ownerTag}${hash}.${fmt.ext}`;
           const refsDir = path.join(cfg.staticDir, "refs");
           fs.mkdirSync(refsDir, { recursive: true });
           const fullPath = path.join(refsDir, filename);
@@ -2140,6 +2853,7 @@ if (cfg.role === "worker") {
           if (!deduplicated) {
             fs.writeFileSync(fullPath, buf);
           }
+          history.registerMediaFile("refs", filename, ownerId);
           return jsonResponse({
             id: filename,
             object: "file",
@@ -2161,26 +2875,95 @@ if (cfg.role === "worker") {
           if (currentUpscale?.available) {
             return (opts) =>
               localGpuScheduler!.schedule(
-                { id: opts.jobId || crypto.randomUUID(), kind: "upscale", signal: opts.signal },
+                { id: opts.jobId || crypto.randomUUID(), kind: "upscale", priority: isTrial ? -10 : 0, signal: opts.signal },
                 () => currentUpscale.upscale(opts)
               );
           }
           return null;
         };
 
+        const runWithTrialGpuPermit = async (
+          action: "image_gen" | "image_edit" | "upscale" | "cutout" | "video" | "tts",
+          costOverride: number | undefined,
+          streamingAware: boolean,
+          exec: (scopedCfg: typeof effectiveCfg) => Promise<Response>
+        ): Promise<Response> => {
+          if (!isTrial || !authCtx.trialId) {
+            return await exec(effectiveCfg);
+          }
+          const permit: TrialGpuPermit = trialManager.acquireGpuPermit(authCtx.trialId, action, costOverride);
+          const scopedCfg = {
+            ...effectiveCfg,
+            requestScope: {
+              ...effectiveCfg.requestScope,
+              trialPermit: { commit: permit.commit, refund: permit.refund },
+            },
+          };
+          try {
+            const res = await exec(scopedCfg);
+            if (!res.ok) {
+              permit.refund();
+            } else if (!streamingAware) {
+              permit.commit();
+            }
+            return res;
+          } catch (err) {
+            permit.refund();
+            throw err;
+          }
+        };
+
         if (req.method === "POST" && url.pathname === "/v1/images/generations") {
+          let genCost = 1;
+          if (isTrial) {
+            try {
+              const peek = (await req.clone().json()) as Record<string, unknown>;
+              if (peek && typeof peek === "object") {
+                const remixHit = remixCache.tryHandleTrialRemixCache({
+                  body: peek,
+                  ownerId: authCtx.ownerId,
+                  showcaseDir,
+                  cfg,
+                  history,
+                  isStudioClient: req.headers.get("x-client-source") === "studio",
+                });
+                if (remixHit) {
+                  if (cfg.telemetryEnabled) {
+                    telemetryStore.ingest(
+                      {
+                        event: "remix_cache_hit",
+                        path: "/v1/images/generations",
+                        model: remixHit.modelId,
+                        meta: { item_id: remixHit.entryId },
+                      },
+                      clientIp,
+                      req.headers.get("user-agent") ?? ""
+                    );
+                  }
+                  return remixHit.response;
+                }
+                if (peek.sr_scale !== undefined && peek.sr_scale !== null && Number(peek.sr_scale) > 0) {
+                  genCost = 2;
+                }
+              }
+            } catch {
+              // invalid JSON will be handled and refunded by handler
+            }
+          }
           const clusterStatus = hub ? hub.getClusterStatus() : undefined;
           const liveLoras = clusterStatus
             ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
             : listLocalLoras(cfg.loraDir);
-          return await handleOpenAIGenerations(
-            req,
-            acquireEngine,
-            effectiveCfg,
-            history,
-            logger,
-            liveLoras,
-            buildUpscaleRunner()
+          return await runWithTrialGpuPermit("image_gen", genCost, true, (scopedCfg) =>
+            handleOpenAIGenerations(
+              req,
+              acquireScopedEngine,
+              scopedCfg,
+              history,
+              logger,
+              liveLoras,
+              buildUpscaleRunner()
+            )
           );
         }
 
@@ -2189,19 +2972,23 @@ if (cfg.role === "worker") {
           const liveLoras = clusterStatus
             ? (clusterStatus.activeSchedulableWorkers > 0 ? clusterStatus.availableLoras : undefined)
             : listLocalLoras(cfg.loraDir);
-          return await handleOpenAIEdits(
-            req,
-            acquireEngine,
-            effectiveCfg,
-            history,
-            logger,
-            liveLoras,
-            buildUpscaleRunner()
+          return await runWithTrialGpuPermit("image_edit", 1, true, (scopedCfg) =>
+            handleOpenAIEdits(
+              req,
+              acquireScopedEngine,
+              scopedCfg,
+              history,
+              logger,
+              liveLoras,
+              buildUpscaleRunner()
+            )
           );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/upscale") {
-          return await handleImageUpscale(req, buildUpscaleRunner(), effectiveCfg, logger, history);
+          return await runWithTrialGpuPermit("upscale", 1, false, (scopedCfg) =>
+            handleImageUpscale(req, buildUpscaleRunner(), scopedCfg, logger, history)
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/images/cutout") {
@@ -2211,19 +2998,21 @@ if (cfg.role === "worker") {
             : currentCutout
               ? (opts) =>
                   localGpuScheduler!.schedule(
-                    { id: crypto.randomUUID(), kind: "cutout" },
+                    { id: crypto.randomUUID(), kind: "cutout", priority: isTrial ? -5 : 10 },
                     () => currentCutout.cutout(opts)
                   )
               : null;
-          return await handleImageCutout(
-            req,
-            runCutout,
-            effectiveCfg,
-            logger,
-            (entry) => {
-              history.recordCutoutUsage(entry);
-            },
-            history
+          return await runWithTrialGpuPermit("cutout", 1, false, (scopedCfg) =>
+            handleImageCutout(
+              req,
+              runCutout,
+              scopedCfg,
+              logger,
+              (entry) => {
+                history.recordCutoutUsage(entry);
+              },
+              history
+            )
           );
         }
 
@@ -2239,12 +3028,14 @@ if (cfg.role === "worker") {
                   available: true,
                   generate: (opts) =>
                     localGpuScheduler!.schedule(
-                      { id: crypto.randomUUID(), kind: "video", signal: opts.signal },
+                      { id: crypto.randomUUID(), kind: "video", priority: isTrial ? -15 : 0, signal: opts.signal },
                       () => currentVideoRunner.generate(opts)
                     ),
                 }
               : null;
-          return await handleVideoGeneration(req, effectiveCfg, videoRunner, history);
+          return await runWithTrialGpuPermit("video", cfg.trialVideoCostPoints, true, (scopedCfg) =>
+            handleVideoGeneration(req, scopedCfg, videoRunner, history)
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/videos/concat") {
@@ -2262,7 +3053,7 @@ if (cfg.role === "worker") {
           if (localTtsRunner?.available) {
             return (opts) =>
               localGpuScheduler!.schedule(
-                { id: crypto.randomUUID(), kind: "tts", signal: opts.signal },
+                { id: crypto.randomUUID(), kind: "tts", priority: isTrial ? -5 : 10, signal: opts.signal },
                 () => localTtsRunner.run(opts)
               );
           }
@@ -2281,11 +3072,15 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/speech") {
-          return await handleAudioSpeech(req, getTtsExecutor(), effectiveCfg, logger, history);
+          return await runWithTrialGpuPermit("tts", 1, false, (scopedCfg) =>
+            handleAudioSpeech(req, getTtsExecutor(), scopedCfg, logger, history)
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-design") {
-          return await handleVoiceDesign(req, getTtsExecutor(), effectiveCfg, logger, history);
+          return await runWithTrialGpuPermit("tts", 1, false, (scopedCfg) =>
+            handleVoiceDesign(req, getTtsExecutor(), scopedCfg, logger, history)
+          );
         }
 
         const runFace: FaceRunner | null = localFace
@@ -2345,26 +3140,48 @@ if (cfg.role === "worker") {
         }
 
         if (req.method === "POST" && url.pathname === "/v1/vision/extract-contract") {
+          if (isTrial && authCtx.trialId) {
+            trialManager.consumeLlmQuota(authCtx.trialId, "llm_vision", 100);
+          }
           return await handleExtractGarmentContract(req, effectiveCfg, logger);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/vision/verify") {
+          if (isTrial && authCtx.trialId) {
+            trialManager.consumeLlmQuota(authCtx.trialId, "llm_vision", 100);
+          }
           return await handleVerifyCandidateVisual(req, effectiveCfg, logger);
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/voice-clone") {
-          return await handleVoiceClone(req, getTtsExecutor(), effectiveCfg, logger, history);
+          return await runWithTrialGpuPermit("tts", 1, false, (scopedCfg) =>
+            handleVoiceClone(req, getTtsExecutor(), scopedCfg, logger, history)
+          );
         }
 
         if (req.method === "POST" && url.pathname === "/v1/audio/extract-embedding") {
-          return await handleExtractEmbedding(req, getTtsExecutor(), effectiveCfg, logger, history);
+          return await runWithTrialGpuPermit("tts", 1, false, (scopedCfg) =>
+            handleExtractEmbedding(req, getTtsExecutor(), scopedCfg, logger, history)
+          );
         }
 
         return errorResponse(`Route not found: ${req.method} ${url.pathname}`, 404, "not_found_error");
       } catch (err) {
+        if (err instanceof TrialPolicyError) {
+          const extraHeaders = err.retryAfterSec ? { "Retry-After": String(err.retryAfterSec) } : undefined;
+          return jsonResponse(
+            { error: { message: err.message, type: err.code, code: err.status } },
+            err.status,
+            extraHeaders
+          );
+        }
         const message = err instanceof Error ? err.message : String(err);
         logger.error("http", `${req.method} ${url.pathname} failed`, { error: message });
-        return errorResponse(message, 500, "internal_error");
+        return errorResponse(
+          resolvedAuthForError.isAdmin ? message : sanitizePublicError(message),
+          500,
+          "internal_error"
+        );
       }
       };
 

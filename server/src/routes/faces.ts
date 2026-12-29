@@ -90,10 +90,28 @@ function parseMatchMode(raw: unknown): { value: FaceMatchMode } | { error: strin
   return { error: "Invalid parameter 'match_mode': expected one of 'best', 'centroid', 'max_anchor'" };
 }
 
+function tenantSafeDirKey(ownerId: string): string {
+  return crypto.createHash("sha256").update(ownerId, "utf8").digest("hex").slice(0, 16);
+}
+
 function facesDir(cfg: ServerConfig): string {
-  const dir = path.join(path.dirname(cfg.staticDir), "faces");
+  const ownerId = cfg.requestScope?.ownerId;
+  const dir =
+    ownerId && ownerId !== "admin"
+      ? path.join(path.dirname(cfg.staticDir), "faces", "tenants", tenantSafeDirKey(ownerId))
+      : path.join(path.dirname(cfg.staticDir), "faces");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+export function purgeFacesForOwner(cfg: ServerConfig, ownerId: string): void {
+  if (!ownerId || ownerId === "admin") return;
+  const dir = path.join(path.dirname(cfg.staticDir), "faces", "tenants", tenantSafeDirKey(ownerId));
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup error
+  }
 }
 
 function facesIndexPath(cfg: ServerConfig): string {
@@ -183,12 +201,15 @@ function persistAnchorImage(cfg: ServerConfig, buf: Buffer): string {
   const isPng = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
   const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
   const ext = isPng ? "png" : isWebp ? "webp" : "jpg";
+  const ownerId = cfg.requestScope?.ownerId;
+  const ownerTag = ownerId && ownerId !== "admin" ? `${tenantSafeDirKey(ownerId).slice(0, 8)}-` : "";
   const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
-  const fileName = `face-${hash}.${ext}`;
+  const fileName = `face-${ownerTag}${hash}.${ext}`;
   const fullPath = path.join(refsDir, fileName);
   if (!fs.existsSync(fullPath)) {
     fs.writeFileSync(fullPath, buf);
   }
+  cfg.requestScope?.registerMedia?.("refs", fileName);
   return `/files/refs/${fileName}`;
 }
 
@@ -207,6 +228,7 @@ async function resolveImageInputs(
       staticDir: cfg.staticDir,
       dataDir: cfg.dataDir,
       publicBaseUrl: cfg.publicBaseUrl,
+      canAccessStaticFile: cfg.requestScope?.canAccessMedia,
     });
     buffers.push(buf);
   }

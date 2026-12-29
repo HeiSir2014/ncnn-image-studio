@@ -190,6 +190,7 @@ export async function handleExtractGarmentContract(
         staticDir: cfg.staticDir,
         dataDir: cfg.dataDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
       parts.push({ type: "text", text: `Reference image #${i + 1}:` });
       parts.push({ type: "image_url", image_url: { url: bufferToDataUrl(buf) } });
@@ -279,6 +280,7 @@ export async function handleVerifyCandidateVisual(
     staticDir: cfg.staticDir,
     dataDir: cfg.dataDir,
     publicBaseUrl: cfg.publicBaseUrl,
+    canAccessStaticFile: cfg.requestScope?.canAccessMedia,
   };
 
   const parts: VlmMessageContent[] = [];

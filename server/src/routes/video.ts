@@ -12,6 +12,8 @@ import type {
   VideoRunner,
 } from "../engines/h3video_driver";
 import type { HistoryStore } from "../history";
+import { sanitizeBackendTag } from "../history";
+import { sanitizePublicError } from "../trial";
 import { generateImageThumbBuffer, sharedThumbnailEngine } from "../thumb";
 import {
   errorResponse,
@@ -90,6 +92,7 @@ async function resolveVideoImageRef(cfg: ServerConfig, urlOrFile?: string | null
     staticDir: cfg.staticDir,
     dataDir: cfg.dataDir,
     publicBaseUrl: cfg.publicBaseUrl,
+    canAccessStaticFile: cfg.requestScope?.canAccessMedia,
   });
 }
 
@@ -238,11 +241,13 @@ async function parseVideoRequest(
       refAudioBuffer = resolveAudioInputToBuffer(String(form.get("ref_audio_url")), {
         staticDir: cfg.staticDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
     } else if (typeof fAudio === "string" && fAudio.trim()) {
       refAudioBuffer = resolveAudioInputToBuffer(fAudio, {
         staticDir: cfg.staticDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
     }
     if (form.get("stream") === "true" || form.get("stream") === "1") stream = true;
@@ -388,6 +393,7 @@ async function parseVideoRequest(
       refAudioBuffer = resolveAudioInputToBuffer(audioUrl, {
         staticDir: cfg.staticDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
     }
   }
@@ -461,12 +467,56 @@ export async function handleVideoGeneration(
     return errorResponse(err instanceof Error ? err.message : String(err), 400, "invalid_request_error");
   }
 
+  const ownerId = cfg.requestScope?.ownerId ?? "admin";
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
+  if (cfg.requestScope?.role === "trial") {
+    const reqModel = parsed.options.model ?? "minimax-h3-video";
+    if (
+      cfg.trialAllowedModels.length > 0 &&
+      !cfg.trialAllowedModels.some((m) => m.trim().toLowerCase() === reqModel.trim().toLowerCase())
+    ) {
+      return errorResponse(
+        `Video model '${reqModel}' is not enabled for public trial.`,
+        403,
+        "trial_policy_error"
+      );
+    }
+    if (parsed.options.useRelayVsr2x) {
+      return errorResponse(
+        "Public trial disables 2x video super-resolution (RelayVSR 2x). Please generate at 480P or lower.",
+        403,
+        "trial_policy_error"
+      );
+    }
+    const maxPixelsByTier: Record<"360P" | "480P" | "720P", number> = {
+      "360P": 640 * 384,
+      "480P": 896 * 512,
+      "720P": 1280 * 736,
+    };
+    const maxVideoPixels = maxPixelsByTier[cfg.trialMaxVideoRes] ?? 896 * 512;
+    if (parsed.options.width * parsed.options.height > maxVideoPixels) {
+      return errorResponse(
+        `Video resolution ${parsed.options.width}x${parsed.options.height} exceeds public trial limit (${cfg.trialMaxVideoRes}).`,
+        403,
+        "trial_policy_error"
+      );
+    }
+    if (parsed.options.frames > cfg.trialMaxVideoFrames) {
+      return errorResponse(
+        `Video frames (${parsed.options.frames}) exceed public trial limit (max ${cfg.trialMaxVideoFrames} frames).`,
+        403,
+        "trial_policy_error"
+      );
+    }
+  }
+
   fs.mkdirSync(cfg.staticDir, { recursive: true });
   const saveVideo = (videoData: Buffer): { filename: string; url: string } => {
     const isWebm = videoData.length >= 4 && videoData[0] === 0x1a && videoData[1] === 0x45 && videoData[2] === 0xdf && videoData[3] === 0xa3;
     const ext = isWebm ? "webm" : "mp4";
     const filename = `vid_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
     fs.writeFileSync(path.join(cfg.staticDir, filename), videoData);
+    cfg.requestScope?.registerMedia?.("static", filename);
     return { filename, url: `/files/${filename}` };
   };
 
@@ -478,11 +528,12 @@ export async function handleVideoGeneration(
   if (parsed.options.firstFrameBuffer) videoRefBuffers.push(parsed.options.firstFrameBuffer);
   if (parsed.options.lastFrameBuffer) videoRefBuffers.push(parsed.options.lastFrameBuffer);
   if (parsed.options.refImageBuffers?.length) videoRefBuffers.push(...parsed.options.refImageBuffers);
-  const refFiles = videoRefBuffers.length > 0 && history ? history.saveRefBuffers(videoRefBuffers) : [];
+  const refFiles = videoRefBuffers.length > 0 && history ? history.saveRefBuffers(videoRefBuffers, ownerId) : [];
   const startWidth = parsed.options.useRelayVsr2x ? parsed.options.width * 2 : parsed.options.width;
   const startHeight = parsed.options.useRelayVsr2x ? parsed.options.height * 2 : parsed.options.height;
   history?.startJob({
     id: jobId,
+    ownerId,
     source: "video",
     model: parsed.options.model ?? "minimax-h3-video",
     backend: parsed.options.useRelayVsr2x ? "h3-ncnn-vulkan+RelayVSR2x" : "h3-ncnn-vulkan",
@@ -564,10 +615,12 @@ export async function handleVideoGeneration(
       if (cfg.maxStorageMb > 0) {
         history?.enforceStorageQuota(cfg.maxStorageMb);
       }
+      cfg.requestScope?.trialPermit?.commit();
       return { res, saved };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       history?.failJob(jobId, msg);
+      cfg.requestScope?.trialPermit?.refund();
       throw err;
     } finally {
       activeVideoJobs.delete(jobId);
@@ -589,11 +642,11 @@ export async function handleVideoGeneration(
         frames: res.frames,
         seed: res.seed,
         duration_ms: res.durationMs,
-        backend: res.backend,
+        backend: isAdmin ? res.backend : sanitizeBackendTag(res.backend),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return errorResponse(msg, msg === "cancelled" ? 499 : 500);
+      return errorResponse(isAdmin ? msg : sanitizePublicError(msg), msg === "cancelled" ? 499 : 500);
     }
   }
 
@@ -638,10 +691,11 @@ export async function handleVideoGeneration(
           frames: res.frames,
           seed: res.seed,
           duration_ms: res.durationMs,
-          backend: res.backend,
+          backend: isAdmin ? res.backend : sanitizeBackendTag(res.backend),
         });
       } catch (err) {
-        send("error", { message: err instanceof Error ? err.message : String(err) });
+        const rawErr = err instanceof Error ? err.message : String(err);
+        send("error", { message: isAdmin ? rawErr : sanitizePublicError(rawErr) });
       } finally {
         onProgressSink = null;
         if (pingTimer) clearInterval(pingTimer);
@@ -697,6 +751,9 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
     const fname = path.basename(tail.split("?")[0]);
     if (!SAFE_STATIC_VIDEO_RE.test(fname) || fname.includes("..")) {
       return errorResponse(`Invalid video filename: ${fname}`, 400);
+    }
+    if (cfg.requestScope?.canAccessMedia && !cfg.requestScope.canAccessMedia("static", fname)) {
+      return errorResponse(`Clip not found: ${fname}`, 404, "not_found_error");
     }
     const full = path.join(cfg.staticDir, fname);
     if (!fs.existsSync(full)) {
@@ -774,6 +831,7 @@ export async function handleVideoConcat(req: Request, cfg: ServerConfig): Promis
         500
       );
     }
+    cfg.requestScope?.registerMedia?.("static", finalName);
     return jsonResponse({
       url: `/files/${finalName}`,
       filename: finalName,
@@ -819,6 +877,9 @@ export async function handleVideoLastFrame(req: Request, cfg: ServerConfig): Pro
   if (!SAFE_STATIC_VIDEO_RE.test(fname) || fname.includes("..")) {
     return errorResponse(`Invalid video filename: ${fname}`, 400);
   }
+  if (cfg.requestScope?.canAccessMedia && !cfg.requestScope.canAccessMedia("static", fname)) {
+    return errorResponse(`Video not found: ${fname}`, 404, "not_found_error");
+  }
   const full = path.join(cfg.staticDir, fname);
   if (!fs.existsSync(full)) {
     return errorResponse(`Video not found: ${fname}`, 404, "not_found_error");
@@ -838,6 +899,7 @@ export async function handleVideoLastFrame(req: Request, cfg: ServerConfig): Pro
   if (run.code !== 0 || !fs.existsSync(outPath)) {
     return errorResponse(`Video last-frame extract failed (exit=${run.code}): ${run.stderr.slice(-300)}`, 500);
   }
+  cfg.requestScope?.registerMedia?.("static", outName);
   return jsonResponse({
     url: `/files/${outName}`,
     filename: outName,

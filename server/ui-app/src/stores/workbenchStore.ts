@@ -112,8 +112,10 @@ export function routeFromPathname(pathname?: string): StudioRoute {
   if (p === "/cutout") return "cutout";
   if (p === "/matrix") return "matrix";
   if (p === "/queue") return "queue";
-  if (p === "/nodes" || p === "/dashboard") return "nodes";
-  if (p === "/settings" || p === "/models") return "settings";
+  if (!(typeof __PUBLIC_BUILD__ !== "undefined" && __PUBLIC_BUILD__)) {
+    if (p === "/nodes" || p === "/dashboard") return "nodes";
+    if (p === "/settings" || p === "/models") return "settings";
+  }
   if (p === "/docs") return "docs";
   return "workbench";
 }
@@ -185,8 +187,9 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
       setRoute: (route) => {
         set({ route });
         if (typeof window !== "undefined") {
+          const isPublicBuild = typeof __PUBLIC_BUILD__ !== "undefined" && __PUBLIC_BUILD__;
           const urlMap: Partial<Record<StudioRoute, string>> = {
-            workbench: "/",
+            workbench: isPublicBuild ? "/workbench" : "/",
             gallery: "/gallery",
             assets: "/assets",
             faces: "/faces",
@@ -196,8 +199,7 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
             cutout: "/cutout",
             matrix: "/matrix",
             queue: "/queue",
-            nodes: "/nodes",
-            settings: "/settings",
+            ...(!isPublicBuild ? { nodes: "/nodes", settings: "/settings" } : {}),
             docs: "/docs",
           };
           const nextPath = urlMap[route];

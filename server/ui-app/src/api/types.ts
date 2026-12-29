@@ -22,7 +22,35 @@ export interface ModelPresetInfo {
   defaultSteps: number;
   supportsRuntimeLora: boolean;
   capabilities: ModelCapabilities;
-  onlineWorkers: number;
+  onlineWorkers?: number;
+  available?: boolean;
+}
+
+export function isPresetAvailable(p: ModelPresetInfo | undefined | null): boolean {
+  if (!p) return false;
+  if (typeof p.available === "boolean") return p.available;
+  return (p.onlineWorkers ?? 0) > 0;
+}
+
+export interface TrialQuotaSnapshot {
+  trialId: string;
+  keyPrefix: string;
+  channel: "web" | "agent";
+  pointsTotal: number;
+  pointsUsed: number;
+  pointsRemaining: number;
+  videoCostPoints: number;
+  llmTotal: number;
+  llmUsed: number;
+  llmRemaining: number;
+  maxConcurrency: number;
+  maxImagePixels: number;
+  maxRefImages: number;
+  maxVideoRes: "360P" | "480P" | "720P";
+  maxVideoFrames: number;
+  allowedModels: string[];
+  expiresAt: number;
+  createdAt: number;
 }
 
 export interface LoraCatalogItem {
@@ -68,7 +96,10 @@ export interface ClusterStatusInfo {
 
 export interface HealthResponse {
   ok: boolean;
-  role: "standalone" | "gateway" | "worker";
+  role: "standalone" | "gateway" | "worker" | "admin" | "user" | "trial";
+  publicTrialEnabled?: boolean;
+  serviceOnline?: boolean;
+  trial?: TrialQuotaSnapshot | null;
   desktopMode: boolean;
   authRequired: boolean;
   uiFeatures?: {
@@ -76,6 +107,7 @@ export interface HealthResponse {
     cluster: boolean;
     apiDocs: boolean;
     modelManager: boolean;
+    publicTrial?: boolean;
   };
   cluster?: ClusterStatusInfo;
   controlnetAvailable?: boolean;
@@ -256,6 +288,14 @@ export interface GenerateRequestPayload {
   stream?: boolean;
 }
 
+export interface ShareLinkResponse {
+  ok: boolean;
+  token: string;
+  share_url: string;
+  media_url: string;
+  expires_at: number;
+}
+
 export interface StreamCompletedEvent {
   type: string;
   index: number;
@@ -265,6 +305,7 @@ export interface StreamCompletedEvent {
   size: string;
   url?: string;
   history_id?: string;
+  cached?: boolean;
   usage?: {
     timings_ms: StageTimings;
     backend: string;

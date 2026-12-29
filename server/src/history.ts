@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { Database } from "bun:sqlite";
 import { sharedThumbnailEngine } from "./thumb";
+import { sanitizePublicError } from "./trial";
 import type { StageTimings } from "./types";
 
 export interface HistoryItemMeta {
@@ -25,6 +26,7 @@ export type HistoryChangeType =
 export interface HistoryChangeEvent {
   type: HistoryChangeType;
   id: string;
+  ownerId: string;
   record?: HistoryRecord | null;
   ts: number;
 }
@@ -110,6 +112,7 @@ export interface ProjectRecord {
 }
 
 export interface HistoryListFilters {
+  ownerId?: string;
   boardId?: string;
   favorite?: boolean;
   model?: string;
@@ -119,6 +122,7 @@ export interface HistoryListFilters {
 
 export interface HistoryRecord {
   id: string;
+  ownerId: string;
   parentId: string | null;
   source: "openai_gen" | "openai_edit" | "studio" | "video" | "cutout" | "upscale" | "tts";
   model: string;
@@ -153,6 +157,10 @@ export class HistoryStore {
   private readonly listeners = new Set<HistoryChangeListener>();
   private readonly dashboardCache = new Map<string, { ts: number; data: unknown }>();
 
+  get database(): Database {
+    return this.db;
+  }
+
   subscribe(listener: HistoryChangeListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -160,11 +168,12 @@ export class HistoryStore {
     };
   }
 
-  private emit(type: HistoryChangeType, id: string, includeRecord = true): void {
+  private emit(type: HistoryChangeType, id: string, includeRecord = true, ownerIdOverride?: string): void {
     this.dashboardCache.clear();
     if (this.listeners.size === 0) return;
     const record = includeRecord ? this.getById(id) : null;
-    const event: HistoryChangeEvent = { type, id, record, ts: Date.now() };
+    const ownerId = ownerIdOverride ?? record?.ownerId ?? "admin";
+    const event: HistoryChangeEvent = { type, id, ownerId, record, ts: Date.now() };
     for (const fn of this.listeners) {
       try {
         fn(event);
@@ -302,58 +311,94 @@ export class HistoryStore {
         trigger_words_json TEXT NOT NULL DEFAULT '[]',
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS media_files (
+        bucket TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        owner_id TEXT NOT NULL DEFAULT 'admin',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (bucket, filename)
+      );
+      CREATE INDEX IF NOT EXISTS idx_media_files_owner ON media_files(owner_id);
     `);
+    const ensureColumn = (table: string, colName: string, ddl: string) => {
+      const info = this.db.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!info.some((c) => c.name === colName)) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      }
+    };
     // Safe migration for existing SQLite databases
-    const cols = this.db.query(`PRAGMA table_info(generations)`).all() as Array<{ name: string }>;
-    const colNames = new Set(cols.map((c) => c.name));
-    if (!colNames.has("ref_files_json")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN ref_files_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-    if (!colNames.has("favorite")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!colNames.has("worker_id")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN worker_id TEXT`);
-    }
-    if (!colNames.has("items_json")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-    if (!colNames.has("media_pruned")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN media_pruned INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!colNames.has("lora_path")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN lora_path TEXT`);
-    }
-    if (!colNames.has("lora_scale")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN lora_scale REAL`);
-    }
-    if (!colNames.has("parent_id")) {
-      this.db.exec(`ALTER TABLE generations ADD COLUMN parent_id TEXT`);
-    }
-    const projCols = this.db.query(`PRAGMA table_info(studio_projects)`).all() as Array<{ name: string }>;
-    const projColNames = new Set(projCols.map((c) => c.name));
-    if (!projColNames.has("series")) {
-      this.db.exec(`ALTER TABLE studio_projects ADD COLUMN series TEXT NOT NULL DEFAULT ''`);
-    }
+    ensureColumn("generations", "ref_files_json", "ref_files_json TEXT NOT NULL DEFAULT '[]'");
+    ensureColumn("generations", "favorite", "favorite INTEGER NOT NULL DEFAULT 0");
+    ensureColumn("generations", "worker_id", "worker_id TEXT");
+    ensureColumn("generations", "items_json", "items_json TEXT NOT NULL DEFAULT '[]'");
+    ensureColumn("generations", "media_pruned", "media_pruned INTEGER NOT NULL DEFAULT 0");
+    ensureColumn("generations", "lora_path", "lora_path TEXT");
+    ensureColumn("generations", "lora_scale", "lora_scale REAL");
+    ensureColumn("generations", "parent_id", "parent_id TEXT");
+    ensureColumn("generations", "owner_id", "owner_id TEXT NOT NULL DEFAULT 'admin'");
+    ensureColumn("recipes", "owner_id", "owner_id TEXT NOT NULL DEFAULT 'admin'");
+    ensureColumn("boards", "owner_id", "owner_id TEXT NOT NULL DEFAULT 'admin'");
+    ensureColumn("studio_assets", "owner_id", "owner_id TEXT NOT NULL DEFAULT 'admin'");
+    ensureColumn("studio_projects", "series", "series TEXT NOT NULL DEFAULT ''");
+    ensureColumn("studio_projects", "owner_id", "owner_id TEXT NOT NULL DEFAULT 'admin'");
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_generations_parent ON generations(parent_id)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_generations_owner_created ON generations(owner_id, created_at DESC)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes(owner_id, updated_at DESC)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_boards_owner ON boards(owner_id, created_at ASC)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_studio_assets_owner ON studio_assets(owner_id, updated_at DESC)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_studio_projects_owner ON studio_projects(owner_id, updated_at DESC)`);
     // Recover any stale running jobs left over from an unexpected process crash
     this.db
       .query(`UPDATE generations SET status = 'error', error_message = 'Interrupted by server restart', finished_at = ? WHERE status = 'running'`)
       .run(Date.now());
   }
 
-  saveRefBuffers(buffers: Buffer[]): string[] {
+  registerMediaFile(bucket: "static" | "refs", filename: string, ownerId = "admin"): void {
+    const base = path.basename(filename.trim());
+    if (!base) return;
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO media_files (bucket, filename, owner_id, created_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(bucket, base, ownerId || "admin", Date.now());
+  }
+
+  canAccessMediaFile(bucket: "static" | "refs", filename: string, ownerId: string, isAdmin: boolean): boolean {
+    if (isAdmin) return true;
+    const base = path.basename(filename.trim());
+    if (!base || !ownerId) return false;
+    const row = this.db
+      .query(`SELECT owner_id FROM media_files WHERE bucket = ? AND filename = ?`)
+      .get(bucket, base) as { owner_id: string } | null;
+    if (row) {
+      return row.owner_id === ownerId;
+    }
+    // Fallback for pre-migration records: allow only if an owned generation references this file
+    const col = bucket === "refs" ? "ref_files_json" : "files_json";
+    const owned = this.db
+      .query(`SELECT 1 FROM generations WHERE owner_id = ? AND ${col} LIKE ? LIMIT 1`)
+      .get(ownerId, `%"${base}"%`);
+    return Boolean(owned);
+  }
+
+  saveRefBuffers(buffers: Buffer[], ownerId = "admin"): string[] {
     const names: string[] = [];
+    const ownerTag =
+      ownerId && ownerId !== "admin"
+        ? `${crypto.createHash("sha256").update(ownerId, "utf8").digest("hex").slice(0, 8)}-`
+        : "";
     for (const buf of buffers) {
       let ext = "png";
       if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ext = "jpg";
       else if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") ext = "webp";
       const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
-      const name = `ref-${hash}.${ext}`;
+      const name = `ref-${ownerTag}${hash}.${ext}`;
       const fullPath = path.join(this.refsDir, name);
       if (!fs.existsSync(fullPath)) {
         fs.writeFileSync(fullPath, buf);
       }
+      this.registerMediaFile("refs", name, ownerId);
       names.push(name);
     }
     return names;
@@ -361,6 +406,7 @@ export class HistoryStore {
 
   startJob(input: {
     id?: string;
+    ownerId?: string;
     parentId?: string;
     workerId?: string;
     source: HistoryRecord["source"];
@@ -379,6 +425,7 @@ export class HistoryStore {
     refFiles?: string[];
   }): string {
     const id = input.id?.trim() || crypto.randomUUID();
+    const ownerId = input.ownerId?.trim() || "admin";
     const storedLoraPath = input.loraPath ? path.basename(input.loraPath) : null;
     const storedLoraScale = storedLoraPath && typeof input.loraScale === "number" && Number.isFinite(input.loraScale)
       ? input.loraScale
@@ -387,11 +434,12 @@ export class HistoryStore {
     this.db
       .query(
         `INSERT OR REPLACE INTO generations
-         (id, parent_id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, lora_path, lora_scale, ref_count, ref_files_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
+         (id, owner_id, parent_id, source, model, backend, worker_id, prompt, negative_prompt, width, height, steps, seed, batch, lora_path, lora_scale, ref_count, ref_files_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
       )
       .run(
         id,
+        ownerId,
         storedParentId,
         input.source,
         input.model,
@@ -410,7 +458,10 @@ export class HistoryStore {
         JSON.stringify(input.refFiles ?? []),
         Date.now()
       );
-    this.emit("created", id);
+    for (const rf of input.refFiles ?? []) {
+      this.registerMediaFile("refs", rf, ownerId);
+    }
+    this.emit("created", id, true, ownerId);
     return id;
   }
 
@@ -440,8 +491,10 @@ export class HistoryStore {
     return records;
   }
 
-  getById(id: string): HistoryRecord | null {
-    const row = this.db.query(`SELECT * FROM generations WHERE id = ?`).get(id) as Record<string, unknown> | null;
+  getById(id: string, ownerId?: string): HistoryRecord | null {
+    const row = ownerId
+      ? (this.db.query(`SELECT * FROM generations WHERE id = ? AND owner_id = ?`).get(id, ownerId) as Record<string, unknown> | null)
+      : (this.db.query(`SELECT * FROM generations WHERE id = ?`).get(id) as Record<string, unknown> | null);
     if (!row) return null;
     const rec = mapRow(row);
     rec.boardIds = this.getBoardIdsForGeneration(rec.id);
@@ -557,12 +610,14 @@ export class HistoryStore {
     return freed;
   }
 
-  toggleFavorite(id: string): boolean | null {
-    const row = this.db.query(`SELECT favorite FROM generations WHERE id = ?`).get(id) as { favorite?: number } | null;
+  toggleFavorite(id: string, ownerId?: string): boolean | null {
+    const row = ownerId
+      ? (this.db.query(`SELECT favorite, owner_id FROM generations WHERE id = ? AND owner_id = ?`).get(id, ownerId) as { favorite?: number; owner_id?: string } | null)
+      : (this.db.query(`SELECT favorite, owner_id FROM generations WHERE id = ?`).get(id) as { favorite?: number; owner_id?: string } | null);
     if (!row) return null;
     const next = row.favorite ? 0 : 1;
     this.db.query(`UPDATE generations SET favorite = ? WHERE id = ?`).run(next, id);
-    this.emit("favorite", id);
+    this.emit("favorite", id, true, row.owner_id ?? "admin");
     return next === 1;
   }
 
@@ -654,7 +709,12 @@ export class HistoryStore {
         )
         .run(JSON.stringify(files), JSON.stringify(timings), id);
     }
-    this.emit("progress", id);
+    const ownerRow = this.db.query(`SELECT owner_id FROM generations WHERE id = ?`).get(id) as { owner_id?: string } | null;
+    const ownerId = ownerRow?.owner_id ?? "admin";
+    for (const f of files) {
+      this.registerMediaFile("static", f, ownerId);
+    }
+    this.emit("progress", id, true, ownerId);
   }
 
   completeJob(
@@ -712,8 +772,13 @@ export class HistoryStore {
           id
         );
     }
+    const ownerRow = this.db.query(`SELECT owner_id FROM generations WHERE id = ?`).get(id) as { owner_id?: string } | null;
+    const ownerId = ownerRow?.owner_id ?? "admin";
+    for (const f of files) {
+      this.registerMediaFile("static", f, ownerId);
+    }
     sharedThumbnailEngine.warmFilesAsync(this.staticDir, files, "static");
-    this.emit("completed", id);
+    this.emit("completed", id, true, ownerId);
   }
 
   getClusterStats(): {
@@ -784,6 +849,10 @@ export class HistoryStore {
   private buildFilterClauses(query?: string, filters?: HistoryListFilters): { where: string; params: Array<string | number> } {
     const clauses: string[] = ["g.media_pruned = 0"];
     const params: Array<string | number> = [];
+    if (filters?.ownerId?.trim()) {
+      clauses.push("g.owner_id = ?");
+      params.push(filters.ownerId.trim());
+    }
     if (query?.trim()) {
       const like = `%${query.trim()}%`;
       clauses.push("(g.prompt LIKE ? OR g.model LIKE ? OR g.source LIKE ? OR COALESCE(g.lora_path, '') LIKE ?)");
@@ -842,23 +911,101 @@ export class HistoryStore {
     };
   }
 
-  delete(id: string): boolean {
-    const row = this.db
-      .query(`SELECT files_json, ref_files_json FROM generations WHERE id = ?`)
-      .get(id) as { files_json?: string; ref_files_json?: string } | null;
+  delete(id: string, ownerId?: string): boolean {
+    const row = ownerId
+      ? (this.db
+          .query(`SELECT files_json, ref_files_json, owner_id FROM generations WHERE id = ? AND owner_id = ?`)
+          .get(id, ownerId) as { files_json?: string; ref_files_json?: string; owner_id?: string } | null)
+      : (this.db
+          .query(`SELECT files_json, ref_files_json, owner_id FROM generations WHERE id = ?`)
+          .get(id) as { files_json?: string; ref_files_json?: string; owner_id?: string } | null);
     if (!row) return false;
     // Delete DB row first so a DB failure never leaves broken file links
     this.db.query(`DELETE FROM board_items WHERE generation_id = ?`).run(id);
     this.db.query(`DELETE FROM generations WHERE id = ?`).run(id);
+    try {
+      const files = JSON.parse(row.files_json ?? "[]") as string[];
+      for (const f of files) {
+        this.db.query(`DELETE FROM media_files WHERE bucket = 'static' AND filename = ?`).run(path.basename(f));
+      }
+    } catch {
+      // ignore malformed json
+    }
     this.cleanupRecordFiles(row.files_json, row.ref_files_json);
-    this.emit("deleted", id, false);
+    this.emit("deleted", id, false, row.owner_id ?? "admin");
     return true;
   }
 
-  listRecipes(): RecipeRecord[] {
-    const rows = this.db
-      .query(`SELECT * FROM recipes ORDER BY updated_at DESC LIMIT 200`)
-      .all() as Record<string, unknown>[];
+  purgeOwnerData(ownerId: string): { deletedGenerations: number; deletedFiles: number } {
+    if (!ownerId || ownerId === "admin") {
+      return { deletedGenerations: 0, deletedFiles: 0 };
+    }
+    const genRows = this.db
+      .query(`SELECT id, files_json, ref_files_json FROM generations WHERE owner_id = ?`)
+      .all(ownerId) as Array<{ id: string; files_json: string; ref_files_json: string }>;
+    const mediaRows = this.db
+      .query(`SELECT bucket, filename FROM media_files WHERE owner_id = ?`)
+      .all(ownerId) as Array<{ bucket: string; filename: string }>;
+
+    const tx = this.db.transaction(() => {
+      this.db
+        .query(`DELETE FROM board_items WHERE generation_id IN (SELECT id FROM generations WHERE owner_id = ?)`)
+        .run(ownerId);
+      this.db
+        .query(`DELETE FROM board_items WHERE board_id IN (SELECT id FROM boards WHERE owner_id = ?)`)
+        .run(ownerId);
+      this.db.query(`DELETE FROM generations WHERE owner_id = ?`).run(ownerId);
+      this.db.query(`DELETE FROM recipes WHERE owner_id = ?`).run(ownerId);
+      this.db.query(`DELETE FROM boards WHERE owner_id = ?`).run(ownerId);
+      this.db.query(`DELETE FROM studio_assets WHERE owner_id = ?`).run(ownerId);
+      this.db.query(`DELETE FROM studio_projects WHERE owner_id = ?`).run(ownerId);
+      this.db.query(`DELETE FROM media_files WHERE owner_id = ?`).run(ownerId);
+    });
+    tx();
+
+    let deletedFiles = 0;
+    const seenStatic = new Set<string>();
+    const seenRefs = new Set<string>();
+    for (const m of mediaRows) {
+      const base = path.basename(m.filename);
+      if (m.bucket === "refs") seenRefs.add(base);
+      else seenStatic.add(base);
+    }
+    for (const r of genRows) {
+      try {
+        for (const f of JSON.parse(r.files_json ?? "[]") as string[]) seenStatic.add(path.basename(f));
+        for (const rf of JSON.parse(r.ref_files_json ?? "[]") as string[]) seenRefs.add(path.basename(rf));
+      } catch {
+        // ignore
+      }
+    }
+    for (const f of seenStatic) {
+      if (this.unlinkWithSize(path.join(this.staticDir, f)) > 0) deletedFiles++;
+      this.unlinkWithSize(path.join(this.staticDir, "thumbs", `${f}.webp`));
+      this.unlinkWithSize(path.join(this.staticDir, "thumbs", `${f}.jpg`));
+    }
+    for (const rf of seenRefs) {
+      const stillUsed = this.db
+        .query(`SELECT 1 FROM media_files WHERE bucket = 'refs' AND filename = ? LIMIT 1`)
+        .get(rf);
+      if (!stillUsed) {
+        if (this.unlinkWithSize(path.join(this.refsDir, rf)) > 0) deletedFiles++;
+        this.unlinkWithSize(path.join(this.staticDir, "thumbs", `refs_${rf}.webp`));
+        this.unlinkWithSize(path.join(this.staticDir, "thumbs", `refs_${rf}.jpg`));
+      }
+    }
+    this.dashboardCache.clear();
+    return { deletedGenerations: genRows.length, deletedFiles };
+  }
+
+  listRecipes(ownerId?: string): RecipeRecord[] {
+    const rows = ownerId
+      ? (this.db
+          .query(`SELECT * FROM recipes WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 200`)
+          .all(ownerId) as Record<string, unknown>[])
+      : (this.db
+          .query(`SELECT * FROM recipes ORDER BY updated_at DESC LIMIT 200`)
+          .all() as Record<string, unknown>[]);
     return rows.map((r) => ({
       id: String(r.id),
       name: String(r.name),
@@ -881,6 +1028,7 @@ export class HistoryStore {
 
   saveRecipe(input: {
     id?: string;
+    ownerId?: string;
     name: string;
     description?: string;
     model: string;
@@ -896,8 +1044,14 @@ export class HistoryStore {
     transparent?: boolean;
   }): RecipeRecord {
     const now = Date.now();
+    const ownerId = input.ownerId?.trim() || "admin";
     const id = input.id?.trim() || crypto.randomUUID();
-    const existing = this.db.query(`SELECT created_at FROM recipes WHERE id = ?`).get(id) as { created_at?: number } | null;
+    const existing = this.db
+      .query(`SELECT created_at, owner_id FROM recipes WHERE id = ?`)
+      .get(id) as { created_at?: number; owner_id?: string } | null;
+    if (existing && existing.owner_id && existing.owner_id !== ownerId) {
+      throw new Error("Recipe not found");
+    }
     const createdAt = existing?.created_at ?? now;
     const name = input.name.trim().slice(0, 80);
     if (!name) throw new Error("Recipe name is required");
@@ -912,11 +1066,12 @@ export class HistoryStore {
     this.db
       .query(
         `INSERT OR REPLACE INTO recipes
-         (id, name, description, model, prompt, negative_prompt, size, steps, cfg, lora_path, lora_scale, sr_scale, sr_creativity, transparent, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, owner_id, name, description, model, prompt, negative_prompt, size, steps, cfg, lora_path, lora_scale, sr_scale, sr_creativity, transparent, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
+        ownerId,
         name,
         (input.description ?? "").trim().slice(0, 240),
         model,
@@ -933,26 +1088,41 @@ export class HistoryStore {
         createdAt,
         now
       );
-    return this.listRecipes().find((r) => r.id === id)!;
+    return this.listRecipes(ownerId).find((r) => r.id === id)!;
   }
 
-  deleteRecipe(id: string): boolean {
-    const res = this.db.query(`DELETE FROM recipes WHERE id = ?`).run(id);
+  deleteRecipe(id: string, ownerId?: string): boolean {
+    const res = ownerId
+      ? this.db.query(`DELETE FROM recipes WHERE id = ? AND owner_id = ?`).run(id, ownerId)
+      : this.db.query(`DELETE FROM recipes WHERE id = ?`).run(id);
     return res.changes > 0;
   }
 
-  listBoards(): BoardRecord[] {
-    const rows = this.db
-      .query(
-        `SELECT b.id, b.name, b.color, b.created_at,
-                COUNT(g.id) AS item_count
-         FROM boards b
-         LEFT JOIN board_items bi ON bi.board_id = b.id
-         LEFT JOIN generations g ON g.id = bi.generation_id AND g.media_pruned = 0
-         GROUP BY b.id
-         ORDER BY b.created_at ASC`
-      )
-      .all() as Array<{ id: string; name: string; color: string; created_at: number; item_count: number }>;
+  listBoards(ownerId?: string): BoardRecord[] {
+    const rows = ownerId
+      ? (this.db
+          .query(
+            `SELECT b.id, b.name, b.color, b.created_at,
+                    COUNT(g.id) AS item_count
+             FROM boards b
+             LEFT JOIN board_items bi ON bi.board_id = b.id
+             LEFT JOIN generations g ON g.id = bi.generation_id AND g.media_pruned = 0 AND g.owner_id = b.owner_id
+             WHERE b.owner_id = ?
+             GROUP BY b.id
+             ORDER BY b.created_at ASC`
+          )
+          .all(ownerId) as Array<{ id: string; name: string; color: string; created_at: number; item_count: number }>)
+      : (this.db
+          .query(
+            `SELECT b.id, b.name, b.color, b.created_at,
+                    COUNT(g.id) AS item_count
+             FROM boards b
+             LEFT JOIN board_items bi ON bi.board_id = b.id
+             LEFT JOIN generations g ON g.id = bi.generation_id AND g.media_pruned = 0
+             GROUP BY b.id
+             ORDER BY b.created_at ASC`
+          )
+          .all() as Array<{ id: string; name: string; color: string; created_at: number; item_count: number }>);
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -962,25 +1132,37 @@ export class HistoryStore {
     }));
   }
 
-  createBoard(name: string, color?: string): BoardRecord {
+  createBoard(name: string, color?: string, ownerId = "admin"): BoardRecord {
     const trimmed = name.trim().slice(0, 60);
     if (!trimmed) throw new Error("Board name is required");
     const safeColor = color && /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : "#4F6EF7";
     const id = crypto.randomUUID();
     const now = Date.now();
-    this.db.query(`INSERT INTO boards (id, name, color, created_at) VALUES (?, ?, ?, ?)`).run(id, trimmed, safeColor, now);
+    this.db
+      .query(`INSERT INTO boards (id, owner_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(id, ownerId || "admin", trimmed, safeColor, now);
     return { id, name: trimmed, color: safeColor, itemCount: 0, createdAt: now };
   }
 
-  deleteBoard(id: string): boolean {
+  deleteBoard(id: string, ownerId?: string): boolean {
+    if (ownerId) {
+      const own = this.db.query(`SELECT 1 FROM boards WHERE id = ? AND owner_id = ?`).get(id, ownerId);
+      if (!own) return false;
+    }
     this.db.query(`DELETE FROM board_items WHERE board_id = ?`).run(id);
-    const res = this.db.query(`DELETE FROM boards WHERE id = ?`).run(id);
+    const res = ownerId
+      ? this.db.query(`DELETE FROM boards WHERE id = ? AND owner_id = ?`).run(id, ownerId)
+      : this.db.query(`DELETE FROM boards WHERE id = ?`).run(id);
     return res.changes > 0;
   }
 
-  addToBoard(boardId: string, generationId: string): boolean {
-    const board = this.db.query(`SELECT 1 FROM boards WHERE id = ?`).get(boardId);
-    const gen = this.db.query(`SELECT 1 FROM generations WHERE id = ?`).get(generationId);
+  addToBoard(boardId: string, generationId: string, ownerId?: string): boolean {
+    const board = ownerId
+      ? this.db.query(`SELECT 1 FROM boards WHERE id = ? AND owner_id = ?`).get(boardId, ownerId)
+      : this.db.query(`SELECT 1 FROM boards WHERE id = ?`).get(boardId);
+    const gen = ownerId
+      ? this.db.query(`SELECT 1 FROM generations WHERE id = ? AND owner_id = ?`).get(generationId, ownerId)
+      : this.db.query(`SELECT 1 FROM generations WHERE id = ?`).get(generationId);
     if (!board || !gen) return false;
     this.db
       .query(`INSERT OR IGNORE INTO board_items (board_id, generation_id, added_at) VALUES (?, ?, ?)`)
@@ -988,30 +1170,35 @@ export class HistoryStore {
     return true;
   }
 
-  removeFromBoard(boardId: string, generationId: string): boolean {
+  removeFromBoard(boardId: string, generationId: string, ownerId?: string): boolean {
+    if (ownerId) {
+      const board = this.db.query(`SELECT 1 FROM boards WHERE id = ? AND owner_id = ?`).get(boardId, ownerId);
+      if (!board) return false;
+    }
     const res = this.db
       .query(`DELETE FROM board_items WHERE board_id = ? AND generation_id = ?`)
       .run(boardId, generationId);
     return res.changes > 0;
   }
 
-  getLineage(id: string): {
+  getLineage(id: string, ownerId?: string): {
     targetId: string;
     ancestors: HistoryRecord[];
     current: HistoryRecord | null;
     descendants: HistoryRecord[];
   } {
-    const current = this.getById(id);
+    const current = this.getById(id, ownerId);
     if (!current) {
       return { targetId: id, ancestors: [], current: null, descendants: [] };
     }
+    const effectiveOwner = ownerId ?? current.ownerId;
     const ancestors: HistoryRecord[] = [];
     const visited = new Set<string>([current.id]);
     let cursor: HistoryRecord | null = current;
     let depth = 0;
     while (cursor?.parentId && depth < 12) {
       if (visited.has(cursor.parentId)) break;
-      const parent = this.getById(cursor.parentId);
+      const parent = this.getById(cursor.parentId, ownerId);
       if (!parent) break;
       visited.add(parent.id);
       ancestors.unshift(parent);
@@ -1023,9 +1210,13 @@ export class HistoryStore {
     const queue: string[] = [current.id];
     while (queue.length > 0 && descendants.length < 32) {
       const parentId = queue.shift()!;
-      const rows = this.db
-        .query(`SELECT * FROM generations WHERE media_pruned = 0 AND parent_id = ? ORDER BY created_at ASC LIMIT 24`)
-        .all(parentId) as Record<string, unknown>[];
+      const rows = ownerId
+        ? (this.db
+            .query(`SELECT * FROM generations WHERE media_pruned = 0 AND owner_id = ? AND parent_id = ? ORDER BY created_at ASC LIMIT 24`)
+            .all(effectiveOwner, parentId) as Record<string, unknown>[])
+        : (this.db
+            .query(`SELECT * FROM generations WHERE media_pruned = 0 AND parent_id = ? ORDER BY created_at ASC LIMIT 24`)
+            .all(parentId) as Record<string, unknown>[]);
       for (const row of rows) {
         const child = mapRow(row);
         if (visited.has(child.id)) continue;
@@ -1044,18 +1235,24 @@ export class HistoryStore {
     };
   }
 
-  getStudioAsset(id: string): StudioAssetRecord | null {
+  getStudioAsset(id: string, ownerId?: string): StudioAssetRecord | null {
     const cleanId = id.trim();
     if (!cleanId) return null;
-    const row = this.db.query(`SELECT * FROM studio_assets WHERE id = ?`).get(cleanId) as Record<string, unknown> | null;
+    const row = ownerId
+      ? (this.db.query(`SELECT * FROM studio_assets WHERE id = ? AND owner_id = ?`).get(cleanId, ownerId) as Record<string, unknown> | null)
+      : (this.db.query(`SELECT * FROM studio_assets WHERE id = ?`).get(cleanId) as Record<string, unknown> | null);
     return row ? mapStudioAssetRow(row) : null;
   }
 
-  listStudioAssets(kind?: string, q?: string): StudioAssetRecord[] {
+  listStudioAssets(kind?: string, q?: string, ownerId?: string): StudioAssetRecord[] {
     const cleanKind = kind?.trim();
     const cleanQ = q?.trim();
     const where: string[] = [];
     const params: string[] = [];
+    if (ownerId?.trim()) {
+      where.push(`owner_id = ?`);
+      params.push(ownerId.trim());
+    }
     if (cleanKind) {
       where.push(`kind = ?`);
       params.push(cleanKind);
@@ -1074,6 +1271,7 @@ export class HistoryStore {
 
   saveStudioAsset(input: {
     id?: string;
+    ownerId?: string;
     name?: string;
     kind?: StudioAssetKind;
     description?: string;
@@ -1084,8 +1282,15 @@ export class HistoryStore {
     tags?: string[];
   }): StudioAssetRecord {
     const now = Date.now();
+    const ownerId = input.ownerId?.trim() || "admin";
     const id = input.id?.trim() || crypto.randomUUID();
-    const existing = this.getStudioAsset(id);
+    const existingRow = this.db
+      .query(`SELECT owner_id FROM studio_assets WHERE id = ?`)
+      .get(id) as { owner_id?: string } | null;
+    if (existingRow && existingRow.owner_id && existingRow.owner_id !== ownerId) {
+      throw new Error("Asset not found");
+    }
+    const existing = this.getStudioAsset(id, ownerId);
     const name = (input.name !== undefined ? input.name : (existing?.name ?? "")).trim().slice(0, 60);
     if (!name) throw new Error("Asset name is required");
     const imageUrl = (input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? "")).trim();
@@ -1114,11 +1319,12 @@ export class HistoryStore {
     this.db
       .query(
         `INSERT OR REPLACE INTO studio_assets
-         (id, name, kind, description, image_url, extra_images_json, voice_id, prompt_snippet, tags_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, owner_id, name, kind, description, image_url, extra_images_json, voice_id, prompt_snippet, tags_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
+        ownerId,
         name,
         kind,
         description,
@@ -1134,32 +1340,44 @@ export class HistoryStore {
     return mapStudioAssetRow(row);
   }
 
-  deleteStudioAsset(id: string): boolean {
-    const res = this.db.query(`DELETE FROM studio_assets WHERE id = ?`).run(id);
+  deleteStudioAsset(id: string, ownerId?: string): boolean {
+    const res = ownerId
+      ? this.db.query(`DELETE FROM studio_assets WHERE id = ? AND owner_id = ?`).run(id, ownerId)
+      : this.db.query(`DELETE FROM studio_assets WHERE id = ?`).run(id);
     return res.changes > 0;
   }
 
-  getProject(id: string): ProjectRecord | null {
+  getProject(id: string, ownerId?: string): ProjectRecord | null {
     const cleanId = id.trim();
     if (!cleanId) return null;
-    const row = this.db.query(`SELECT * FROM studio_projects WHERE id = ?`).get(cleanId) as Record<string, unknown> | null;
+    const row = ownerId
+      ? (this.db.query(`SELECT * FROM studio_projects WHERE id = ? AND owner_id = ?`).get(cleanId, ownerId) as Record<string, unknown> | null)
+      : (this.db.query(`SELECT * FROM studio_projects WHERE id = ?`).get(cleanId) as Record<string, unknown> | null);
     return row ? mapProjectRow(row) : null;
   }
 
-  listProjects(series?: string): ProjectRecord[] {
+  listProjects(series?: string, ownerId?: string): ProjectRecord[] {
     const cleanSeries = series?.trim();
-    const rows = cleanSeries
-      ? (this.db
-          .query(`SELECT * FROM studio_projects WHERE series = ? ORDER BY updated_at DESC LIMIT 100`)
-          .all(cleanSeries) as Record<string, unknown>[])
-      : (this.db
-          .query(`SELECT * FROM studio_projects ORDER BY updated_at DESC LIMIT 100`)
-          .all() as Record<string, unknown>[]);
+    const where: string[] = [];
+    const params: string[] = [];
+    if (ownerId?.trim()) {
+      where.push(`owner_id = ?`);
+      params.push(ownerId.trim());
+    }
+    if (cleanSeries) {
+      where.push(`series = ?`);
+      params.push(cleanSeries);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.db
+      .query(`SELECT * FROM studio_projects ${clause} ORDER BY updated_at DESC LIMIT 100`)
+      .all(...params) as Record<string, unknown>[];
     return rows.map(mapProjectRow);
   }
 
   saveProject(input: {
     id?: string;
+    ownerId?: string;
     name: string;
     series?: string;
     description?: string;
@@ -1168,10 +1386,14 @@ export class HistoryStore {
     shots?: StoryboardShot[];
   }): ProjectRecord {
     const now = Date.now();
+    const ownerId = input.ownerId?.trim() || "admin";
     const id = input.id?.trim() || crypto.randomUUID();
     const existing = this.db
-      .query(`SELECT created_at, series FROM studio_projects WHERE id = ?`)
-      .get(id) as { created_at?: number; series?: string } | null;
+      .query(`SELECT created_at, series, owner_id FROM studio_projects WHERE id = ?`)
+      .get(id) as { created_at?: number; series?: string; owner_id?: string } | null;
+    if (existing && existing.owner_id && existing.owner_id !== ownerId) {
+      throw new Error("Project not found");
+    }
     const name = input.name.trim().slice(0, 80);
     if (!name) throw new Error("Project name is required");
     const series =
@@ -1182,11 +1404,12 @@ export class HistoryStore {
     this.db
       .query(
         `INSERT OR REPLACE INTO studio_projects
-         (id, name, series, description, aspect_ratio, default_model, shots_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, owner_id, name, series, description, aspect_ratio, default_model, shots_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
+        ownerId,
         name,
         series,
         (input.description ?? "").trim().slice(0, 400),
@@ -1200,8 +1423,10 @@ export class HistoryStore {
     return mapProjectRow(row);
   }
 
-  deleteProject(id: string): boolean {
-    const res = this.db.query(`DELETE FROM studio_projects WHERE id = ?`).run(id);
+  deleteProject(id: string, ownerId?: string): boolean {
+    const res = ownerId
+      ? this.db.query(`DELETE FROM studio_projects WHERE id = ? AND owner_id = ?`).run(id, ownerId)
+      : this.db.query(`DELETE FROM studio_projects WHERE id = ?`).run(id);
     return res.changes > 0;
   }
 
@@ -2029,9 +2254,32 @@ function mapProjectRow(r: Record<string, unknown>): ProjectRecord {
   };
 }
 
+export function sanitizeBackendTag(backend: string): string {
+  const raw = String(backend ?? "").trim();
+  if (!raw) return "studio-engine";
+  return raw
+    .replace(/@[a-zA-Z0-9._-]+/g, "")
+    .replace(/remote_ws/gi, "studio-cloud");
+}
+
+export function sanitizeHistoryRecordForPublic(rec: HistoryRecord): HistoryRecord {
+  return {
+    ...rec,
+    workerId: null,
+    backend: sanitizeBackendTag(rec.backend),
+    errorMessage: rec.errorMessage ? sanitizePublicError(rec.errorMessage) : null,
+    items: rec.items.map((it) => ({
+      ...it,
+      workerId: undefined,
+      backend: it.backend ? sanitizeBackendTag(it.backend) : undefined,
+    })),
+  };
+}
+
 function mapRow(r: Record<string, unknown>): HistoryRecord {
   return {
     id: String(r.id),
+    ownerId: String(r.owner_id ?? "admin"),
     parentId: r.parent_id ? String(r.parent_id) : null,
     source: r.source as HistoryRecord["source"],
     model: String(r.model),

@@ -102,6 +102,7 @@ export async function handleImageCutout(
         staticDir: cfg.staticDir,
         dataDir: cfg.dataDir,
         publicBaseUrl: cfg.publicBaseUrl,
+        canAccessStaticFile: cfg.requestScope?.canAccessMedia,
       });
     } catch (e) {
       return errorResponse(e instanceof Error ? e.message : String(e), 400);
@@ -131,6 +132,7 @@ export async function handleImageCutout(
           staticDir: cfg.staticDir,
           dataDir: cfg.dataDir,
           publicBaseUrl: cfg.publicBaseUrl,
+          canAccessStaticFile: cfg.requestScope?.canAccessMedia,
         });
       } catch (e) {
         return errorResponse(e instanceof Error ? e.message : String(e), 400);
@@ -144,6 +146,7 @@ export async function handleImageCutout(
           staticDir: cfg.staticDir,
           dataDir: cfg.dataDir,
           publicBaseUrl: cfg.publicBaseUrl,
+          canAccessStaticFile: cfg.requestScope?.canAccessMedia,
         });
       } catch (e) {
         return errorResponse(e instanceof Error ? e.message : String(e), 400);
@@ -193,11 +196,14 @@ export async function handleImageCutout(
     );
   }
 
+  const ownerId = cfg.requestScope?.ownerId ?? "admin";
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
   const t0 = performance.now();
   const jobId = crypto.randomUUID();
-  const refFiles = history ? history.saveRefBuffers([imageBuffer]) : [];
+  const refFiles = history ? history.saveRefBuffers([imageBuffer], ownerId) : [];
   history?.startJob({
     id: jobId,
+    ownerId,
     source: "cutout",
     model: "birefnet-dynamic",
     backend: "birefnet",
@@ -243,6 +249,7 @@ export async function handleImageCutout(
       const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 10);
       const outFile = `cutout_${Date.now()}_${hash}.${ext}`;
       fs.writeFileSync(path.join(cfg.staticDir, outFile), result.data);
+      cfg.requestScope?.registerMedia?.("static", outFile);
       if (result.thumbData && result.thumbData.byteLength > 0) {
         sharedThumbnailEngine.savePrecomputedThumb(
           cfg.staticDir,
@@ -304,9 +311,11 @@ export async function handleImageCutout(
     "X-Foreground-Ratio": result.foregroundRatio.toFixed(4),
     Vary: "Accept",
     "Access-Control-Allow-Origin": cfg.corsOrigin,
-    "Access-Control-Expose-Headers": "X-Inference-Ms, X-Model, X-Foreground-Ratio, X-Cutout-Worker",
+    "Access-Control-Expose-Headers": isAdmin
+      ? "X-Inference-Ms, X-Model, X-Foreground-Ratio, X-Cutout-Worker"
+      : "X-Inference-Ms, X-Model, X-Foreground-Ratio",
   };
-  if (result.workerId) {
+  if (isAdmin && result.workerId) {
     commonHeaders["X-Cutout-Worker"] = result.workerId;
   }
 

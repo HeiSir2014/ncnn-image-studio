@@ -10,7 +10,7 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
-import { api } from "../api/client";
+import { adminApi } from "../api/adminApi";
 
 export function NodesPage() {
   const qc = useQueryClient();
@@ -21,19 +21,19 @@ export function NodesPage() {
 
   const clusterQuery = useQuery({
     queryKey: ["cluster-workers"],
-    queryFn: () => api.getClusterWorkers(),
+    queryFn: () => adminApi.getClusterWorkers(),
     refetchInterval: 8_000,
   });
 
   const dashboardQuery = useQuery({
     queryKey: ["dashboard", range],
-    queryFn: () => api.getDashboard({ granularity: "day", range }),
+    queryFn: () => adminApi.getDashboard({ granularity: "day", range }),
     enabled: tab === "analytics",
   });
 
   const logsQuery = useQuery({
     queryKey: ["logs-recent", logLevel],
-    queryFn: () => api.getRecentLogs(200, logLevel || undefined),
+    queryFn: () => adminApi.getRecentLogs(200, logLevel || undefined),
     enabled: tab === "logs",
     refetchInterval: tab === "logs" ? 5_000 : false,
   });
@@ -41,7 +41,7 @@ export function NodesPage() {
   const runAction = async (workerId: string, action: "unload" | "drain" | "reconnect", body?: Record<string, unknown>) => {
     setBusyWorker(workerId);
     try {
-      await api.workerAction(workerId, action, body);
+      await adminApi.workerAction(workerId, action, body);
       void qc.invalidateQueries({ queryKey: ["cluster-workers"] });
       void qc.invalidateQueries({ queryKey: ["health"] });
     } finally {
@@ -82,7 +82,7 @@ export function NodesPage() {
 
         <button
           type="button"
-          onClick={() => void api.unloadVram().then(() => void qc.invalidateQueries({ queryKey: ["cluster-workers"] }))}
+          onClick={() => void adminApi.unloadVram().then(() => void qc.invalidateQueries({ queryKey: ["cluster-workers"] }))}
           className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
         >
           <Trash2 className="h-3.5 w-3.5" />

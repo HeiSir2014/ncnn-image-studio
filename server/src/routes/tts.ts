@@ -29,10 +29,28 @@ export interface SavedVoiceRecord {
 
 const SAFE_VOICE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
+function tenantSafeVoiceKey(ownerId: string): string {
+  return crypto.createHash("sha256").update(ownerId, "utf8").digest("hex").slice(0, 16);
+}
+
 function voicesDir(cfg: ServerConfig): string {
-  const dir = path.join(path.dirname(cfg.staticDir), "voices");
+  const ownerId = cfg.requestScope?.ownerId;
+  const dir =
+    ownerId && ownerId !== "admin"
+      ? path.join(path.dirname(cfg.staticDir), "voices", "tenants", tenantSafeVoiceKey(ownerId))
+      : path.join(path.dirname(cfg.staticDir), "voices");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+export function purgeVoicesForOwner(cfg: ServerConfig, ownerId: string): void {
+  if (!ownerId || ownerId === "admin") return;
+  const dir = path.join(path.dirname(cfg.staticDir), "voices", "tenants", tenantSafeVoiceKey(ownerId));
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup error
+  }
 }
 
 function voicesIndexPath(cfg: ServerConfig): string {
@@ -74,6 +92,7 @@ function persistAudioFile(cfg: ServerConfig, data: Buffer, format: TtsAudioForma
   const fileName = `${prefix}_${Date.now()}_${hash}.${ext}`;
   fs.mkdirSync(cfg.staticDir, { recursive: true });
   fs.writeFileSync(path.join(cfg.staticDir, fileName), data);
+  cfg.requestScope?.registerMedia?.("static", fileName);
   return {
     fileName,
     url: `/files/${fileName}`,
@@ -90,6 +109,7 @@ async function runTtsTracked(
   const jobId = crypto.randomUUID();
   history?.startJob({
     id: jobId,
+    ownerId: cfg.requestScope?.ownerId ?? "admin",
     source: "tts",
     model: meta.modelLabel,
     backend: "qwen3-tts",
@@ -209,11 +229,17 @@ async function resolveBinaryOrRefInput(
   const trimmed = rawRef.trim();
   if (trimmed.startsWith("/files/refs/")) {
     const safeName = path.basename(trimmed.slice("/files/refs/".length));
+    if (cfg.requestScope?.canAccessMedia && !cfg.requestScope.canAccessMedia("refs", safeName)) {
+      throw new Error(`Server audio file not found: ${safeName}`);
+    }
     const full = path.join(cfg.staticDir, "refs", safeName);
     if (fs.existsSync(full)) return fs.readFileSync(full);
   }
   if (trimmed.startsWith("/files/")) {
     const safeName = path.basename(trimmed.slice("/files/".length));
+    if (cfg.requestScope?.canAccessMedia && !cfg.requestScope.canAccessMedia("static", safeName)) {
+      throw new Error(`Server audio file not found: ${safeName}`);
+    }
     const full = path.join(cfg.staticDir, safeName);
     if (fs.existsSync(full)) return fs.readFileSync(full);
   }
@@ -224,6 +250,7 @@ async function resolveBinaryOrRefInput(
   return await resolveAudioInputToBuffer(trimmed, {
     staticDir: cfg.staticDir,
     publicBaseUrl: cfg.publicBaseUrl,
+    canAccessStaticFile: cfg.requestScope?.canAccessMedia,
   });
 }
 
@@ -236,15 +263,19 @@ function buildAudioHttpResponse(
   prefix: string,
   extraMeta?: Record<string, unknown>
 ): Response {
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
+  const exposedBackend = isAdmin ? result.backend : "studio-tts";
   const headers: Record<string, string> = {
     "X-Inference-Ms": String(result.inferMs),
     "X-Duration-Ms": String(result.durationMs),
     "X-Sample-Rate": String(result.sampleRate),
-    "X-Tts-Backend": result.backend,
+    "X-Tts-Backend": exposedBackend,
     "Access-Control-Allow-Origin": cfg.corsOrigin,
-    "Access-Control-Expose-Headers": "X-Inference-Ms, X-Duration-Ms, X-Sample-Rate, X-Tts-Backend, X-Tts-Worker",
+    "Access-Control-Expose-Headers": isAdmin
+      ? "X-Inference-Ms, X-Duration-Ms, X-Sample-Rate, X-Tts-Backend, X-Tts-Worker"
+      : "X-Inference-Ms, X-Duration-Ms, X-Sample-Rate, X-Tts-Backend",
   };
-  if (result.workerId) {
+  if (isAdmin && result.workerId) {
     headers["X-Tts-Worker"] = result.workerId;
   }
 
@@ -259,8 +290,8 @@ function buildAudioHttpResponse(
         duration_ms: result.durationMs,
         inference_ms: result.inferMs,
         bytes: result.data.length,
-        backend: result.backend,
-        worker_id: result.workerId ?? "local",
+        backend: exposedBackend,
+        ...(isAdmin ? { worker_id: result.workerId ?? "local" } : {}),
         ...extraMeta,
       },
       200,
@@ -794,11 +825,15 @@ export async function handleExtractEmbedding(
     }
   );
 
-  // Always persist .bin embedding under /files/ for zero-reupload reuse
+  // Always persist .bin embedding under /files/ for zero-reupload reuse (tenant-prefixed to prevent collisions)
+  const isAdmin = cfg.requestScope ? cfg.requestScope.isAdmin : true;
+  const ownerId = cfg.requestScope?.ownerId;
+  const ownerTag = ownerId && ownerId !== "admin" ? `${tenantSafeVoiceKey(ownerId).slice(0, 8)}_` : "";
   const hash = crypto.createHash("sha256").update(result.data).digest("hex").slice(0, 12);
-  const embFileName = voiceId ? `${voiceId}.bin` : `emb_${Date.now()}_${hash}.bin`;
+  const embFileName = voiceId ? `${ownerTag}${voiceId}.bin` : `${ownerTag}emb_${Date.now()}_${hash}.bin`;
   fs.mkdirSync(cfg.staticDir, { recursive: true });
   fs.writeFileSync(path.join(cfg.staticDir, embFileName), result.data);
+  cfg.requestScope?.registerMedia?.("static", embFileName);
 
   let registered: SavedVoiceRecord | null = null;
   if (voiceId) {
@@ -833,7 +868,7 @@ export async function handleExtractEmbedding(
     embedding_url: `/files/${embFileName}`,
     bytes: result.data.length,
     inference_ms: result.inferMs,
-    backend: result.backend,
-    worker_id: result.workerId ?? "local",
+    backend: isAdmin ? result.backend : "studio-tts",
+    ...(isAdmin ? { worker_id: result.workerId ?? "local" } : {}),
   });
 }
