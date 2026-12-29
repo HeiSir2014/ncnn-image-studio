@@ -355,7 +355,7 @@ export function LightboxModal({
       subtitle={`${record.model}${formatRecordDimensionMeta(record) ? ` · ${formatRecordDimensionMeta(record)}` : ""}${record.steps != null && record.steps > 0 ? ` · ${record.steps}步` : ""}${activeSeed ? ` · Seed ${activeSeed}` : ""}`}
       widthClass="w-[min(95vw,1180px)]"
       headerExtra={
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -365,7 +365,7 @@ export function LightboxModal({
                 showToast(r.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
               });
             }}
-            className={`inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs ${
               record.favorite ? "text-rose-500" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             }`}
           >
@@ -391,7 +391,7 @@ export function LightboxModal({
                 }
               }}
               title="生成免登录公开分享页链接（7 天有效，仅公开成品图）"
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
             >
               {sharedCopied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
               {sharedCopied ? "已复制分享页" : sharingLink ? "生成中…" : "分享"}
@@ -406,7 +406,7 @@ export function LightboxModal({
                 showToast("已复制图片唯一链接（可直接喂给 Agent / API）", "ok", 1800);
                 setTimeout(() => setCopiedImageUrl(false), 1200);
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
               {copiedImageUrl ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Link2 className="h-3.5 w-3.5" />}
               {copiedImageUrl ? "已复制" : "复制链接"}
@@ -415,7 +415,7 @@ export function LightboxModal({
           <a
             href={activeUrl}
             download
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
           >
             <Download className="h-3.5 w-3.5" />
             下载
@@ -563,7 +563,7 @@ export function LightboxModal({
             ref={stageBoxRef}
             data-testid="lightbox-stage"
             data-zoom={zoom.toFixed(2)}
-            className={`relative flex h-[44dvh] min-h-[300px] flex-1 select-none items-center justify-center overflow-hidden p-3 sm:h-[52dvh] sm:p-4 lg:h-auto lg:min-h-[460px] ${
+            className={`relative flex h-[46dvh] min-h-[300px] flex-1 select-none items-center justify-center overflow-hidden p-3 sm:h-[52dvh] sm:p-4 lg:h-auto lg:min-h-0 ${
               zoom > 1.01 || pinching || swipePhase === "dragging" ? "touch-none" : "touch-pan-y"
             }`}
             onDoubleClick={(e) => {
@@ -824,7 +824,7 @@ export function LightboxModal({
                         : 1,
                   cursor: zoom > 1.01 ? (dragging ? "grabbing" : "grab") : "zoom-in",
                 }}
-                className={`max-h-[64dvh] max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl will-change-transform ${
+                className={`max-h-full max-w-full rounded-lg border border-[var(--border-hairline)] object-contain shadow-2xl will-change-transform ${
                   dragging ||
                   pinching ||
                   swipePhase === "dragging" ||

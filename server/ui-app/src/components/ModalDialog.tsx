@@ -78,18 +78,34 @@ export function ModalDialog({
         pointerDownOnBackdrop.current = false;
       }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-3">
-        <div className="min-w-0">
-          <h2 id={titleId} className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
-          {subtitle && <p className="truncate text-xs text-[var(--ink-secondary)]">{subtitle}</p>}
+      <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3">
+        <div className="flex min-w-0 items-center justify-between gap-2.5 sm:flex-1">
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="truncate text-sm font-semibold text-[var(--ink-primary)]">{title}</h2>
+            {subtitle && <p className="truncate text-xs text-[var(--ink-secondary)]">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={() => ref.current?.close()}
+            aria-label="关闭弹窗"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div
+          className={`flex shrink-0 items-center gap-2 ${
+            headerExtra
+              ? "no-scrollbar max-w-full overflow-x-auto pb-0.5 sm:overflow-visible sm:pb-0"
+              : "hidden sm:flex"
+          }`}
+        >
           {headerExtra}
           <button
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="关闭弹窗"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:h-8 sm:w-8"
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:inline-flex"
           >
             <X className="h-4 w-4" />
           </button>
