@@ -19,7 +19,7 @@
   <title>{{BRAND_NAME}} — {{BRAND_TAGLINE}}</title>
   <meta
     name="description"
-    content="{{BRAND_NAME}}：免登录免费体验的视觉创作平台，一站式完成图像、海报、摄影大片与音画短片创作。"
+    content="{{BRAND_NAME}}：免登录免费体验的视觉创作平台，一站式完成品牌平面、海报、摄影大片与音画短片创作。"
   />
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <link rel="preload" as="image" href="/showcase/land_05_cinema_train.webp" fetchpriority="high" />
@@ -33,7 +33,7 @@
       --bg-surface: light-dark(#f6f7f9, #171a21);
       --bg-elevated: light-dark(#ffffff, #1d212b);
       --bg-hover: light-dark(#eef1f5, #242936);
-      --bg-topbar: light-dark(rgba(255, 255, 255, 0.9), rgba(9, 10, 13, 0.88));
+      --bg-topbar: light-dark(rgba(255, 255, 255, 0.92), rgba(9, 10, 13, 0.88));
       --bg-code: light-dark(#f6f7f9, #0e1015);
 
       --border-hairline: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.085));
@@ -48,9 +48,8 @@
       --cta-bg-hover: light-dark(#242830, #ffffff);
       --cta-ink: light-dark(#ffffff, #090a0d);
 
-      --accent: light-dark(#2563eb, #3b82f6);
-      --accent-hover: light-dark(#1d4ed8, #60a5fa);
-      --accent-ink: #ffffff;
+      --accent: light-dark(#2563eb, #60a5fa);
+      --accent-hover: light-dark(#1d4ed8, #93c5fd);
       --accent-soft: light-dark(rgba(37, 99, 235, 0.085), rgba(59, 130, 246, 0.16));
       --accent-border: light-dark(rgba(37, 99, 235, 0.25), rgba(59, 130, 246, 0.42));
 
@@ -58,15 +57,14 @@
       --ok-soft: light-dark(rgba(5, 150, 105, 0.1), rgba(16, 185, 129, 0.16));
 
       --shadow-prompt: light-dark(0 8px 28px rgba(15, 23, 42, 0.075), 0 12px 36px rgba(0, 0, 0, 0.45));
-      --shadow-card: light-dark(0 2px 10px rgba(15, 23, 42, 0.035), 0 6px 20px rgba(0, 0, 0, 0.25));
       --shadow-control: light-dark(0 1px 2px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(0, 0, 0, 0.35));
       --shadow-lg: light-dark(0 24px 64px rgba(15, 23, 42, 0.18), 0 24px 64px rgba(0, 0, 0, 0.65));
 
-      --radius-sm: 10px;
-      --radius-md: 14px;
+      --radius-sm: 8px;
+      --radius-md: 12px;
       --radius-lg: 20px;
       --max-w: 1360px;
-      --reading-w: 720px;
+      --reading-w: 680px;
 
       &:has(> head > meta[name="color-scheme"][content="dark"]) {
         color-scheme: dark;
@@ -153,7 +151,7 @@
       outline-offset: 2px;
     }
 
-    /* Sticky Minimal Single-Row Header (MidLibrary / Midjourney utility density) */
+    /* Sticky Minimal Single-Row Header */
     .topbar {
       position: sticky;
       top: 0;
@@ -267,10 +265,6 @@
       background-color: var(--bg-surface);
     }
 
-    .btn-ghost:active {
-      transform: scale(0.98);
-    }
-
     .btn-primary {
       display: inline-flex;
       align-items: center;
@@ -295,15 +289,11 @@
       background-color: var(--cta-bg-hover);
     }
 
-    .btn-primary:active {
-      transform: scale(0.98);
-    }
-
-    /* Compact Visual-First Hero Bar (Midjourney / MidLibrary Two-Measure Rhythm) */
+    /* Compact Visual-First Hero Bar */
     .hero-deck {
       max-width: var(--max-w);
       margin: 0 auto;
-      padding: 28px 20px 16px;
+      padding: 26px 20px 14px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -320,16 +310,15 @@
     }
 
     .hero-sub {
-      margin: 8px 0 0;
+      margin: 7px 0 0;
       max-width: 520px;
       font-size: clamp(0.8125rem, 0.78rem + 0.25vw, 0.9375rem);
       color: var(--ink-secondary);
       line-height: 1.5;
     }
 
-    /* Single-Row Compact Prompt Pill Bar */
     .prompt-bar {
-      margin-top: 18px;
+      margin-top: 16px;
       width: 100%;
       max-width: var(--reading-w);
       display: flex;
@@ -387,7 +376,6 @@
       line-height: 1.2;
       white-space: nowrap;
       cursor: pointer;
-      transition: background-color 0.14s ease, color 0.14s ease;
     }
 
     .mode-pill[aria-pressed="true"] {
@@ -409,22 +397,17 @@
       white-space: nowrap;
       flex-shrink: 0;
       cursor: pointer;
-      transition: background-color 0.14s ease, transform 0.11s ease;
     }
 
     .prompt-submit:hover {
       background-color: var(--cta-bg-hover);
     }
 
-    .prompt-submit:active {
-      transform: scale(0.97);
-    }
-
     /* MidLibrary-Style Inline Text Filter Bar with Tabular Counts */
     .gallery-section {
       max-width: var(--max-w);
       margin: 0 auto;
-      padding: 8px 20px 56px;
+      padding: 6px 20px 52px;
     }
 
     .filter-strip {
@@ -450,7 +433,6 @@
     }
 
     .filter-tab {
-      position: relative;
       display: inline-flex;
       align-items: baseline;
       gap: 5px;
@@ -464,7 +446,6 @@
       white-space: nowrap;
       flex-shrink: 0;
       cursor: pointer;
-      transition: color 0.14s ease, border-color 0.14s ease;
     }
 
     .filter-tab:hover {
@@ -496,19 +477,18 @@
       flex-shrink: 0;
     }
 
-    /* Midjourney Edge-to-Edge Tight-Gutter Borderless Masonry */
+    /* Zero-Overlay Masonry Artwork Grid + MidLibrary Prompt-as-Caption Below Image */
     .masonry {
       columns: 4;
-      column-gap: 10px;
+      column-gap: 12px;
     }
 
     .shot-card {
       break-inside: avoid;
-      margin-bottom: 10px;
-      position: relative;
-      border-radius: 10px;
-      overflow: hidden;
-      background-color: var(--bg-surface);
+      margin-bottom: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
       cursor: pointer;
     }
 
@@ -520,6 +500,9 @@
       position: relative;
       display: block;
       width: 100%;
+      border-radius: 6px;
+      overflow: hidden;
+      background-color: var(--bg-surface);
     }
 
     .shot-media img {
@@ -533,172 +516,231 @@
       transform: scale(1.02);
     }
 
-    .shot-overlay {
-      position: absolute;
-      inset: 0;
+    .shot-caption {
       display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      padding: 12px;
-      background: linear-gradient(
-        to bottom,
-        rgba(9, 10, 13, 0) 48%,
-        rgba(9, 10, 13, 0.82) 100%
-      );
-      opacity: 0;
-      transition: opacity 0.18s ease;
-    }
-
-    .shot-card:hover .shot-overlay,
-    .shot-card:focus-within .shot-overlay {
-      opacity: 1;
-    }
-
-    .shot-foot {
-      display: flex;
-      align-items: flex-end;
+      align-items: baseline;
       justify-content: space-between;
       gap: 8px;
-    }
-
-    .shot-meta {
-      min-width: 0;
+      padding: 0 2px;
     }
 
     .shot-title {
       margin: 0;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
-      color: #ffffff;
+      color: var(--ink-primary);
       line-height: 1.35;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      transition: color 0.14s ease;
     }
 
-    .shot-style {
-      display: block;
-      margin-top: 2px;
-      font-size: 11px;
-      color: rgba(255, 255, 255, 0.72);
+    .shot-card:hover .shot-title {
+      color: var(--accent);
     }
 
-    .shot-remix {
+    .shot-remix-link {
       flex-shrink: 0;
-      padding: 5px 11px;
-      border-radius: 999px;
-      border: 0;
-      background-color: rgba(255, 255, 255, 0.94);
-      color: #0f172a;
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.2;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--accent);
       white-space: nowrap;
-      cursor: pointer;
     }
 
-    .shot-remix:hover {
-      background-color: #ffffff;
+    .shot-remix-link:hover {
+      text-decoration: underline;
     }
 
-    /* Quiet Below-the-Fold Sections */
+    /* Dual-Measure Editorial Sections (Narrow 680px Reading Intro + Wide 1360px Visual Grids) */
     .section {
       max-width: var(--max-w);
       margin: 0 auto;
-      padding: 52px 20px;
+      padding: 56px 20px;
       border-top: 1px solid var(--border-hairline);
     }
 
     .deferred-section {
       content-visibility: auto;
-      contain-intrinsic-size: auto none auto 420px;
+      contain-intrinsic-size: auto none auto 480px;
     }
 
-    .section-head {
+    .editorial-head {
       max-width: var(--reading-w);
-      margin-bottom: 24px;
+      margin: 0 auto 28px;
+      text-align: left;
     }
 
     .section-title {
       margin: 0;
-      font-size: clamp(1.25rem, 1.05rem + 1vw, 1.75rem);
-      font-weight: 650;
+      font-size: clamp(1.25rem, 1.05rem + 1vw, 1.8rem);
+      font-weight: 700;
       letter-spacing: -0.025em;
-      line-height: 1.25;
+      line-height: 1.24;
+      color: var(--ink-primary);
     }
 
     .section-sub {
-      margin: 6px 0 0;
+      margin: 8px 0 0;
       color: var(--ink-secondary);
       font-size: 14px;
+      line-height: 1.65;
     }
 
-    .workshop-grid {
+    /* MidLibrary 4-Up Same-Subject Style Matrix (4 cols Desktop / 2 cols Mobile) */
+    .matrix-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
+      column-gap: 10px;
+      row-gap: 24px;
     }
 
-    .workshop-item {
+    .figure-card {
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 18px;
-      border-radius: var(--radius-md);
-      background-color: var(--bg-panel);
-      border: 1px solid var(--border-hairline);
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+      gap: 8px;
+      min-width: 0;
     }
 
-    .workshop-item:hover {
-      border-color: var(--border-strong);
+    .figure-media {
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 6px;
+      overflow: hidden;
       background-color: var(--bg-surface);
+      cursor: pointer;
     }
 
-    .workshop-head {
+    .figure-media img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.35s ease;
+    }
+
+    .figure-card:hover .figure-media img {
+      transform: scale(1.025);
+    }
+
+    .figure-meta {
       display: flex;
-      align-items: center;
+      flex-direction: column;
+      gap: 4px;
+      padding: 0 2px;
+    }
+
+    .figure-head {
+      display: flex;
+      align-items: baseline;
       justify-content: space-between;
       gap: 8px;
     }
 
-    .workshop-name {
-      margin: 0;
-      font-size: 14px;
+    .figure-name {
+      font-size: 13px;
       font-weight: 600;
       color: var(--ink-primary);
     }
 
-    .cost-tag {
-      padding: 2px 8px;
-      border-radius: 999px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-hairline);
+    .prompt-caption-btn {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
       color: var(--ink-secondary);
-      font-size: 11px;
-      font-weight: 500;
-      white-space: nowrap;
-      flex-shrink: 0;
+      cursor: pointer;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      transition: color 0.14s ease;
     }
 
-    .cost-tag.free {
-      background-color: var(--ok-soft);
-      border-color: transparent;
-      color: var(--ok);
-    }
-
-    .workshop-desc {
-      margin: 6px 0 0;
-      color: var(--ink-secondary);
-      font-size: 12.5px;
-      line-height: 1.55;
-    }
-
-    .workshop-go {
-      font-size: 12px;
-      font-weight: 600;
+    .prompt-caption-btn:hover {
       color: var(--accent);
+    }
+
+    /* 3-Step Visual Workflow Progression Strip (MidLibrary Sequential Study) */
+    .workflow-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      column-gap: 12px;
+      row-gap: 24px;
+    }
+
+    .step-badge {
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-right: 6px;
+    }
+
+    .workflow-desc {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    /* Ultra-Compact Tool Directory Strip Below Visual Workflow */
+    .tool-strip {
+      margin-top: 32px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tool-strip-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .tool-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tool-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-panel);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+    }
+
+    .tool-chip:hover {
+      border-color: var(--accent-border);
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .tool-chip-meta {
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-weight: 400;
     }
 
     /* Compact Dual Access & Developer Band */
@@ -722,7 +764,7 @@
 
     .access-panel h3 {
       margin: 0 0 6px;
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 650;
       letter-spacing: -0.02em;
     }
@@ -896,7 +938,7 @@
       max-width: 100%;
       max-height: 70vh;
       max-height: 70dvh;
-      border-radius: 10px;
+      border-radius: 8px;
       object-fit: contain;
     }
 
@@ -912,6 +954,17 @@
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+    }
+
+    .cost-tag {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
     }
 
     .dialog-prompt {
@@ -977,7 +1030,7 @@
       .masonry {
         columns: 3;
       }
-      .workshop-grid {
+      .matrix-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
@@ -987,6 +1040,7 @@
       .filter-hint {
         display: none;
       }
+      .workflow-grid,
       .dual-grid {
         grid-template-columns: 1fr;
       }
@@ -999,7 +1053,7 @@
       }
     }
 
-    /* Mobile First-Screen Optimization: Ultra-Compact Header + Immediate 2-Column Visual Gallery */
+    /* Mobile First-Screen Optimization: Compact Header + Immediate 2-Column Zero-Overlay Artwork */
     @media (max-width: 640px) {
       .topbar-inner {
         padding: 8px 12px;
@@ -1033,7 +1087,7 @@
         font-size: 12.5px;
       }
       .gallery-section {
-        padding: 2px 8px 40px;
+        padding: 2px 8px 36px;
       }
       .filter-strip {
         margin: 0 4px 10px;
@@ -1050,17 +1104,29 @@
         column-gap: 8px;
       }
       .shot-card {
-        margin-bottom: 8px;
-        border-radius: 8px;
+        margin-bottom: 14px;
+        gap: 5px;
       }
-      .shot-overlay {
+      .shot-media {
+        border-radius: 6px;
+      }
+      .shot-title {
+        font-size: 11.5px;
+      }
+      .shot-remix-link {
         display: none;
       }
       .section {
-        padding: 36px 14px;
+        padding: 36px 12px;
       }
-      .workshop-grid {
+      .matrix-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 8px;
+        row-gap: 18px;
+      }
+      .workflow-grid {
         grid-template-columns: 1fr;
+        row-gap: 20px;
       }
       .access-panel {
         padding: 18px;
@@ -1094,9 +1160,9 @@
       </a>
       <nav class="nav-links" aria-label="主导航">
         <a href="#showcase">灵感画廊</a>
-        <a href="#workshops">创作工具</a>
+        <a href="#style-matrix">风格对比</a>
+        <a href="#workflow-strip">创作流程</a>
         <a href="#trial">开放接口</a>
-        <a href="/docs">文档</a>
       </nav>
       <div class="nav-actions">
         <button
@@ -1136,7 +1202,7 @@
     <!-- Compact Visual-First Hero Bar -->
     <section class="hero-deck">
       <h1 class="hero-title">把想象，拍成作品</h1>
-      <p class="hero-sub">免登录免费体验，图像、海报与电影短片一站创作。</p>
+      <p class="hero-sub">免登录免费体验，品牌平面、摄影大片与电影短片一站创作。</p>
 
       <form class="prompt-bar" id="hero-composer">
         <label for="hero-prompt" class="sr-only">输入创作灵感</label>
@@ -1155,116 +1221,54 @@
       </form>
     </section>
 
-    <!-- Primary First-Screen Masonry Gallery (Midjourney + MidLibrary Style Taxonomy) -->
+    <!-- Primary First-Screen Zero-Overlay Masonry Gallery -->
     <section class="gallery-section" id="showcase" aria-label="灵感样图画廊">
       <div class="filter-strip">
         <div class="filter-tabs" role="group" aria-label="按视觉风格筛选" id="filter-tabs"></div>
-        <span class="filter-hint">点击任意画面查看提示词或一键做同款</span>
+        <span class="filter-hint">点击画面看提示词 · 点标题右侧一键做同款</span>
       </div>
       <div class="masonry" id="showcase-grid"></div>
     </section>
 
-    <!-- Below-the-Fold Creative Tools -->
-    <section class="section deferred-section" id="workshops">
-      <div class="section-head">
-        <h2 class="section-title">全链路创作工具</h2>
-        <p class="section-sub">打开浏览器即可免费体验全部模块，每日 30 点算力与 300 次 AI 提示词润色，失败自动退回。</p>
+    <!-- MidLibrary Signature Pattern: Same-Subject 4-Up Style Matrix -->
+    <section class="section deferred-section" id="style-matrix" aria-labelledby="matrix-heading">
+      <div class="editorial-head">
+        <h2 class="section-title" id="matrix-heading">同一主题，四种品牌视觉语言</h2>
+        <p class="section-sub">
+          以独立烘焙咖啡品牌「SOLIS」为例：保留同一创作目标，仅替换视觉风格词即可获得 4 套完整方向。点击任意方案下方提示词，直接带参数进入工作台二次创作。
+        </p>
       </div>
+      <div class="matrix-grid" id="style-matrix-grid"></div>
+    </section>
 
-      <div class="workshop-grid">
-        <a class="workshop-item" href="/workbench" data-track-cta="workshop_workbench">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">图像与多图编辑</h3>
-              <span class="cost-tag">1 点 / 次</span>
-            </div>
-            <p class="workshop-desc">自然语言生图、参考图融合换景、风格迁移与 2x 超清精修。</p>
-          </div>
-          <span class="workshop-go">开始生图</span>
-        </a>
+    <!-- MidLibrary Sequential Pattern: 3-Step Visual Workflow Strip + Compact Tool Bar -->
+    <section class="section deferred-section" id="workflow-strip" aria-labelledby="workflow-heading">
+      <div class="editorial-head">
+        <h2 class="section-title" id="workflow-heading">从一句话到品牌落地的 3 步视觉流</h2>
+        <p class="section-sub">
+          不止单张出图——生成主标志后，直接将其作为参考图延展至实体包装与真实场景 Mockup，全程保持品牌基因高度一致。
+        </p>
+      </div>
+      <div class="workflow-grid" id="workflow-steps-grid"></div>
 
-        <a class="workshop-item" href="/video" data-track-cta="workshop_video">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">音画视频创作</h3>
-              <span class="cost-tag">6 点 / 条</span>
-            </div>
-            <p class="workshop-desc">文生视频、首尾帧运镜与角色驱动，原生同步生成对白与音效。</p>
-          </div>
-          <span class="workshop-go">生成短片</span>
-        </a>
-
-        <a class="workshop-item" href="/storyboard" data-track-cta="workshop_storyboard">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">分镜导演画布</h3>
-              <span class="cost-tag">按次计点</span>
-            </div>
-            <p class="workshop-desc">将故事拆解为连续分镜，串联角色锚点、配音与镜头出片。</p>
-          </div>
-          <span class="workshop-go">打开分镜</span>
-        </a>
-
-        <a class="workshop-item" href="/cutout" data-track-cta="workshop_cutout">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">智能发丝抠图</h3>
-              <span class="cost-tag free">本地免费</span>
-            </div>
-            <p class="workshop-desc">浏览器本地完成高精度透明抠图，零算力消耗即刻导出 PNG。</p>
-          </div>
-          <span class="workshop-go">立即抠图</span>
-        </a>
-
-        <a class="workshop-item" href="/assets" data-track-cta="workshop_assets">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">角色与场景库</h3>
-              <span class="cost-tag free">私密隔离</span>
-            </div>
-            <p class="workshop-desc">沉淀专属 @角色 与场景参考，跨镜头保持人物与画风一致。</p>
-          </div>
-          <span class="workshop-go">管理资产</span>
-        </a>
-
-        <a class="workshop-item" href="/faces" data-track-cta="workshop_faces">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">人脸一致性库</h3>
-              <span class="cost-tag free">私密隔离</span>
-            </div>
-            <p class="workshop-desc">多角度特征注册与相似度校验，试用数据到期自动彻底清除。</p>
-          </div>
-          <span class="workshop-go">打开人脸库</span>
-        </a>
-
-        <a class="workshop-item" href="/tts" data-track-cta="workshop_tts">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">情感配音工坊</h3>
-              <span class="cost-tag">1 点 / 次</span>
-            </div>
-            <p class="workshop-desc">自然语调合成与零样本音色克隆，一键为分镜与短片配音。</p>
-          </div>
-          <span class="workshop-go">合成语音</span>
-        </a>
-
-        <a class="workshop-item" href="/3dbox" data-track-cta="workshop_3dbox">
-          <div>
-            <div class="workshop-head">
-              <h3 class="workshop-name">3D 构图白模舞台</h3>
-              <span class="cost-tag free">免费使用</span>
-            </div>
-            <p class="workshop-desc">摆好机位与空间景深，一键直连生图工作台精准锁构图。</p>
-          </div>
-          <span class="workshop-go">打开舞台</span>
-        </a>
+      <div class="tool-strip">
+        <span class="tool-strip-label">全部免登录开放工坊（每日 30 点免费算力 · 300 次润色）：</span>
+        <div class="tool-links">
+          <a class="tool-chip" href="/workbench" data-track-cta="tool_workbench">生图与编辑 <span class="tool-chip-meta">1 点</span></a>
+          <a class="tool-chip" href="/video" data-track-cta="tool_video">音画视频 <span class="tool-chip-meta">6 点</span></a>
+          <a class="tool-chip" href="/storyboard" data-track-cta="tool_storyboard">分镜导演</a>
+          <a class="tool-chip" href="/cutout" data-track-cta="tool_cutout">发丝抠图 <span class="tool-chip-meta">免费</span></a>
+          <a class="tool-chip" href="/assets" data-track-cta="tool_assets">角色资产库</a>
+          <a class="tool-chip" href="/faces" data-track-cta="tool_faces">人脸库</a>
+          <a class="tool-chip" href="/tts" data-track-cta="tool_tts">情感配音 <span class="tool-chip-meta">1 点</span></a>
+          <a class="tool-chip" href="/3dbox" data-track-cta="tool_3dbox">3D 白模舞台</a>
+        </div>
       </div>
     </section>
 
     <!-- Quiet Trial & Developer / Agent Section -->
     <section class="section deferred-section" id="trial">
-      <div class="section-head">
+      <div class="editorial-head">
         <h2 class="section-title">免费体验与开放接口</h2>
         <p class="section-sub">打开即用无需注册；也支持 AI Agent 与开发者通过标准 OpenAI 协议直接调用。</p>
       </div>
@@ -1519,15 +1523,16 @@ POST /v1/images/generations</pre>
 
       var STYLE_CATEGORIES = [
         { id: "all", label: "全部" },
-        { id: "cinema", label: "电影剧照" },
+        { id: "brand", label: "品牌与包装" },
         { id: "poster", label: "海报排版" },
+        { id: "cinema", label: "电影剧照" },
         { id: "portrait", label: "人像写实" },
         { id: "product", label: "产品静物" },
         { id: "architecture", label: "建筑空间" },
         { id: "illustration", label: "动画插画" }
       ];
 
-      // Interleaved aspect ratios (3:4, 16:9, 1:1) for balanced visual rhythm across 4-col desktop & 2-col mobile masonry
+      // 18 Curated Artworks with balanced aspect-ratio cadence (3:4, 16:9, 1:1)
       var SHOWCASE_ITEMS = [
         {
           id: "land_05",
@@ -1540,6 +1545,18 @@ POST /v1/images/generations</pre>
           width: 1344,
           height: 768,
           prompt: "Poetic Japanese coastal cinema film still on 35mm anamorphic lens, warm late-afternoon golden sunlight streaming obliquely through tall windows of a quiet vintage wooden seaside train carriage traveling along the sparkling azure Pacific Ocean, soft sea breeze lifting a sheer white linen curtain, olive velvet seats glowing in warm sunbeams"
+        },
+        {
+          id: "gd_pkg_craft",
+          category: "brand",
+          styleLabel: "品牌与包装",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "YUZU NO.7 气泡茶罐",
+          src: "/showcase/gd_pkg_craft.webp",
+          width: 896,
+          height: 1152,
+          prompt: "Contemporary tactile beverage packaging design studio photography, two sleek matte ivory aluminum sparkling yuzu tea cans standing at slight angles on cool pale limestone, vibrant risograph-printed citrus yellow and cobalt blue botanical wrap labels with crisp bold grotesk typography 'YUZU NO.7', fresh condensation droplets, bright architectural daylight"
         },
         {
           id: "land_11",
@@ -1576,6 +1593,18 @@ POST /v1/images/generations</pre>
           width: 1344,
           height: 756,
           prompt: "Atmospheric 35mm anamorphic night cinema film still, quiet rain-slicked East Asian cobblestone backstreet at dusk, warm amber tungsten glow spilling from a small wooden lantern eatery doorway contrasting with cool misty teal-blue rain reflections shimmering on wet asphalt, gentle steam rising, Kodak Vision3 500T film grain"
+        },
+        {
+          id: "gd_stickers_sheet",
+          category: "brand",
+          styleLabel: "贴纸与图标",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "瑞士风模切贴纸套组",
+          src: "/showcase/gd_stickers_sheet.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Swiss modernist flat-vector die-cut graphic sticker sheet arranged neatly in a 3x3 grid on warm light-gray desk mat, 9 cohesive bold-white-border die-cut stickers in vermilion red, cobalt blue, ochre yellow and ink black depicting a pour-over coffee kettle, vinyl record, analog camera, croissant, tulip, star, sun, ceramic mug and typography badge 'CREATE', crisp tactile matte vinyl print aesthetic"
         },
         {
           id: "land_03",
@@ -1723,6 +1752,101 @@ POST /v1/images/generations</pre>
         }
       ];
 
+      // MidLibrary 4-Up Same-Subject Brand Identity Matrix ("SOLIS")
+      var STYLE_MATRIX_ITEMS = [
+        {
+          id: "gd_logo_woodcut",
+          styleLabel: "木刻版画极简",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "木刻版画标",
+          shortPrompt: "woodcut linocut ink logo 'SOLIS', wheat & rising sun on cotton paper",
+          src: "/showcase/gd_logo_woodcut.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Minimalist artisanal woodcut linocut ink logo design centered on warm off-white cotton paper, bold hand-carved black ink rising sun and golden wheat stalk emblem inside a crisp circle, clean bold geometric uppercase wordmark 'SOLIS' underneath, Midjourney graphic design style, flat 2D print clarity, generous negative space"
+        },
+        {
+          id: "gd_logo_swiss",
+          styleLabel: "瑞士现代几何",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "瑞士几何标",
+          shortPrompt: "Swiss modernist red semi-circle & black grid emblem 'SOLIS ROASTERY'",
+          src: "/showcase/gd_logo_swiss.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic"
+        },
+        {
+          id: "gd_logo_folk",
+          styleLabel: "北欧复古插画",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "复古插画标",
+          shortPrompt: "Scandinavian folk flat-vector terracotta sun & botanical emblem 'SOLIS'",
+          src: "/showcase/gd_logo_folk.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Mid-century Scandinavian folk illustration flat vector bakery emblem logo centered on warm ivory textured paper, stylized terracotta sun, deep forest green botanical leaves and golden crescent bread motif arranged symmetrically, warm retro serif lettering 'SOLIS' integrated below, crisp screen-print graphic design aesthetic"
+        },
+        {
+          id: "gd_logo_mono",
+          styleLabel: "极简高定压纹",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "极简压纹标",
+          shortPrompt: "luxury blind-debossed obsidian monogram 'S' & 'SOLIS' on alabaster card",
+          src: "/showcase/gd_logo_mono.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Ultra-minimalist luxury editorial brand identity stationery card photographed flat-lay from straight above, heavy matte obsidian-black architectural monogram 'S' and razor-clean spaced sans-serif wordmark 'SOLIS' blind-debossed on tactile warm alabaster cotton card stock, soft diagonal studio window shadow, refined graphic design presentation"
+        }
+      ];
+
+      // MidLibrary 3-Step Visual Workflow Progression (Real Reference-Image Edits!)
+      var WORKFLOW_STEPS = [
+        {
+          step: "01",
+          id: "gd_logo_swiss",
+          title: "一句话定品牌主标",
+          desc: "先用文本生成干净的 2D 瑞士风平面主标，锁定几何图形与字体语言。",
+          styleLabel: "文生图定调",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          src: "/showcase/gd_logo_swiss.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic"
+        },
+        {
+          step: "02",
+          id: "wf_02_packaging_edit",
+          title: "参考图延展实体包装",
+          desc: "把步骤 01 的标志作为 <image1> 参考图，直接延展到咖啡豆罐与挂耳礼盒。",
+          styleLabel: "参考图编辑",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1 Edit",
+          src: "/showcase/wf_02_packaging_edit.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "商业包装设计摄影实拍，将 <image1> 中的红色几何半圆太阳与黑色条纹瑞士风「SOLIS ROASTERY」品牌标志完整清晰地印制在一个哑光米白色圆柱形精品咖啡豆铁罐和旁边的牛皮纸挂耳咖啡礼盒正面，置于浅色洞石台面，清晨柔和自然侧光与细腻纸盒阴影，中画幅商业静物摄影质感"
+        },
+        {
+          step: "03",
+          id: "wf_03_mockup_edit",
+          title: "一键落地实景 Mockup",
+          desc: "继续锁定同一品牌视觉，瞬间生成帆布托特包与外带杯的真实咖啡馆实景样机。",
+          styleLabel: "实景样机",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1 Edit",
+          src: "/showcase/wf_03_mockup_edit.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "真实品牌视觉样机 Mockup 商业摄影，将 <image1> 中的红黑瑞士风「SOLIS ROASTERY」品牌视觉精准印制在米白厚磅帆布托特包与哑光白外带咖啡纸杯上，自然摆放在阳光明媚的极简水泥与浅橡木咖啡馆窗边台面上，真实织物褶皱与柔和日光投影，杂志级品牌视觉落地实拍"
+        }
+      ];
+
       function inferAspectRatio(w, h) {
         if (!w || !h) return "3:4";
         var target = w / h;
@@ -1787,6 +1911,8 @@ POST /v1/images/generations</pre>
       });
 
       var grid = document.getElementById("showcase-grid");
+      var matrixGrid = document.getElementById("style-matrix-grid");
+      var workflowGrid = document.getElementById("workflow-steps-grid");
       var filterTabsEl = document.getElementById("filter-tabs");
       var dialog = document.getElementById("shot-dialog");
       var dialogTitle = document.getElementById("shot-dialog-title");
@@ -1932,7 +2058,7 @@ POST /v1/images/generations</pre>
           resolution: "1K",
           remix: true
         });
-        track("showcase_open", { model: item.modelId, meta: { item_id: item.id, category: item.category } });
+        track("showcase_open", { model: item.modelId, meta: { item_id: item.id, category: item.category || "graphic" } });
         if (!dialog.open) dialog.showModal();
       }
 
@@ -1960,7 +2086,7 @@ POST /v1/images/generations</pre>
         filterTabsEl.appendChild(btn);
       });
 
-      // Render borderless masonry cards with LCP priority on top 2 images only
+      // Render zero-overlay masonry cards with clean below-image title + one-click remix link
       SHOWCASE_ITEMS.forEach(function (item, idx) {
         var card = document.createElement("article");
         card.className = "shot-card";
@@ -1976,19 +2102,14 @@ POST /v1/images/generations</pre>
         card.innerHTML =
           '<div class="shot-media" style="aspect-ratio:' + item.width + "/" + item.height + ';">' +
           '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '"' + priorityAttr + ' decoding="async" />' +
-          '<div class="shot-overlay">' +
-          '<div class="shot-foot">' +
-          '<div class="shot-meta">' +
+          "</div>" +
+          '<div class="shot-caption">' +
           '<p class="shot-title">' + item.title + "</p>" +
-          '<span class="shot-style">' + item.styleLabel + "</span>" +
-          "</div>" +
-          '<a class="shot-remix" href="' + remixUrl + '">做同款</a>' +
-          "</div>" +
-          "</div>" +
+          '<a class="shot-remix-link" href="' + remixUrl + '">做同款</a>' +
           "</div>";
 
         card.addEventListener("click", function (ev) {
-          if (ev.target && ev.target.closest && ev.target.closest(".shot-remix")) {
+          if (ev.target && ev.target.closest && ev.target.closest(".shot-remix-link")) {
             track("showcase_remix_click", { model: item.modelId, meta: { item_id: item.id } });
             return;
           }
@@ -2001,6 +2122,67 @@ POST /v1/images/generations</pre>
           }
         });
         grid.appendChild(card);
+      });
+
+      // Render MidLibrary 4-Up Same-Subject Brand Style Matrix with clickable Prompt-as-Caption
+      STYLE_MATRIX_ITEMS.forEach(function (item) {
+        var fig = document.createElement("figure");
+        fig.className = "figure-card";
+        fig.style.margin = "0";
+        var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench", {
+          aspect: "1:1",
+          resolution: "1K",
+          remix: true
+        });
+        fig.innerHTML =
+          '<div class="figure-media" tabindex="0">' +
+          '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '" loading="lazy" decoding="async" />' +
+          "</div>" +
+          '<figcaption class="figure-meta">' +
+          '<div class="figure-head">' +
+          '<span class="figure-name">' + item.styleLabel + "</span>" +
+          '<a class="shot-remix-link" href="' + remixUrl + '">做同款</a>' +
+          "</div>" +
+          '<button type="button" class="prompt-caption-btn" title="点击查看完整提示词并做同款">' + item.shortPrompt + "</button>" +
+          "</figcaption>";
+
+        var mediaEl = fig.querySelector(".figure-media");
+        var promptBtn = fig.querySelector(".prompt-caption-btn");
+        var openFn = function () { openShotDialog(item); };
+        mediaEl.addEventListener("click", openFn);
+        mediaEl.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openFn(); }
+        });
+        promptBtn.addEventListener("click", openFn);
+        fig.querySelector(".shot-remix-link").addEventListener("click", function () {
+          track("showcase_remix_click", { model: item.modelId, meta: { item_id: item.id } });
+        });
+        matrixGrid.appendChild(fig);
+      });
+
+      // Render 3-Step Visual Workflow Progression Strip
+      WORKFLOW_STEPS.forEach(function (st) {
+        var fig = document.createElement("figure");
+        fig.className = "figure-card";
+        fig.style.margin = "0";
+        fig.innerHTML =
+          '<div class="figure-media" tabindex="0">' +
+          '<img src="' + st.src + '" alt="' + st.title + '" width="' + st.width + '" height="' + st.height + '" loading="lazy" decoding="async" />' +
+          "</div>" +
+          '<figcaption class="figure-meta">' +
+          '<div class="figure-head">' +
+          '<span class="figure-name"><span class="step-badge">' + st.step + "</span>" + st.title + "</span>" +
+          "</div>" +
+          '<p class="workflow-desc">' + st.desc + "</p>" +
+          "</figcaption>";
+
+        var mediaEl = fig.querySelector(".figure-media");
+        var openFn = function () { openShotDialog(st); };
+        mediaEl.addEventListener("click", openFn);
+        mediaEl.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openFn(); }
+        });
+        workflowGrid.appendChild(fig);
       });
 
       var copyAgentBtn = document.getElementById("copy-agent-btn");

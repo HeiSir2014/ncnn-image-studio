@@ -135,7 +135,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const [draggingRefIdx, setDraggingRefIdx] = useState<number | null>(null);
   const [showDiffDetail, setShowDiffDetail] = useState(true);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
-  const [emptyFeedTab, setEmptyFeedTab] = useState<"inspire" | "recent">("inspire");
+  const [emptyFeedTab, setEmptyFeedTab] = useState<"inspire" | "graphic" | "recent">("inspire");
   const [webSearch, setWebSearch] = useState(true);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
@@ -2316,29 +2316,43 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 ))}
               </div>
 
-              {/* MidLibrary-Inspired Visual Inspiration & Recent Creations Feed (Visible Above the Fold on Mobile & Desktop!) */}
-              <section className="space-y-2.5 pt-1">
+              {/* MidLibrary-Inspired Zero-Overlay Visual Feed (Visible Above the Fold on Mobile & Desktop) */}
+              <section className="space-y-3 pt-1">
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <div className="flex items-center gap-4 text-xs">
+                  <div className="no-scrollbar flex items-center gap-4 overflow-x-auto text-xs">
                     <button
                       type="button"
                       onClick={() => setEmptyFeedTab("inspire")}
-                      className={`border-b-2 pb-1 font-medium transition-colors ${
-                        emptyFeedTab === "inspire" || recentImages.length === 0
+                      className={`shrink-0 whitespace-nowrap border-b-2 pb-1 font-medium transition-colors ${
+                        emptyFeedTab === "inspire" || (emptyFeedTab === "recent" && recentImages.length === 0)
                           ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
                           : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      灵感同款
+                      灵感精选
                       <span className="font-mono-num ml-1 text-[11px] text-[var(--ink-muted)]">
                         {SHOWCASE_GALLERY_ITEMS.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmptyFeedTab("graphic")}
+                      className={`shrink-0 whitespace-nowrap border-b-2 pb-1 font-medium transition-colors ${
+                        emptyFeedTab === "graphic"
+                          ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
+                          : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      平面与品牌
+                      <span className="font-mono-num ml-1 text-[11px] text-[var(--ink-muted)]">
+                        {SHOWCASE_GALLERY_ITEMS.filter((x) => x.category === "brand" || x.category === "poster").length}
                       </span>
                     </button>
                     {recentImages.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setEmptyFeedTab("recent")}
-                        className={`border-b-2 pb-1 font-medium transition-colors ${
+                        className={`shrink-0 whitespace-nowrap border-b-2 pb-1 font-medium transition-colors ${
                           emptyFeedTab === "recent"
                             ? "border-[var(--ink-primary)] text-[var(--ink-primary)]"
                             : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
@@ -2351,7 +2365,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
+                  <div className="flex shrink-0 items-center gap-2 text-[11px] text-[var(--ink-muted)]">
                     {emptyFeedTab === "recent" && recentImages.length > 0 ? (
                       <button
                         type="button"
@@ -2361,13 +2375,13 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                         全部画廊
                       </button>
                     ) : (
-                      <span className="hidden sm:inline">点击任意画面一键填入同款灵感</span>
+                      <span className="hidden sm:inline">点击任意作品一键填入同款提示词</span>
                     )}
                   </div>
                 </div>
 
                 {emptyFeedTab === "recent" && recentImages.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     {recentImages.slice(0, 8).map((rec) => {
                       const firstFile = rec.files[0];
                       if (!firstFile) return null;
@@ -2375,7 +2389,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       return (
                         <div
                           key={rec.id}
-                          className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[var(--bg-stage)]"
+                          className="group relative aspect-[4/3] overflow-hidden rounded-lg bg-[var(--bg-stage)]"
                         >
                           <button
                             type="button"
@@ -2423,8 +2437,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     })}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5 lg:grid-cols-4">
-                    {SHOWCASE_GALLERY_ITEMS.slice(0, 8).map((item, idx) => (
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 sm:grid-cols-3 lg:grid-cols-4">
+                    {(emptyFeedTab === "graphic"
+                      ? SHOWCASE_GALLERY_ITEMS.filter((x) => x.category === "brand" || x.category === "poster")
+                      : SHOWCASE_GALLERY_ITEMS.slice(0, 8)
+                    ).map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
@@ -2443,22 +2460,24 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                           showToast(`已填入「${item.title}」同款提示词`, "ok", 1800);
                           promptTextareaRef.current?.focus();
                         }}
-                        className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[var(--bg-surface)] text-left focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        className="group flex flex-col gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                       >
-                        <img
-                          src={resolveMediaUrl(item.src)}
-                          alt={item.title}
-                          width={item.width}
-                          height={item.height}
-                          loading={idx < 4 ? "eager" : "lazy"}
-                          decoding="async"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                        />
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-2.5 pb-2 pt-8">
-                          <span className="truncate text-[11px] font-medium text-white">{item.title}</span>
-                          <span className="shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                            同款
+                        <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[var(--bg-surface)]">
+                          <img
+                            src={resolveMediaUrl(item.src)}
+                            alt={item.title}
+                            width={item.width}
+                            height={item.height}
+                            loading={idx < 4 ? "eager" : "lazy"}
+                            decoding="async"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2 px-0.5">
+                          <span className="truncate text-xs font-medium text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent)]">
+                            {item.title}
                           </span>
+                          <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">{item.styleLabel}</span>
                         </div>
                       </button>
                     ))}

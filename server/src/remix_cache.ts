@@ -178,6 +178,66 @@ export const LANDING_REMIX_ENTRIES: RemixCacheEntry[] = [
       "独立艺术植物志杂志封面平面设计实拍，浅米白棉纸纹理底色，一朵盛开的纯白山茶花与深绿光泽叶片旁静置一块透明光学玻璃三棱镜并折射出极细微清透的光谱光斑，上方居中优雅黑色高对比衬线英文字体排版「FLORA」，下方小字「ISSUE 09 · BOTANICAL ARCHIVE」，自然散射柔和日光，瑞士与日式极简编辑美学",
     ],
   },
+  {
+    id: "gd_logo_woodcut",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_logo_woodcut.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Minimalist artisanal woodcut linocut ink logo design centered on warm off-white cotton paper, bold hand-carved black ink rising sun and golden wheat stalk emblem inside a crisp circle, clean bold geometric uppercase wordmark 'SOLIS' underneath, Midjourney graphic design style, flat 2D print clarity, generous negative space",
+    ],
+  },
+  {
+    id: "gd_logo_swiss",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_logo_swiss.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic",
+    ],
+  },
+  {
+    id: "gd_logo_folk",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_logo_folk.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Mid-century Scandinavian folk illustration flat vector bakery emblem logo centered on warm ivory textured paper, stylized terracotta sun, deep forest green botanical leaves and golden crescent bread motif arranged symmetrically, warm retro serif lettering 'SOLIS' integrated below, crisp screen-print graphic design aesthetic",
+    ],
+  },
+  {
+    id: "gd_logo_mono",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_logo_mono.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Ultra-minimalist luxury editorial brand identity stationery card photographed flat-lay from straight above, heavy matte obsidian-black architectural monogram 'S' and razor-clean spaced sans-serif wordmark 'SOLIS' blind-debossed on tactile warm alabaster cotton card stock, soft diagonal studio window shadow, refined graphic design presentation",
+    ],
+  },
+  {
+    id: "gd_pkg_craft",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_pkg_craft.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Contemporary tactile beverage packaging design studio photography, two sleek matte ivory aluminum sparkling yuzu tea cans standing at slight angles on cool pale limestone, vibrant risograph-printed citrus yellow and cobalt blue botanical wrap labels with crisp bold grotesk typography 'YUZU NO.7', fresh condensation droplets, bright architectural daylight",
+    ],
+  },
+  {
+    id: "gd_stickers_sheet",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_stickers_sheet.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Swiss modernist flat-vector die-cut graphic sticker sheet arranged neatly in a 3x3 grid on warm light-gray desk mat, 9 cohesive bold-white-border die-cut stickers in vermilion red, cobalt blue, ochre yellow and ink black depicting a pour-over coffee kettle, vinyl record, analog camera, croissant, tulip, star, sun, ceramic mug and typography badge 'CREATE', crisp tactile matte vinyl print aesthetic",
+    ],
+  },
 ];
 
 function normalizePromptKey(prompt: string): string {
