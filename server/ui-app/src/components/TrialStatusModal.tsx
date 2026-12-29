@@ -273,7 +273,7 @@ curl -s ${origin}/llms.txt`;
             <button
               type="submit"
               disabled={loginBusy || !formalKey.trim()}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
+              className="ui-btn ui-btn-primary ui-btn-sm"
             >
               <LogIn className="h-3.5 w-3.5" />
               {loginBusy ? "验证中…" : "登录切换"}

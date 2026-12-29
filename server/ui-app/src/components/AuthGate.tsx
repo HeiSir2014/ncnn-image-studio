@@ -59,7 +59,7 @@ export function AuthGate({ onSuccess }: AuthGateProps) {
         <button
           type="submit"
           disabled={loading || !apiKey.trim()}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
+          className="ui-btn ui-btn-primary ui-btn-md w-full"
         >
           <KeyRound className="h-3.5 w-3.5" />
           {loading ? "验证中…" : "登录工作台"}

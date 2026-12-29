@@ -586,7 +586,7 @@ export function HeroStage({
               type="button"
               onClick={() => wb.appendRefImage(currentUrl)}
               title="追加当前舞台成图到参考图槽位（不清空现有参考图）"
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <ImagePlus className="h-3 w-3" />
               +参考
@@ -595,7 +595,7 @@ export function HeroStage({
               type="button"
               onClick={() => wb.sendToEdit(currentUrl, activeRecord?.id)}
               title="设为唯一编辑底图（#1）"
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <ImagePlus className="h-3 w-3" />
               送去编辑
@@ -603,7 +603,7 @@ export function HeroStage({
             <button
               type="button"
               onClick={() => onOpenCanvasEditor(currentUrl)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <Paintbrush className="h-3 w-3 text-[var(--accent)]" />
               画布标注
@@ -611,7 +611,7 @@ export function HeroStage({
             <button
               type="button"
               onClick={() => wb.sendToVideo(currentUrl, activeRecord?.prompt)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <Film className="h-3 w-3" />
               送去视频
@@ -622,7 +622,7 @@ export function HeroStage({
             <button
               type="button"
               onClick={() => onQuickSaveAsset(currentUrl, activeRecord?.prompt || wb.prompt)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ui-btn ui-btn-ghost ui-btn-xs"
             >
               <UserPlus className="h-3 w-3" />
               存资产
@@ -630,7 +630,7 @@ export function HeroStage({
             <button
               type="button"
               onClick={onOpenRecipes}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ui-btn ui-btn-ghost ui-btn-xs"
             >
               <BookmarkPlus className="h-3 w-3" />
               存配方
@@ -638,7 +638,7 @@ export function HeroStage({
             <button
               type="button"
               onClick={() => onInspectPngInfo(currentUrl)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ui-btn ui-btn-ghost ui-btn-xs"
             >
               <FileSearch className="h-3 w-3" />
               PNG 信息
@@ -649,7 +649,7 @@ export function HeroStage({
                 disabled={sharing}
                 onClick={() => void handleShareCurrent()}
                 title="生成免登录公开分享页链接（7 天有效，仅公开成品图）"
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                className="ui-btn ui-btn-soft ui-btn-xs"
               >
                 <Share2 className="h-3 w-3" />
                 {sharing ? "分享中…" : "分享"}
@@ -658,7 +658,7 @@ export function HeroStage({
             <a
               href={resolveMediaUrl(currentUrl)}
               download
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <Download className="h-3 w-3" />
               下载

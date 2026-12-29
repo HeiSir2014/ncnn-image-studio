@@ -88,7 +88,7 @@ export function ModalDialog({
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="关闭弹窗"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:hidden"
+            className="ui-btn ui-btn-secondary ui-btn-icon h-9 w-9 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] sm:hidden"
           >
             <X className="h-4 w-4" />
           </button>
@@ -105,7 +105,7 @@ export function ModalDialog({
             type="button"
             onClick={() => ref.current?.close()}
             aria-label="关闭弹窗"
-            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:inline-flex"
+            className="ui-btn ui-btn-secondary ui-btn-icon hidden h-8 w-8 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] sm:inline-flex"
           >
             <X className="h-4 w-4" />
           </button>

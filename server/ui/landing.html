@@ -4,28 +4,6 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <!-- Native Dialog for Formal API Key Login -->
-  <dialog class="key-login-dialog" id="key-login-dialog" aria-labelledby="key-login-title">
-    <div class="dialog-head">
-      <h2 class="dialog-title" id="key-login-title">正式 API Key 登录</h2>
-      <button type="button" class="btn-ghost" id="key-login-close" aria-label="关闭登录弹窗">关闭</button>
-    </div>
-    <form class="key-login-form" id="key-login-form">
-      <p style="margin:0;font-size:12px;color:var(--ink-secondary);line-height:1.55;">
-        输入正式访问密钥即可解锁完整版工作台（支持 2K 高清、不限配额与完整集群管理能力）。
-      </p>
-      <input
-        type="password"
-        id="key-login-input"
-        autocomplete="current-password"
-        placeholder="输入 API Key (sk-...)"
-        required
-      />
-      <p class="key-login-err" id="key-login-err"></p>
-      <button type="submit" class="btn-primary" id="key-login-submit" style="width:100%;">验证并进入工作台</button>
-    </form>
-  </dialog>
-
   <script>
     (function () {
       try {
@@ -50,39 +28,45 @@
     :root {
       color-scheme: light dark;
 
-      --bg-canvas: light-dark(#f5f7fb, #0b0d12);
-      --bg-panel: light-dark(#ffffff, #12151e);
-      --bg-surface: light-dark(#f1f4fa, #181c27);
-      --bg-elevated: light-dark(#ffffff, #1d2230);
-      --bg-hover: light-dark(#e9eef8, #252c3f);
-      --bg-topbar: light-dark(rgba(255, 255, 255, 0.84), rgba(11, 13, 18, 0.80));
-      --bg-composer: light-dark(rgba(255, 255, 255, 0.94), rgba(18, 21, 30, 0.90));
-      --bg-code: light-dark(#f8fafc, #0d1018);
+      --bg-canvas: light-dark(#f6f6f4, #0d0e10);
+      --bg-panel: light-dark(#ffffff, #141518);
+      --bg-surface: light-dark(#efefec, #1b1d21);
+      --bg-elevated: light-dark(#ffffff, #22252b);
+      --bg-hover: light-dark(#e6e6e2, #2a2e36);
+      --bg-topbar: light-dark(rgba(255, 255, 255, 0.84), rgba(13, 14, 16, 0.82));
+      --bg-composer: light-dark(rgba(255, 255, 255, 0.94), rgba(20, 21, 24, 0.92));
+      --bg-code: light-dark(#f4f4f1, #0f1013);
 
-      --border-hairline: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.08));
-      --border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.16));
+      --border-hairline: light-dark(rgba(17, 18, 20, 0.085), rgba(255, 255, 255, 0.085));
+      --border-strong: light-dark(rgba(17, 18, 20, 0.16), rgba(255, 255, 255, 0.16));
+      --specular-top: light-dark(rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.07));
 
-      --ink-primary: light-dark(#0f172a, #f1f5f9);
-      --ink-secondary: light-dark(#475569, #9aa6be);
-      --ink-muted: light-dark(#64748b, #6f7c95);
+      --ink-primary: light-dark(#111214, #f4f4f5);
+      --ink-secondary: light-dark(#52545c, #a1a5b0);
+      --ink-muted: light-dark(#767982, #727681);
 
-      --accent: light-dark(#4f46e5, #6366f1);
-      --accent-hover: light-dark(#4338ca, #7579f7);
+      --cta-bg: light-dark(#141518, #f4f4f5);
+      --cta-bg-hover: light-dark(#27292f, #ffffff);
+      --cta-ink: light-dark(#ffffff, #0d0e10);
+
+      --accent: light-dark(#2563eb, #3b82f6);
+      --accent-hover: light-dark(#1d4ed8, #60a5fa);
       --accent-ink: #ffffff;
-      --accent-soft: light-dark(rgba(79, 70, 229, 0.09), rgba(99, 102, 241, 0.16));
-      --accent-border: light-dark(rgba(79, 70, 229, 0.28), rgba(99, 102, 241, 0.42));
+      --accent-soft: light-dark(rgba(37, 99, 235, 0.095), rgba(59, 130, 246, 0.16));
+      --accent-border: light-dark(rgba(37, 99, 235, 0.28), rgba(59, 130, 246, 0.42));
 
       --ok: light-dark(#059669, #10b981);
-      --ok-soft: light-dark(rgba(5, 150, 105, 0.11), rgba(16, 185, 129, 0.15));
+      --ok-soft: light-dark(rgba(5, 150, 105, 0.11), rgba(16, 185, 129, 0.16));
 
-      --shadow-composer: light-dark(0 24px 64px rgba(15, 23, 42, 0.10), 0 28px 80px rgba(0, 0, 0, 0.55));
-      --shadow-card: light-dark(0 6px 20px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(0, 0, 0, 0.25));
+      --shadow-composer: light-dark(0 24px 64px rgba(17, 18, 20, 0.10), 0 28px 80px rgba(0, 0, 0, 0.58));
+      --shadow-card: light-dark(0 4px 16px rgba(17, 18, 20, 0.045), 0 8px 24px rgba(0, 0, 0, 0.28));
+      --shadow-control: light-dark(0 1px 2px rgba(17, 18, 20, 0.05), 0 1px 2px rgba(0, 0, 0, 0.35));
 
       --hero-img-opacity: 0.44;
-      --hero-scrim-top: rgba(245, 247, 251, 0.42);
-      --hero-scrim-mid: rgba(245, 247, 251, 0.28);
-      --hero-scrim-edge: rgba(245, 247, 251, 0.82);
-      --hero-scrim-bottom: #f5f7fb;
+      --hero-scrim-top: rgba(246, 246, 244, 0.42);
+      --hero-scrim-mid: rgba(246, 246, 244, 0.28);
+      --hero-scrim-edge: rgba(246, 246, 244, 0.84);
+      --hero-scrim-bottom: #f6f6f4;
 
       --radius-sm: 10px;
       --radius-md: 16px;
@@ -101,19 +85,19 @@
     @media (prefers-color-scheme: dark) {
       :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
         --hero-img-opacity: 0.46;
-        --hero-scrim-top: rgba(11, 13, 18, 0.55);
-        --hero-scrim-mid: rgba(11, 13, 18, 0.28);
-        --hero-scrim-edge: rgba(11, 13, 18, 0.84);
-        --hero-scrim-bottom: #0b0d12;
+        --hero-scrim-top: rgba(13, 14, 16, 0.55);
+        --hero-scrim-mid: rgba(13, 14, 16, 0.28);
+        --hero-scrim-edge: rgba(13, 14, 16, 0.84);
+        --hero-scrim-bottom: #0d0e10;
       }
     }
 
     :root:has(> head > meta[name="color-scheme"][content="dark"]) {
       --hero-img-opacity: 0.46;
-      --hero-scrim-top: rgba(11, 13, 18, 0.55);
-      --hero-scrim-mid: rgba(11, 13, 18, 0.28);
-      --hero-scrim-edge: rgba(11, 13, 18, 0.84);
-      --hero-scrim-bottom: #0b0d12;
+      --hero-scrim-top: rgba(13, 14, 16, 0.55);
+      --hero-scrim-mid: rgba(13, 14, 16, 0.28);
+      --hero-scrim-edge: rgba(13, 14, 16, 0.84);
+      --hero-scrim-bottom: #0d0e10;
     }
 
     /* Screen-reader only label + CSS-driven theme toggle icons (zero JS flicker) */
@@ -271,13 +255,18 @@
       border: 1px solid var(--border-strong);
       background-color: var(--bg-panel);
       color: var(--ink-secondary);
+      box-shadow: inset 0 1px 0 var(--specular-top), var(--shadow-control);
       cursor: pointer;
-      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.11s ease;
     }
 
     .icon-btn:hover {
-      background-color: var(--bg-hover);
+      background-color: var(--bg-surface);
       color: var(--ink-primary);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
     }
 
     .btn-ghost {
@@ -295,12 +284,17 @@
       line-height: 1.25;
       white-space: nowrap;
       flex-shrink: 0;
+      box-shadow: inset 0 1px 0 var(--specular-top), var(--shadow-control);
       cursor: pointer;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.11s ease;
     }
 
     .btn-ghost:hover {
-      background-color: var(--bg-hover);
+      background-color: var(--bg-surface);
+    }
+
+    .btn-ghost:active {
+      transform: scale(0.98);
     }
 
     .btn-primary {
@@ -311,19 +305,25 @@
       padding: 8px 18px;
       border-radius: 999px;
       border: 1px solid transparent;
-      background-color: var(--accent);
-      color: var(--accent-ink);
+      background-color: var(--cta-bg);
+      color: var(--cta-ink);
       font-size: 13px;
       font-weight: 600;
       line-height: 1.25;
       white-space: nowrap;
       flex-shrink: 0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 10px light-dark(rgba(17, 18, 20, 0.16), rgba(0, 0, 0, 0.45));
       cursor: pointer;
-      transition: background-color 0.15s ease;
+      transition: background-color 0.14s ease, box-shadow 0.15s ease, transform 0.11s ease;
     }
 
     .btn-primary:hover {
-      background-color: var(--accent-hover);
+      background-color: var(--cta-bg-hover);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 5px 16px light-dark(rgba(17, 18, 20, 0.22), rgba(0, 0, 0, 0.55));
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
     }
 
     /* Hero Stage with Embedded Creative Composer */
@@ -476,17 +476,56 @@
     }
 
     .composer-meta select {
+      appearance: none;
+      -webkit-appearance: none;
       min-width: 0;
       max-width: 268px;
-      padding: 6px 10px;
-      border-radius: 8px;
+      padding: 6px 28px 6px 11px;
+      border-radius: 9px;
       border: 1px solid var(--border-strong);
-      background-color: var(--bg-surface);
+      background-color: var(--bg-panel);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23767982' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      background-size: 12px 12px;
+      box-shadow: inset 0 1px 0 var(--specular-top), var(--shadow-control);
       color: var(--ink-primary);
       font-size: 12px;
+      font-weight: 500;
       line-height: 1.3;
       text-overflow: ellipsis;
       cursor: pointer;
+    }
+
+    @supports (appearance: base-select) {
+      .composer-meta select,
+      .composer-meta select::picker(select) {
+        appearance: base-select;
+      }
+      .composer-meta select {
+        background-image: none;
+        padding-right: 10px;
+        align-items: center;
+        gap: 6px;
+      }
+      .composer-meta select::picker(select) {
+        margin-block: 4px;
+        padding: 4px;
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        background: var(--bg-elevated);
+        color: var(--ink-primary);
+        box-shadow: var(--shadow-composer);
+      }
+      .composer-meta select option {
+        padding: 6px 10px;
+        border-radius: 8px;
+      }
+      .composer-meta select option:checked {
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 600;
+      }
     }
 
     .quota-hint {

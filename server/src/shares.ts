@@ -376,19 +376,23 @@ export function renderPublicShareHtml(opts: {
   <style>
     :root {
       color-scheme: light dark;
-      --bg-canvas: light-dark(#f5f7fb, #0b0d12);
-      --bg-panel: light-dark(#ffffff, #12151e);
-      --bg-surface: light-dark(#f1f4fa, #181c27);
-      --bg-hover: light-dark(#e9eef8, #252c3f);
-      --border-hairline: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.08));
-      --border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.16));
-      --ink-primary: light-dark(#0f172a, #f1f5f9);
-      --ink-secondary: light-dark(#475569, #9aa6be);
-      --ink-muted: light-dark(#64748b, #6f7c95);
-      --accent: light-dark(#4f46e5, #6366f1);
-      --accent-hover: light-dark(#4338ca, #7579f7);
-      --accent-soft: light-dark(rgba(79, 70, 229, 0.09), rgba(99, 102, 241, 0.16));
-      --accent-border: light-dark(rgba(79, 70, 229, 0.28), rgba(99, 102, 241, 0.42));
+      --bg-canvas: light-dark(#f6f6f4, #0d0e10);
+      --bg-panel: light-dark(#ffffff, #141518);
+      --bg-surface: light-dark(#efefec, #1b1d21);
+      --bg-hover: light-dark(#e6e6e2, #2a2e36);
+      --border-hairline: light-dark(rgba(17, 18, 20, 0.085), rgba(255, 255, 255, 0.085));
+      --border-strong: light-dark(rgba(17, 18, 20, 0.16), rgba(255, 255, 255, 0.16));
+      --specular-top: light-dark(rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.07));
+      --ink-primary: light-dark(#111214, #f4f4f5);
+      --ink-secondary: light-dark(#52545c, #a1a5b0);
+      --ink-muted: light-dark(#767982, #727681);
+      --cta-bg: light-dark(#141518, #f4f4f5);
+      --cta-bg-hover: light-dark(#27292f, #ffffff);
+      --cta-ink: light-dark(#ffffff, #0d0e10);
+      --accent: light-dark(#2563eb, #3b82f6);
+      --accent-hover: light-dark(#1d4ed8, #60a5fa);
+      --accent-soft: light-dark(rgba(37, 99, 235, 0.095), rgba(59, 130, 246, 0.16));
+      --accent-border: light-dark(rgba(37, 99, 235, 0.28), rgba(59, 130, 246, 0.42));
       &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
       &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
     }
@@ -489,17 +493,22 @@ export function renderPublicShareHtml(opts: {
     }
     .btn-primary {
       border: 1px solid transparent;
-      background-color: var(--accent);
-      color: #ffffff;
+      background-color: var(--cta-bg);
+      color: var(--cta-ink);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 10px light-dark(rgba(17, 18, 20, 0.16), rgba(0, 0, 0, 0.45));
+      transition: background-color 0.14s ease, transform 0.11s ease;
     }
-    .btn-primary:hover { background-color: var(--accent-hover); }
+    .btn-primary:hover { background-color: var(--cta-bg-hover); }
+    .btn-primary:active, .btn-ghost:active { transform: scale(0.98); }
     .btn-ghost {
       border: 1px solid var(--border-strong);
       background-color: var(--bg-panel);
       color: var(--ink-primary);
       font-weight: 500;
+      box-shadow: inset 0 1px 0 var(--specular-top), 0 1px 2px light-dark(rgba(17, 18, 20, 0.05), rgba(0, 0, 0, 0.35));
+      transition: background-color 0.14s ease, transform 0.11s ease;
     }
-    .btn-ghost:hover { background-color: var(--bg-hover); }
+    .btn-ghost:hover { background-color: var(--bg-surface); }
     main {
       flex: 1;
       max-width: 1120px;

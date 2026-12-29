@@ -226,10 +226,10 @@ export function GalleryPage({ health }: GalleryPageProps) {
             <button
               type="button"
               onClick={() => setFavoriteOnly((f) => !f)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              className={`ui-btn ui-btn-sm ${
                 favoriteOnly
-                  ? "border-rose-500/50 bg-rose-500/10 text-rose-500"
-                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+                  ? "border-rose-500/45 bg-rose-500/10 text-rose-500"
+                  : "ui-btn-secondary text-[var(--ink-secondary)]"
               }`}
             >
               <Heart className={`h-3.5 w-3.5 ${favoriteOnly ? "fill-current" : ""}`} />

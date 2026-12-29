@@ -1664,7 +1664,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     <span>分辨率档位</span>
                     {trialPolicy && <span className="text-[10px] text-[var(--ink-muted)]">2K 仅正式密钥可用</span>}
                   </div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="ui-segmented w-full grid-cols-4">
                     {RESOLUTIONS.map((tier) => {
                       const active = !wb.useCustomSize && wb.resolution === tier;
                       const allowed = isImageTierAllowed(tier, wb.aspectRatio, trialPolicy);
@@ -1673,16 +1673,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                           key={tier}
                           type="button"
                           disabled={!allowed}
+                          aria-pressed={active}
+                          data-active={active ? "true" : "false"}
+                          data-tone="accent"
                           title={allowed ? undefined : "公网试用最高支持 1K 分辨率（可配合 ×2 超分获得高清图）"}
                           onClick={() => {
                             if (!allowed) return;
                             wb.patch({ useCustomSize: false, resolution: tier });
                           }}
-                          className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                            active
-                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                          }`}
+                          className="ui-segmented-item font-mono-num"
                         >
                           {tier === "512" ? "512 极速" : tier}
                         </button>
@@ -1690,12 +1689,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     })}
                     <button
                       type="button"
+                      aria-pressed={wb.useCustomSize}
+                      data-active={wb.useCustomSize ? "true" : "false"}
+                      data-tone="accent"
                       onClick={() => wb.patch({ useCustomSize: true })}
-                      className={`rounded-lg border py-1.5 text-xs font-medium transition-colors ${
-                        wb.useCustomSize
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                      }`}
+                      className="ui-segmented-item"
                     >
                       自定义
                     </button>
@@ -1781,24 +1779,24 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                     <span>单次生成张数 (Batch)</span>
                     {trialPolicy && <span className="text-[10px] text-[var(--ink-muted)]">试用模式仅支持单张</span>}
                   </div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="ui-segmented w-full grid-cols-4">
                     {[1, 2, 3, 4].map((n) => {
                       const batchAllowed = !trialPolicy || n === 1;
+                      const active = wb.batch === n;
                       return (
                         <button
                           key={n}
                           type="button"
                           disabled={!batchAllowed}
+                          aria-pressed={active}
+                          data-active={active ? "true" : "false"}
+                          data-tone="accent"
                           title={batchAllowed ? undefined : "公网试用单次仅支持生成 1 张"}
                           onClick={() => {
                             if (!batchAllowed) return;
                             wb.patch({ batch: n });
                           }}
-                          className={`font-mono-num rounded-lg border py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                            wb.batch === n
-                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                          }`}
+                          className="ui-segmented-item font-mono-num"
                         >
                           {n} 张
                         </button>
@@ -1816,7 +1814,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       }
                       close();
                     }}
-                    className="rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+                    className="ui-btn ui-btn-primary ui-btn-sm"
                   >
                     完成
                   </button>
@@ -1876,25 +1874,25 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   {!upscaleAvailable && <span className="text-[10px] text-[var(--warn)]">超分节点离线</span>}
                 </div>
 
-                <div className="grid grid-cols-4 gap-1">
+                <div className="ui-segmented w-full grid-cols-4">
                   {([0, 1, 2, 4] as const).map((sc) => {
                     const srTrialDisabled = Boolean(trialPolicy && sc > 2);
                     const disabled = (sc > 0 && !upscaleAvailable) || srTrialDisabled;
+                    const active = wb.srScale === sc;
                     return (
                       <button
                         key={sc}
                         type="button"
                         disabled={disabled}
+                        aria-pressed={active}
+                        data-active={active ? "true" : "false"}
+                        data-tone="accent"
                         title={srTrialDisabled ? "公网试用最高支持 ×2 超分" : undefined}
                         onClick={() => {
                           if (disabled) return;
                           wb.patch({ srScale: sc });
                         }}
-                        className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-                          wb.srScale === sc
-                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                        }`}
+                        className="ui-segmented-item font-mono-num"
                       >
                         {sc === 0 ? "关闭" : `×${sc}`}
                       </button>
@@ -1957,7 +1955,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   <button
                     type="button"
                     onClick={close}
-                    className="rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+                    className="ui-btn ui-btn-primary ui-btn-sm"
                   >
                     完成
                   </button>
@@ -2115,7 +2113,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             <button
               type="button"
               onClick={() => setRecipesOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <Bookmark className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>配方</span>
@@ -2128,11 +2126,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             <button
               type="button"
               onClick={() => setPlaybooksOpen((o) => !o)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                playbooksOpen
-                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-              }`}
+              className={`ui-btn ui-btn-xs ${playbooksOpen ? "ui-btn-soft" : "ui-btn-secondary"}`}
             >
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>画风集</span>
@@ -2143,7 +2137,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 setPngInfoInitial(null);
                 setPngInfoOpen(true);
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <FileSearch className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>
@@ -2156,7 +2150,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             <button
               type="button"
               onClick={() => setMobileFilmstripOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] xl:hidden"
+              className="ui-btn ui-btn-secondary ui-btn-xs xl:hidden"
             >
               <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>

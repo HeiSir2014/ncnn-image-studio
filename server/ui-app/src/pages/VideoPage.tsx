@@ -383,45 +383,46 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
                 : `${estimatedDims.width}×${estimatedDims.height}`}
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-1">
+          <div className="ui-segmented w-full grid-cols-4" role="group" aria-label="视频输出清晰度">
             {(["360P", "480P", "720P", "1080P"] as const).map((r) => {
               const allowed = isVideoResolutionAllowed(r, trialPolicy);
+              const active = !video.useCustomSize && video.resolution === r;
               return (
                 <button
                   key={r}
                   type="button"
                   disabled={!allowed}
+                  aria-pressed={active}
+                  data-active={active ? "true" : "false"}
+                  data-tone="accent"
                   title={allowed ? undefined : `公网试用最高支持 ${trialPolicy?.maxVideoRes ?? "480P"}（暂不启用 2x 超分）`}
                   onClick={() => {
                     if (!allowed) return;
                     video.patch({ resolution: r, useCustomSize: false });
                   }}
-                  className={`font-mono-num rounded border py-1 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
-                    !video.useCustomSize && video.resolution === r
-                      ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
-                  }`}
+                  className="ui-segmented-item font-mono-num"
                 >
                   {r}
                 </button>
               );
             })}
           </div>
-          <div className="grid grid-cols-5 gap-1">
-            {["16:9", "9:16", "4:3", "3:4", "1:1"].map((ar) => (
-              <button
-                key={ar}
-                type="button"
-                onClick={() => video.patch({ aspectRatio: ar, useCustomSize: false })}
-                className={`font-mono-num rounded border py-1 text-[10px] font-medium ${
-                  !video.useCustomSize && video.aspectRatio === ar
-                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
-                }`}
-              >
-                {ar}
-              </button>
-            ))}
+          <div className="ui-segmented w-full grid-cols-5" role="group" aria-label="视频画幅比例">
+            {["16:9", "9:16", "4:3", "3:4", "1:1"].map((ar) => {
+              const active = !video.useCustomSize && video.aspectRatio === ar;
+              return (
+                <button
+                  key={ar}
+                  type="button"
+                  aria-pressed={active}
+                  data-active={active ? "true" : "false"}
+                  onClick={() => video.patch({ aspectRatio: ar, useCustomSize: false })}
+                  className="ui-segmented-item font-mono-num px-1 text-[11px]"
+                >
+                  {ar}
+                </button>
+              );
+            })}
           </div>
 
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">

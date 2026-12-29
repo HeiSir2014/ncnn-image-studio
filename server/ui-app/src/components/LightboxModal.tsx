@@ -371,8 +371,8 @@ export function LightboxModal({
                 showToast(r.favorite ? "已加入收藏" : "已取消收藏", "info", 1600);
               });
             }}
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs ${
-              record.favorite ? "text-rose-500" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            className={`ui-btn ui-btn-secondary ui-btn-xs ${
+              record.favorite ? "text-rose-500" : ""
             }`}
           >
             <Heart className={`h-3.5 w-3.5 ${record.favorite ? "fill-current" : ""}`} />
@@ -402,7 +402,7 @@ export function LightboxModal({
                 }
               }}
               title="生成免登录公开分享页链接（7 天有效，仅公开成品图）"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+              className="ui-btn ui-btn-soft ui-btn-xs"
             >
               {sharedCopied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
               {sharedCopied ? "已复制分享页" : sharingLink ? "生成中…" : "分享"}
@@ -422,7 +422,7 @@ export function LightboxModal({
                   }
                 });
               }}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               {copiedImageUrl ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Link2 className="h-3.5 w-3.5" />}
               {copiedImageUrl ? "已复制" : "复制链接"}
@@ -432,7 +432,7 @@ export function LightboxModal({
             <a
               href={resolveMediaUrl(activeUrl)}
               download
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ui-btn ui-btn-secondary ui-btn-xs"
             >
               <Download className="h-3.5 w-3.5" />
               下载
@@ -510,28 +510,29 @@ export function LightboxModal({
           )}
           {/* Optical Controls Strip */}
           <div className="no-scrollbar flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs backdrop-blur sm:flex-nowrap sm:overflow-x-auto">
-            <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
-              {(
-                [
-                  { id: "dark", label: "深黑" },
-                  { id: "gray", label: "18%灰" },
-                  { id: "light", label: "纯白" },
-                  { id: "checker", label: "棋盘" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setBackdrop(t.id)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                    backdrop === t.id
-                      ? "bg-[var(--accent)] text-white"
-                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:flex-nowrap">
+              <div className="ui-segmented grid-cols-4" role="group" aria-label="暗房背景色">
+                {(
+                  [
+                    { id: "dark", label: "深黑" },
+                    { id: "gray", label: "18%灰" },
+                    { id: "light", label: "纯白" },
+                    { id: "checker", label: "棋盘" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={backdrop === t.id}
+                    data-active={backdrop === t.id ? "true" : "false"}
+                    data-tone="accent"
+                    onClick={() => setBackdrop(t.id)}
+                    className="ui-segmented-item min-h-6 px-2 py-0.5 text-[11px]"
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
               {record.refFiles.length > 0 && !srResultUrl && (
                 <>
                   <button
