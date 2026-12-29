@@ -26,28 +26,42 @@ const IDEOGRAM_GRAPHIC_DESIGN_SPECS: ShowcaseSpec[] = [
     file: "gd_logo_swiss.webp",
     size: "1024x1024",
     prompt:
-      "Swiss International modernist graphic design logo identity centered on clean warm cream cotton paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, razor-sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus poster precision, flat 2D print aesthetic",
+      "Swiss International modernist graphic design logo identity centered on warm off-white cotton paper, bold geometric cobalt blue interlocking architectural diamond and angular diagonal bars in ink black forming a refined minimalist emblem, sharp neo-grotesk typography \"SOLIS ROASTERY\" below, Bauhaus grid precision, flat 2D print clarity, strictly blue and black ink only",
   },
   {
     id: "gd_pkg_craft",
     file: "gd_pkg_craft.webp",
     size: "896x1152",
     prompt:
-      "Contemporary tactile beverage packaging design studio photography, two sleek matte ivory aluminum sparkling yuzu tea cans standing on cool pale limestone, vibrant risograph-printed citrus yellow and cobalt blue botanical wrap labels with bold Swiss grotesk typography 'YUZU NO.7' and 'SPARKLING BOTANICAL TEA', crisp condensation droplets, bright architectural daylight",
+      "Contemporary tactile beverage packaging design studio photography, two sleek matte ivory aluminum sparkling yuzu tea cans standing on cool pale limestone, vibrant risograph-printed citrus yellow and cobalt blue botanical wrap labels with bold Swiss grotesk typography \"YUZU NO.7\" and \"SPARKLING BOTANICAL TEA\", crisp condensation droplets, bright architectural daylight",
+  },
+  {
+    id: "gd_print_infographic",
+    file: "gd_print_infographic.webp",
+    size: "896x1152",
+    prompt:
+      "Mid-century Swiss-style botanical coffee print poster on warm ivory archival cotton paper, clean bold flat geometric screen-print illustration of a cobalt blue pour-over kettle, sage green ceramic dripper and golden hourglass arranged vertically in three crisp minimal panels numbered \"01\", \"02\", \"03\", bold clean Swiss grotesk headline \"BREWING GUIDE\" at top, zero small body text, museum graphic design print clarity",
+  },
+  {
+    id: "gd_web_landing",
+    file: "gd_web_landing.webp",
+    size: "896x1152",
+    prompt:
+      "Minimalist modern architectural studio website landing page UI design mockup presented flat on light warm gray surface, crisp white web canvas with refined editorial headline \"ATELIER NORD\", wide architectural concrete pavilion hero photograph, clean 3-column bento project showcase grid and dark obsidian footer, Swiss digital design precision",
   },
   {
     id: "gd_stickers_sheet",
     file: "gd_stickers_sheet.webp",
     size: "1024x1024",
     prompt:
-      "Swiss modernist flat-vector die-cut graphic sticker sheet arranged neatly in a 3x3 grid on warm light-gray desk mat, 9 cohesive thick-white-border die-cut vinyl stickers in vermilion red, cobalt blue, ochre yellow and ink black depicting a pour-over coffee kettle, vinyl record, analog camera, croissant, tulip, ceramic mug and bold badge 'CREATE', crisp matte print",
+      "Swiss modernist flat-vector die-cut graphic sticker sheet arranged neatly in a 3x3 grid on warm light-gray desk mat, 9 cohesive thick-white-border die-cut vinyl stickers in vermilion red, cobalt blue, ochre yellow and ink black depicting a pour-over coffee kettle, vinyl record, analog camera, croissant, tulip, ceramic mug and bold badge \"CREATE\", crisp matte print",
   },
   {
     id: "land_16",
     file: "land_16_botanical_magazine.webp",
     size: "1024x1024",
     prompt:
-      "Refined independent print magazine cover graphic design photographed cleanly flat-lay on tactile warm ivory cotton paper, a single pristine white camellia blossom with glossy dark green leaves placed beside a clear optical glass prism casting subtle spectral light refraction, high-contrast black serif editorial masthead 'FLORA' centered near the top and tracked subtitle 'ISSUE 09 · BOTANICAL ARCHIVE' below",
+      "Refined independent print magazine cover graphic design photographed cleanly flat-lay on tactile warm ivory cotton paper, a single pristine white camellia blossom with glossy dark green leaves placed beside a clear optical glass prism casting subtle spectral light refraction, high-contrast black serif editorial masthead \"FLORA\" centered near the top and tracked subtitle \"ISSUE 09 · BOTANICAL ARCHIVE\" below",
   },
 ];
 

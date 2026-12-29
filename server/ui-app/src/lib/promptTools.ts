@@ -123,9 +123,11 @@ export function estimatePromptMetrics(prompt: string): {
 
 export const PROMPT_STYLE_CHIPS: Array<{ label: string; snippet: string }> = [
   { label: "胶片人像", snippet: "自然散射光，哑光真实肤质可见细微毛孔，轻微胶片颗粒，中近景人像摄影" },
-  { label: "清透日系", snippet: "清晨窗边柔光，空气感低饱和清透色调，发丝透光，35mm 定焦浅景深" },
+  { label: "瑞士平面", snippet: "瑞士国际现代主义平面设计，严谨网格排版，高对比无衬线字体，哑光棉纸印刷质感" },
+  { label: "蓝晒工艺", snippet: "Cyanotype 蓝晒工艺摄影版画，深普鲁士蓝显影与纯白手工留白肌理，粗纹水彩纸边缘" },
+  { label: "孔版印刷", snippet: "Risograph 双色孔版印刷插画，钴蓝与暖姜黄大豆油墨细腻网点与轻微套印错位质感" },
+  { label: "立体剪纸", snippet: "多层手裁立体纸雕 Cut Paper 艺术，柔和侧光投射细腻纸缘阴影，低饱和艺术卡纸肌理" },
   { label: "商业棚拍", snippet: "影棚柔和轮廓光，干净层次过渡，高精度材质微观纹理，商业广告主视觉" },
   { label: "国风电影", snippet: "青黛与暖金电影色调，细腻织锦与素纱质感，富有层次的留白构图" },
   { label: "赛璐璐动画", snippet: "2D 日系手绘赛璐璐动画风格，清晰干练线条，通透平涂赛璐璐光影" },
-  { label: "微距材质", snippet: "微距特写镜头，清晰拉丝金属与宝石切面折射高光，极浅景深焦外柔和" },
 ];

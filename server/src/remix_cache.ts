@@ -195,7 +195,7 @@ export const LANDING_REMIX_ENTRIES: RemixCacheEntry[] = [
     width: 1024,
     height: 1024,
     prompts: [
-      "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic",
+      "Swiss International modernist graphic design logo identity centered on warm off-white cotton paper, bold geometric cobalt blue interlocking architectural diamond and angular diagonal bars in ink black forming a refined minimalist emblem, sharp neo-grotesk typography \"SOLIS ROASTERY\" below, Bauhaus grid precision, flat 2D print clarity, strictly blue and black ink only",
     ],
   },
   {
@@ -236,6 +236,76 @@ export const LANDING_REMIX_ENTRIES: RemixCacheEntry[] = [
     height: 1024,
     prompts: [
       "Swiss modernist flat-vector die-cut graphic sticker sheet arranged neatly in a 3x3 grid on warm light-gray desk mat, 9 cohesive bold-white-border die-cut stickers in vermilion red, cobalt blue, ochre yellow and ink black depicting a pour-over coffee kettle, vinyl record, analog camera, croissant, tulip, star, sun, ceramic mug and typography badge 'CREATE', crisp tactile matte vinyl print aesthetic",
+    ],
+  },
+  {
+    id: "mj_med_cyanotype",
+    modelId: "qwen-image-2.1-turbo",
+    file: "mj_med_cyanotype.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Cyanotype photographic print of a serene sitting cat surrounded by delicate fern fronds on heavy rough cotton watercolor paper, deep Prussian blue exposure with luminous creamy white botanical silhouettes and hand-brushed emulsion edges, authentic 19th-century sun-print texture",
+    ],
+  },
+  {
+    id: "mj_med_risograph",
+    modelId: "qwen-image-2.1-turbo",
+    file: "mj_med_risograph.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Risograph two-tone print illustration of a poised sitting cat beside a potted monstera leaf on warm cream archival paper, tactile cobalt blue and warm marigold yellow soy-ink halftone grain with subtle overprint offset texture, contemporary independent print studio aesthetic",
+    ],
+  },
+  {
+    id: "mj_med_cutpaper",
+    modelId: "qwen-image-2.1-turbo",
+    file: "mj_med_cutpaper.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Multi-layered 3D cut paper diorama artwork of a calm sitting cat perched inside a botanical arched window, hand-cut matte cardstock layers in sage green, warm ochre, slate blue and ivory casting soft crisp directional studio shadows, tactile sculptural paper craft photography",
+    ],
+  },
+  {
+    id: "mj_med_ukiyoe",
+    modelId: "qwen-image-2.1-turbo",
+    file: "mj_med_ukiyoe.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Traditional carved woodblock print illustration of a serene cat gazing at drifting golden autumn ginkgo leaves and distant misty mountain ridges, printed in deep indigo, muted ochre, celadon green and sumi ink on textured handmade mulberry paper, refined museum print clarity",
+    ],
+  },
+  {
+    id: "gd_print_infographic",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_print_infographic.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Mid-century Swiss-style botanical coffee print poster on warm ivory archival cotton paper, clean bold flat geometric screen-print illustration of a cobalt blue pour-over kettle, sage green ceramic dripper and golden hourglass arranged vertically in three crisp minimal panels numbered \"01\", \"02\", \"03\", bold clean Swiss grotesk headline \"BREWING GUIDE\" at top, zero small body text, museum graphic design print clarity",
+    ],
+  },
+  {
+    id: "gd_icons_cutpaper",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_icons_cutpaper.webp",
+    width: 1024,
+    height: 1024,
+    prompts: [
+      "Cohesive 3x3 grid of 9 tactile layered cut-paper square rounded app icons presented cleanly on a soft light warm-gray studio backdrop, depicting a camera, music note, cloud, compass, coffee cup, leaf, paint palette, calendar and spark in harmonious pastel sage, cobalt blue, warm ochre and ivory paper craft layers, soft studio shadows",
+    ],
+  },
+  {
+    id: "gd_web_landing",
+    modelId: "qwen-image-2.1-turbo",
+    file: "gd_web_landing.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Minimalist modern architectural studio website landing page UI design mockup presented flat on light warm gray surface, crisp white web canvas with refined editorial headline \"ATELIER NORD\", wide architectural concrete pavilion hero photograph, clean 3-column bento project showcase grid and dark obsidian footer, Swiss digital design precision",
     ],
   },
 ];

@@ -589,6 +589,15 @@
     }
 
     /* MidLibrary 4-Up Same-Subject Style Matrix (4 cols Desktop / 2 cols Mobile) */
+    .matrix-tabs {
+      max-width: var(--reading-w);
+      margin: -12px auto 22px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
     .matrix-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1230,13 +1239,21 @@
       <div class="masonry" id="showcase-grid"></div>
     </section>
 
-    <!-- MidLibrary Signature Pattern: Same-Subject 4-Up Style Matrix -->
+    <!-- MidLibrary & Midjourney Art of Prompting: Same-Subject 4-Up Comparison Matrix -->
     <section class="section deferred-section" id="style-matrix" aria-labelledby="matrix-heading">
       <div class="editorial-head">
-        <h2 class="section-title" id="matrix-heading">同一主题，四种品牌视觉语言</h2>
-        <p class="section-sub">
-          以独立烘焙咖啡品牌「SOLIS」为例：保留同一创作目标，仅替换视觉风格词即可获得 4 套完整方向。点击任意方案下方提示词，直接带参数进入工作台二次创作。
+        <h2 class="section-title" id="matrix-heading">同一主题，四种视觉与艺术媒介</h2>
+        <p class="section-sub" id="matrix-sub">
+          参考 MidLibrary 品牌方法论与 Midjourney Art of Prompting：保留同一主体，仅替换视觉风格或物理媒介词，即可获得 4 套截然不同的成品。点击任意方案下方提示词，一键带参数进入工作台。
         </p>
+      </div>
+      <div class="matrix-tabs" role="group" aria-label="切换对比专题" id="matrix-tabs">
+        <button type="button" class="filter-tab" data-matrix="brand" aria-pressed="true">
+          品牌视觉 · 4 种风格 <span class="filter-count">4</span>
+        </button>
+        <button type="button" class="filter-tab" data-matrix="medium" aria-pressed="false">
+          艺术媒介 · 4 种材质 <span class="filter-count">4</span>
+        </button>
       </div>
       <div class="matrix-grid" id="style-matrix-grid"></div>
     </section>
@@ -1749,101 +1766,189 @@ POST /v1/images/generations</pre>
           width: 1024,
           height: 1024,
           prompt: "Contemporary mid-century Bauhaus indie jazz vinyl album cover graphic design printed on tactile warm ivory cotton paper, overlapping ultramarine blue quarter-circle arch, warm vermilion red solid sun disc, and crisp ink-black architectural lines, bold Swiss neo-grotesk title 'MIDNIGHT ECHO' and 'QUARTET — STEREO'"
+        },
+        {
+          id: "gd_print_infographic",
+          category: "poster",
+          styleLabel: "印刷信息图",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "BREWING GUIDE 信息图",
+          src: "/showcase/gd_print_infographic.webp",
+          width: 896,
+          height: 1152,
+          prompt: "Mid-century Swiss-style botanical coffee print poster on warm ivory archival cotton paper, clean bold flat geometric screen-print illustration of a cobalt blue pour-over kettle, sage green ceramic dripper and golden hourglass arranged vertically in three crisp minimal panels numbered \"01\", \"02\", \"03\", bold clean Swiss grotesk headline \"BREWING GUIDE\" at top, zero small body text, museum graphic design print clarity"
+        },
+        {
+          id: "gd_icons_cutpaper",
+          category: "brand",
+          styleLabel: "图标套组",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "立体剪纸 App 图标",
+          src: "/showcase/gd_icons_cutpaper.webp",
+          width: 1024,
+          height: 1024,
+          prompt: "Cohesive 3x3 grid of 9 tactile layered cut-paper square rounded app icons presented cleanly on a soft light warm-gray studio backdrop, depicting a camera, music note, cloud, compass, coffee cup, leaf, paint palette, calendar and spark in harmonious pastel sage, cobalt blue, warm ochre and ivory paper craft layers, soft studio shadows"
+        },
+        {
+          id: "gd_web_landing",
+          category: "brand",
+          styleLabel: "网页 UI",
+          modelId: "qwen-image-2.1-turbo",
+          modelLabel: "Qwen-Image-2.1",
+          title: "ATELIER NORD 网页设计",
+          src: "/showcase/gd_web_landing.webp",
+          width: 896,
+          height: 1152,
+          prompt: "Minimalist modern architectural studio website landing page UI design mockup presented flat on light warm gray surface, crisp white web canvas with refined editorial headline \"ATELIER NORD\", wide architectural concrete pavilion hero photograph, clean 3-column bento project showcase grid and dark obsidian footer, Swiss digital design precision"
         }
       ];
 
-      // MidLibrary 4-Up Same-Subject Brand Identity Matrix ("SOLIS")
-      var STYLE_MATRIX_ITEMS = [
-        {
-          id: "gd_logo_woodcut",
-          styleLabel: "木刻版画极简",
-          modelId: "qwen-image-2.1-turbo",
-          modelLabel: "Qwen-Image-2.1",
-          title: "木刻版画标",
-          shortPrompt: "woodcut linocut ink logo 'SOLIS', wheat & rising sun on cotton paper",
-          src: "/showcase/gd_logo_woodcut.webp",
-          width: 1024,
-          height: 1024,
-          prompt: "Minimalist artisanal woodcut linocut ink logo design centered on warm off-white cotton paper, bold hand-carved black ink rising sun and golden wheat stalk emblem inside a crisp circle, clean bold geometric uppercase wordmark 'SOLIS' underneath, Midjourney graphic design style, flat 2D print clarity, generous negative space"
-        },
-        {
-          id: "gd_logo_swiss",
-          styleLabel: "瑞士现代几何",
-          modelId: "qwen-image-2.1-turbo",
-          modelLabel: "Qwen-Image-2.1",
-          title: "瑞士几何标",
-          shortPrompt: "Swiss modernist red semi-circle & black grid emblem 'SOLIS ROASTERY'",
-          src: "/showcase/gd_logo_swiss.webp",
-          width: 1024,
-          height: 1024,
-          prompt: "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic"
-        },
-        {
-          id: "gd_logo_folk",
-          styleLabel: "北欧复古插画",
-          modelId: "qwen-image-2.1-turbo",
-          modelLabel: "Qwen-Image-2.1",
-          title: "复古插画标",
-          shortPrompt: "Scandinavian folk flat-vector terracotta sun & botanical emblem 'SOLIS'",
-          src: "/showcase/gd_logo_folk.webp",
-          width: 1024,
-          height: 1024,
-          prompt: "Mid-century Scandinavian folk illustration flat vector bakery emblem logo centered on warm ivory textured paper, stylized terracotta sun, deep forest green botanical leaves and golden crescent bread motif arranged symmetrically, warm retro serif lettering 'SOLIS' integrated below, crisp screen-print graphic design aesthetic"
-        },
-        {
-          id: "gd_logo_mono",
-          styleLabel: "极简高定压纹",
-          modelId: "qwen-image-2.1-turbo",
-          modelLabel: "Qwen-Image-2.1",
-          title: "极简压纹标",
-          shortPrompt: "luxury blind-debossed obsidian monogram 'S' & 'SOLIS' on alabaster card",
-          src: "/showcase/gd_logo_mono.webp",
-          width: 1024,
-          height: 1024,
-          prompt: "Ultra-minimalist luxury editorial brand identity stationery card photographed flat-lay from straight above, heavy matte obsidian-black architectural monogram 'S' and razor-clean spaced sans-serif wordmark 'SOLIS' blind-debossed on tactile warm alabaster cotton card stock, soft diagonal studio window shadow, refined graphic design presentation"
-        }
-      ];
+      // MidLibrary 4-Up Same-Subject Brand Identity Matrix ("SOLIS") + Midjourney Art of Prompting 4 Physical Mediums
+      var STYLE_MATRIX_SETS = {
+        brand: [
+          {
+            id: "gd_logo_woodcut",
+            styleLabel: "木刻版画极简",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "木刻版画标",
+            shortPrompt: "woodcut linocut ink logo \"SOLIS\", wheat & rising sun on cotton paper",
+            src: "/showcase/gd_logo_woodcut.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Minimalist artisanal woodcut linocut ink logo design centered on warm off-white cotton paper, bold hand-carved black ink rising sun and golden wheat stalk emblem inside a crisp circle, clean bold geometric uppercase wordmark 'SOLIS' underneath, Midjourney graphic design style, flat 2D print clarity, generous negative space"
+          },
+          {
+            id: "gd_logo_swiss",
+            styleLabel: "钴蓝瑞士几何",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "钴蓝瑞士几何标",
+            shortPrompt: "Swiss modernist cobalt-blue diamond & ink-black bars \"SOLIS ROASTERY\"",
+            src: "/showcase/gd_logo_swiss.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Swiss International modernist graphic design logo identity centered on warm off-white cotton paper, bold geometric cobalt blue interlocking architectural diamond and angular diagonal bars in ink black forming a refined minimalist emblem, sharp neo-grotesk typography \"SOLIS ROASTERY\" below, Bauhaus grid precision, flat 2D print clarity, strictly blue and black ink only"
+          },
+          {
+            id: "gd_logo_folk",
+            styleLabel: "北欧复古插画",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "复古插画标",
+            shortPrompt: "Scandinavian folk flat-vector terracotta & botanical emblem \"SOLIS\"",
+            src: "/showcase/gd_logo_folk.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Mid-century Scandinavian folk illustration flat vector bakery emblem logo centered on warm ivory textured paper, stylized terracotta sun, deep forest green botanical leaves and golden crescent bread motif arranged symmetrically, warm retro serif lettering 'SOLIS' integrated below, crisp screen-print graphic design aesthetic"
+          },
+          {
+            id: "gd_logo_mono",
+            styleLabel: "极简高定压纹",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "极简压纹标",
+            shortPrompt: "luxury blind-debossed obsidian monogram \"S\" & \"SOLIS\" on alabaster card",
+            src: "/showcase/gd_logo_mono.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Ultra-minimalist luxury editorial brand identity stationery card photographed flat-lay from straight above, heavy matte obsidian-black architectural monogram 'S' and razor-clean spaced sans-serif wordmark 'SOLIS' blind-debossed on tactile warm alabaster cotton card stock, soft diagonal studio window shadow, refined graphic design presentation"
+          }
+        ],
+        medium: [
+          {
+            id: "mj_med_cyanotype",
+            styleLabel: "Cyanotype 蓝晒",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "Cyanotype 蓝晒工艺",
+            shortPrompt: "Cyanotype photographic print of a serene sitting cat with fern fronds",
+            src: "/showcase/mj_med_cyanotype.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Cyanotype photographic print of a serene sitting cat surrounded by delicate fern fronds on heavy rough cotton watercolor paper, deep Prussian blue exposure with luminous creamy white botanical silhouettes and hand-brushed emulsion edges, authentic 19th-century sun-print texture"
+          },
+          {
+            id: "mj_med_risograph",
+            styleLabel: "Risograph 孔版印刷",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "Risograph 双色孔版",
+            shortPrompt: "Risograph cobalt blue & marigold halftone print of sitting cat & monstera",
+            src: "/showcase/mj_med_risograph.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Risograph two-tone print illustration of a poised sitting cat beside a potted monstera leaf on warm cream archival paper, tactile cobalt blue and warm marigold yellow soy-ink halftone grain with subtle overprint offset texture, contemporary independent print studio aesthetic"
+          },
+          {
+            id: "mj_med_cutpaper",
+            styleLabel: "Cut Paper 立体剪纸",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "Cut Paper 立体纸雕",
+            shortPrompt: "Multi-layered 3D cut paper diorama of a calm cat in botanical window",
+            src: "/showcase/mj_med_cutpaper.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Multi-layered 3D cut paper diorama artwork of a calm sitting cat perched inside a botanical arched window, hand-cut matte cardstock layers in sage green, warm ochre, slate blue and ivory casting soft crisp directional studio shadows, tactile sculptural paper craft photography"
+          },
+          {
+            id: "mj_med_ukiyoe",
+            styleLabel: "Block Print 木刻水印",
+            modelId: "qwen-image-2.1-turbo",
+            modelLabel: "Qwen-Image-2.1",
+            title: "Block Print 木刻版画",
+            shortPrompt: "Traditional carved woodblock print of a cat with autumn ginkgo on mulberry paper",
+            src: "/showcase/mj_med_ukiyoe.webp",
+            width: 1024,
+            height: 1024,
+            prompt: "Traditional carved woodblock print illustration of a serene cat gazing at drifting golden autumn ginkgo leaves and distant misty mountain ridges, printed in deep indigo, muted ochre, celadon green and sumi ink on textured handmade mulberry paper, refined museum print clarity"
+          }
+        ]
+      };
 
-      // MidLibrary 3-Step Visual Workflow Progression (Real Reference-Image Edits!)
+      // MidLibrary 3-Step Visual Workflow Progression (Real Reference-Image Edits with Cobalt Blue & Black Brand Mark!)
       var WORKFLOW_STEPS = [
         {
           step: "01",
           id: "gd_logo_swiss",
           title: "一句话定品牌主标",
-          desc: "先用文本生成干净的 2D 瑞士风平面主标，锁定几何图形与字体语言。",
+          desc: "先用文本生成干净的钴蓝与墨黑瑞士风平面主标，锁定几何菱形架构与字体语言。",
           styleLabel: "文生图定调",
           modelId: "qwen-image-2.1-turbo",
           modelLabel: "Qwen-Image-2.1",
           src: "/showcase/gd_logo_swiss.webp",
           width: 1024,
           height: 1024,
-          prompt: "Swiss International modernist graphic design logo identity centered on clean warm cream paper, bold geometric vermilion-red semi-circle sun and crisp ink-black architectural grid bars forming a minimal emblem, sharp neo-grotesk typography 'SOLIS ROASTERY' below, Bauhaus Swiss poster precision, flat 2D vector print aesthetic"
+          prompt: "Swiss International modernist graphic design logo identity centered on warm off-white cotton paper, bold geometric cobalt blue interlocking architectural diamond and angular diagonal bars in ink black forming a refined minimalist emblem, sharp neo-grotesk typography \"SOLIS ROASTERY\" below, Bauhaus grid precision, flat 2D print clarity, strictly blue and black ink only"
         },
         {
           step: "02",
           id: "wf_02_packaging_edit",
           title: "参考图延展实体包装",
-          desc: "把步骤 01 的标志作为 <image1> 参考图，直接延展到咖啡豆罐与挂耳礼盒。",
+          desc: "把步骤 01 的标志作为 <image1> 参考图，直接延展到咖啡豆铁罐与挂耳礼盒。",
           styleLabel: "参考图编辑",
           modelId: "qwen-image-2.1-turbo",
           modelLabel: "Qwen-Image-2.1 Edit",
           src: "/showcase/wf_02_packaging_edit.webp",
           width: 1024,
           height: 1024,
-          prompt: "商业包装设计摄影实拍，将 <image1> 中的红色几何半圆太阳与黑色条纹瑞士风「SOLIS ROASTERY」品牌标志完整清晰地印制在一个哑光米白色圆柱形精品咖啡豆铁罐和旁边的牛皮纸挂耳咖啡礼盒正面，置于浅色洞石台面，清晨柔和自然侧光与细腻纸盒阴影，中画幅商业静物摄影质感"
+          prompt: "商业包装设计摄影实拍，将 <image1> 中的钴蓝色与墨黑色几何菱形架构「SOLIS ROASTERY」品牌标志完整清晰地印制在一个哑光米白色圆柱形精品咖啡豆铁罐和旁边的米白硬卡纸挂耳咖啡礼盒正面，置于浅色洞石台面，清晨柔和自然侧光与细腻阴影，中画幅商业静物摄影质感"
         },
         {
           step: "03",
           id: "wf_03_mockup_edit",
           title: "一键落地实景 Mockup",
-          desc: "继续锁定同一品牌视觉，瞬间生成帆布托特包与外带杯的真实咖啡馆实景样机。",
+          desc: "继续锁定同一钴蓝品牌视觉，瞬间生成帆布托特包与外带杯的真实咖啡馆样机。",
           styleLabel: "实景样机",
           modelId: "qwen-image-2.1-turbo",
           modelLabel: "Qwen-Image-2.1 Edit",
           src: "/showcase/wf_03_mockup_edit.webp",
           width: 1024,
           height: 1024,
-          prompt: "真实品牌视觉样机 Mockup 商业摄影，将 <image1> 中的红黑瑞士风「SOLIS ROASTERY」品牌视觉精准印制在米白厚磅帆布托特包与哑光白外带咖啡纸杯上，自然摆放在阳光明媚的极简水泥与浅橡木咖啡馆窗边台面上，真实织物褶皱与柔和日光投影，杂志级品牌视觉落地实拍"
+          prompt: "真实品牌视觉样机 Mockup 商业摄影，将 <image1> 中的钴蓝与黑色瑞士风「SOLIS ROASTERY」品牌标志精准印制在米白厚磅帆布托特包与哑光白外带咖啡纸杯上，自然摆放在阳光明媚的极简水泥与浅橡木咖啡馆窗边台面上，真实织物褶皱与柔和日光投影，杂志级品牌视觉落地实拍"
         }
       ];
 
@@ -2124,41 +2229,60 @@ POST /v1/images/generations</pre>
         grid.appendChild(card);
       });
 
-      // Render MidLibrary 4-Up Same-Subject Brand Style Matrix with clickable Prompt-as-Caption
-      STYLE_MATRIX_ITEMS.forEach(function (item) {
-        var fig = document.createElement("figure");
-        fig.className = "figure-card";
-        fig.style.margin = "0";
-        var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench", {
-          aspect: "1:1",
-          resolution: "1K",
-          remix: true
-        });
-        fig.innerHTML =
-          '<div class="figure-media" tabindex="0">' +
-          '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '" loading="lazy" decoding="async" />' +
-          "</div>" +
-          '<figcaption class="figure-meta">' +
-          '<div class="figure-head">' +
-          '<span class="figure-name">' + item.styleLabel + "</span>" +
-          '<a class="shot-remix-link" href="' + remixUrl + '">做同款</a>' +
-          "</div>" +
-          '<button type="button" class="prompt-caption-btn" title="点击查看完整提示词并做同款">' + item.shortPrompt + "</button>" +
-          "</figcaption>";
+      // Render MidLibrary 4-Up Same-Subject Style / Medium Matrix with tab switcher
+      function renderMatrixSet(setKey) {
+        var list = STYLE_MATRIX_SETS[setKey] || STYLE_MATRIX_SETS.brand;
+        matrixGrid.innerHTML = "";
+        list.forEach(function (item) {
+          var fig = document.createElement("figure");
+          fig.className = "figure-card";
+          fig.style.margin = "0";
+          var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench", {
+            aspect: "1:1",
+            resolution: "1K",
+            remix: true
+          });
+          fig.innerHTML =
+            '<div class="figure-media" tabindex="0">' +
+            '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '" loading="lazy" decoding="async" />' +
+            "</div>" +
+            '<figcaption class="figure-meta">' +
+            '<div class="figure-head">' +
+            '<span class="figure-name">' + item.styleLabel + "</span>" +
+            '<a class="shot-remix-link" href="' + remixUrl + '">做同款</a>' +
+            "</div>" +
+            '<button type="button" class="prompt-caption-btn" title="点击查看完整提示词并做同款">' + item.shortPrompt + "</button>" +
+            "</figcaption>";
 
-        var mediaEl = fig.querySelector(".figure-media");
-        var promptBtn = fig.querySelector(".prompt-caption-btn");
-        var openFn = function () { openShotDialog(item); };
-        mediaEl.addEventListener("click", openFn);
-        mediaEl.addEventListener("keydown", function (ev) {
-          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openFn(); }
+          var mediaEl = fig.querySelector(".figure-media");
+          var promptBtn = fig.querySelector(".prompt-caption-btn");
+          var openFn = function () { openShotDialog(item); };
+          mediaEl.addEventListener("click", openFn);
+          mediaEl.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openFn(); }
+          });
+          promptBtn.addEventListener("click", openFn);
+          fig.querySelector(".shot-remix-link").addEventListener("click", function () {
+            track("showcase_remix_click", { model: item.modelId, meta: { item_id: item.id } });
+          });
+          matrixGrid.appendChild(fig);
         });
-        promptBtn.addEventListener("click", openFn);
-        fig.querySelector(".shot-remix-link").addEventListener("click", function () {
-          track("showcase_remix_click", { model: item.modelId, meta: { item_id: item.id } });
+      }
+
+      renderMatrixSet("brand");
+      var matrixTabsEl = document.getElementById("matrix-tabs");
+      if (matrixTabsEl) {
+        matrixTabsEl.querySelectorAll("[data-matrix]").forEach(function (tabBtn) {
+          tabBtn.addEventListener("click", function () {
+            var setKey = tabBtn.getAttribute("data-matrix") || "brand";
+            matrixTabsEl.querySelectorAll("[data-matrix]").forEach(function (b) {
+              b.setAttribute("aria-pressed", b === tabBtn ? "true" : "false");
+            });
+            renderMatrixSet(setKey);
+            track("showcase_filter", { meta: { filter: "matrix_" + setKey } });
+          });
         });
-        matrixGrid.appendChild(fig);
-      });
+      }
 
       // Render 3-Step Visual Workflow Progression Strip
       WORKFLOW_STEPS.forEach(function (st) {
