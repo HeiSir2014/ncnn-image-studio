@@ -41,7 +41,7 @@ import { ToastViewport } from "./components/ToastViewport";
 import { lazyWithRetry } from "./lib/chunkRecovery";
 import { getBrandName } from "./lib/analytics";
 import { useColorScheme } from "./lib/theme";
-import { useTrialPolicyStore } from "./lib/trialPolicy";
+import { useTrialPolicyStore, VALID_ASPECT_RATIOS } from "./lib/trialPolicy";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { useMatrixStore } from "./stores/matrixStore";
 import { useQueueStore } from "./stores/queueStore";
@@ -115,6 +115,63 @@ export function App() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuthNeeded(true));
+  }, []);
+
+  // Hydrate initial prompt / model / aspect / lora / remix state passed from landing showcase
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const initialPrompt = sp.get("prompt")?.trim();
+    const initialModel = sp.get("model")?.trim();
+    const initialAspect = sp.get("aspect")?.trim();
+    const initialRes = sp.get("resolution")?.trim();
+    const initialLora = sp.get("lora")?.trim();
+    const initialLoraScaleRaw = sp.get("lora_scale")?.trim();
+    const initialLoraScale = initialLoraScaleRaw ? Number(initialLoraScaleRaw) : NaN;
+    const isRemix = sp.get("remix") === "1";
+    if (initialPrompt || initialModel || initialAspect || initialRes || initialLora || isRemix) {
+      const patch: Parameters<ReturnType<typeof useWorkbenchStore.getState>["patch"]>[0] = {};
+      if (initialPrompt) patch.prompt = initialPrompt;
+      if (initialModel) patch.model = initialModel;
+      if (initialAspect && (VALID_ASPECT_RATIOS as readonly string[]).includes(initialAspect)) {
+        patch.aspectRatio = initialAspect;
+        patch.useCustomSize = false;
+      }
+      if (initialRes === "512" || initialRes === "1K" || initialRes === "2K") {
+        patch.resolution = initialRes;
+        patch.useCustomSize = false;
+      }
+      if (isRemix) {
+        patch.useCustomSize = false;
+        patch.batch = 1;
+        patch.srScale = 0;
+        patch.seed = "";
+        patch.loraPath = initialLora || null;
+        if (initialLora && Number.isFinite(initialLoraScale) && initialLoraScale > 0 && initialLoraScale <= 2) {
+          patch.loraScale = initialLoraScale;
+        }
+        patch.refImages = [];
+        patch.controlImageUrl = null;
+        patch.transparent = false;
+        patch.parentId = null;
+      } else if (initialLora) {
+        patch.loraPath = initialLora;
+        if (Number.isFinite(initialLoraScale) && initialLoraScale > 0 && initialLoraScale <= 2) {
+          patch.loraScale = initialLoraScale;
+        }
+      }
+      useWorkbenchStore.getState().patch(patch);
+      sp.delete("prompt");
+      sp.delete("model");
+      sp.delete("aspect");
+      sp.delete("resolution");
+      sp.delete("lora");
+      sp.delete("lora_scale");
+      sp.delete("remix");
+      const cleanQs = sp.toString();
+      const nextUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}${window.location.hash}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
   }, []);
 
   const isAuthenticated =

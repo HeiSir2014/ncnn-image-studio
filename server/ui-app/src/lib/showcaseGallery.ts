@@ -1,4 +1,5 @@
 export type ShowcaseStyleCategory =
+  | "imagination"
   | "cinema"
   | "poster"
   | "brand"
@@ -13,6 +14,8 @@ export interface ShowcaseGalleryItem {
   styleLabel: string;
   modelId: string;
   modelLabel: string;
+  loraPath?: string;
+  loraScale?: number;
   title: string;
   src: string;
   width: number;
@@ -27,6 +30,186 @@ export interface ShowcaseGalleryItem {
  * so trial users clicking "做同款" receive zero-latency cached hits on first submit.
  */
 export const SHOWCASE_GALLERY_ITEMS: ShowcaseGalleryItem[] = [
+  {
+    id: "cx_05",
+    category: "imagination",
+    styleLabel: "微观奇想",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Detail-Fix",
+    loraPath: "qwen2.1-detail-fix-2.0.safetensors",
+    loraScale: 0.5,
+    title: "茶盏里的江南雪镇",
+    src: "/showcase/cx_05_teacup_jiangnan_town.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "极致微距静物奇幻摄影，清晨柔和日光洒在温润老胡桃木茶席上，一只带有细腻冰裂开片釉面的天青色宋代汝窑瓷茶盏静置中央；茶盏内部清澈微温的茶汤宛如一面微缩江南河道，沿着茶盏内壁错落建起极其精细的微缩白墙黛瓦徽派古镇建筑、精致石拱小桥与停泊水面的微型乌篷船，微缩檐角点亮暖黄小灯笼并倒映在茶汤涟漪之中，一缕轻柔白茶汽如山间晨雾般缭绕古镇，100mm 微距镜头浅景深，釉面与瓦片细节纤毫毕现",
+  },
+  {
+    id: "cx_06",
+    category: "imagination",
+    styleLabel: "微观宇宙",
+    modelId: "ideogram-4.6",
+    modelLabel: "Ideogram 4.6",
+    title: "青花瓷裂纹里的星河长城",
+    src: "/showcase/cx_06_porcelain_cosmos_wall.webp",
+    width: 896,
+    height: 1152,
+    aspect: "3:4",
+    prompt:
+      "Museum-grade surreal fine-art studio photography on a serene pale warm-alabaster pedestal in soft morning daylight, an exquisite Ming Dynasty blue-and-white porcelain meiping vase painted with delicate cobalt mountain landscapes; one side of the glossy porcelain vase gracefully splits open along a shimmering golden kintsugi seam, revealing not empty clay inside but a breathtaking luminous deep-indigo cosmos nebula with a winding miniature golden Great Wall of China glowing softly across cosmic mountain ridges inside the vessel, extraordinary contrast between serene sunlit porcelain exterior and infinite starry universe within, ultra-sharp macro ceramic glaze reflections",
+  },
+  {
+    id: "cx_01",
+    category: "imagination",
+    styleLabel: "以古观今",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Lenovo",
+    loraPath: "lenovo_qwen21.safetensors",
+    loraScale: 0.85,
+    title: "青绿地铁站",
+    src: "/showcase/cx_01_subway_song_landscape.webp",
+    width: 1280,
+    height: 768,
+    aspect: "16:9",
+    prompt:
+      "真实生活抓拍摄影风格，明亮通透的现代城市高架地铁车厢内部侧拍，一位身着米白色棉麻风衣的年轻中国女孩安静靠窗坐着，身旁小桌放着一杯透明杯冰美式咖啡，眼神望向窗外；巨大的透明车窗外并非现代城市楼宇，而是阳光照耀下真实立体的宋代青绿山水云海，层峦叠翠、薄雾缭绕，山脚清澈碧江上漂着一叶乌篷扁舟，温暖清亮的午前日光透过车窗斜洒在金属扶手与她的肩头，自然真实胶片色调，无磨皮塑料感，35mm 镜头自然景深",
+  },
+  {
+    id: "cx_02",
+    category: "imagination",
+    styleLabel: "以古观今",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Grainscape",
+    loraPath: "grainscape_qwen21.safetensors",
+    loraScale: 0.65,
+    title: "长安夜宵摊",
+    src: "/showcase/cx_02_changan_night_market.webp",
+    width: 896,
+    height: 1152,
+    aspect: "3:4",
+    prompt:
+      "35mm 电影胶片纪实摄影，中国古都雨后微湿的温暖夏夜街头大排档，灯光温暖明亮地照亮两人自然笑颜；一张木质折叠小方桌上只摆着一盘红亮冒着热气的麻辣小龙虾，左侧一位梳着优雅传统唐代束发发髻并插白玉发簪的清俊古代青年，身穿天青色暗纹织金唐制圆领袍，正自然微笑着举起手中冰啤酒玻璃杯，与右侧穿简约米白卫衣的现代中国青年清脆碰杯畅饮，手部自然清晰；右侧近景有现代夜市暖黄串灯与热闹街景，远处薄雾深蓝夜空下巍峨矗立着金光璀璨的盛唐大明宫飞檐殿宇，细腻电影胶片颗粒，烟火气与奇幻古今同框浑然一体",
+  },
+  {
+    id: "cx_08",
+    category: "imagination",
+    styleLabel: "宏观史诗",
+    modelId: "ideogram-4.6",
+    modelLabel: "Ideogram 4.6",
+    title: "逍遥游 · 梯田云端大鲲",
+    src: "/showcase/cx_08_terraces_cloud_kun.webp",
+    width: 1280,
+    height: 768,
+    aspect: "16:9",
+    prompt:
+      "Breathtaking poetic Chinese fantasy cinema wide shot at luminous golden-hour dawn over sprawling Yuanyang terraced mountain mirror rice paddies in Yunnan, every curved water terrace reflecting glowing apricot sunrise light and pale celadon sky; in the far atmospheric distance, a colossal mythical celestial whale (Kun from Zhuangzi) gracefully arches in a fluid curve as it breaches out of and dives back into the vast volumetric sunlit sea of morning clouds, swirling cloud ribbons naturally wrapping around its flanks and tail fluke with warm golden sunrise rim light along its pale celadon-white back so it integrates seamlessly into the mist and sky, a tiny lone traveler with a woven bamboo basket standing on a narrow paddy ridge gazing upward in quiet awe, IMAX 70mm atmospheric grandeur",
+  },
+  {
+    id: "cx_04",
+    category: "imagination",
+    styleLabel: "以古观今",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Canon",
+    loraPath: "canon_qwen21.safetensors",
+    loraScale: 0.7,
+    title: "画中流水入展厅",
+    src: "/showcase/cx_04_museum_living_scroll.webp",
+    width: 896,
+    height: 1152,
+    aspect: "3:4",
+    prompt:
+      "高级建筑艺术摄影，全画幅单反自然光实拍，宽敞明亮的当代极简白色美术馆展厅，一幅高达六米的巨幅宋代青绿山水丝绢长卷从天窗垂落，奇幻的是画卷下端并未终止而是化作真实清澈的碧绿溪水，轻柔流淌到抛光浅灰水磨石展厅地面上形成一片镜面浅池，水面漂浮着几片真实翠绿荷叶与涟漪；一位身着素雅新中式黑长裙的年轻女策展人侧身静立在水池边缘仰望画卷，柔和天窗漫射光洒满展厅，通透克制，博物馆高级美学",
+  },
+  {
+    id: "cx_03",
+    category: "imagination",
+    styleLabel: "东方机关术",
+    modelId: "flux3-klein",
+    modelLabel: "FLUX.3 Klein",
+    title: "故宫雪后机关鹤",
+    src: "/showcase/cx_03_palace_clockwork_crane.webp",
+    width: 896,
+    height: 1152,
+    aspect: "3:4",
+    prompt:
+      "电影级超写实摄影，北京雪后初霁的清冷蓝调黄昏，前景与中景是覆着薄雪的故宫角楼琉璃金瓦、精美脊兽与朱红飞檐；一只身姿极其修长优雅的东方机械仙鹤正从角楼飞檐瓦脊上舒展双翼轻盈振翅起飞，拥有仙鹤标志性的修长S形优雅长颈、修长灵巧的鎏金黄铜细长鹤腿与宽阔舒展的宏大羽翼，鹤身由景泰蓝钴蓝掐丝珐琅、精密鎏金黄铜钟表齿轮骨架与层层叠叠半透明温润羊脂白玉羽毛榫卯镶嵌而成，羽翼内侧透出克制柔和的暖白微光，零星细雪飘落，背景是深邃蓝调天空与地平线一抹金色晚霞，中画幅 85mm 镜头，顶级博物馆级工美微距质感",
+  },
+  {
+    id: "cx_07",
+    category: "imagination",
+    styleLabel: "微观奇想",
+    modelId: "flux3-klein",
+    modelLabel: "FLUX.3 Klein",
+    title: "掌中琥珀 · 远古山海",
+    src: "/showcase/cx_07_amber_ancient_realm.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "超写实微距艺术摄影，清晨清透的金色逆光中，一只修长干净的东方手掌轻轻托起一枚鸡蛋大小、晶莹剔透的蜂蜜金色透明琥珀原石；透过折射光线清晰可见琥珀内部完整封存着一座微缩远古山海秘境——云雾缭绕的青翠苍松峻岭、一道银白微缩飞瀑，以及一只半透明水晶琉璃小鹿正优雅跃过石梁，温暖剔透的金色焦散光斑折射在掌心肌肤上，极浅景深与光学级通透琥珀折射质感",
+  },
+  {
+    id: "era_04",
+    category: "imagination",
+    styleLabel: "东方未来",
+    modelId: "flux3-klein",
+    modelLabel: "FLUX.3 Klein",
+    title: "天宫浮岛生态城",
+    src: "/showcase/era_04_future_tiangong_ecocity.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "顶级未来建筑摄影大片，公元 2200 年东方太阳朋克未来山水生态城，同一片辽阔大江青山河谷在晴朗明亮的上午日光与蓬松白洁云海间延展；半空中宏伟地悬浮着一座融合现代流体曲线与汉唐舒展飞檐意韵的未来主义白色超材料生态天宫建筑群，由温润哑光洁白陶瓷复合材料、温暖原木格栅与通透曲面玻璃打造，建筑群层叠垂落着生机盎然的空中翠竹园林与多道银白飞瀑落入云海，洁净的建筑轮廓与远处连绵青绿山脉、碧蓝大江和谐共生，通透明亮的电影级日光与空气透视，极简高级建筑设计美学，画面干净克制，无任何飞碟或怪异飞行器",
+  },
+  {
+    id: "era_02",
+    category: "imagination",
+    styleLabel: "古代盛世",
+    modelId: "ideogram-4.6",
+    modelLabel: "Ideogram 4.6",
+    title: "上元长安千灯夜",
+    src: "/showcase/era_02_ancient_changan_lanterns.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "Magnificent historical Chinese cinema epic scene at clear sapphire blue-hour twilight during the Tang Dynasty Shangyuan Lantern Festival, a grand winding river valley crowned with stately ancient Chang'an timber-and-tile palaces, curved flying eaves, pagodas, and stone arch bridges glowing warmly; tens of thousands of golden lotus river lanterns drifting along the mirror-still river while luminous sky lanterns rise gently into the indigo twilight sky, refined imperial elegance, crisp architectural detail, warm atmospheric depth without gaudy neon",
+  },
+  {
+    id: "era_03",
+    category: "imagination",
+    styleLabel: "当代中国",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Lenovo",
+    loraPath: "lenovo_qwen21.safetensors",
+    loraScale: 0.85,
+    title: "山城云轨晨曦",
+    src: "/showcase/era_03_modern_mountain_monorail.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "国家地理封面级真实航拍大片，黄金日出晨光中的当代中国山水立体超级江城（重庆来福士与宏伟跨江斜拉大桥意象），饱满大气的低机位俯拍构图，前景一列极具速度感的银白色流线型高架云轨列车正优雅穿梭在绿意盎然的立体山城高架与错落建筑间，中景雄伟的白色双塔跨江斜拉大桥横跨烟波浩渺的碧绿大江，对岸极富未来雕塑感的现代化地标玻璃摩天大楼群破开洁白翻涌的平流云海直插云霄，温暖透亮的金色朝霞洒满云海、江面与玻璃幕墙，真实通透无过饱和，气势恢宏",
+  },
+  {
+    id: "era_01",
+    category: "imagination",
+    styleLabel: "原始文明",
+    modelId: "qwen-image-2.1-turbo",
+    modelLabel: "Qwen-2.1 · Grainscape",
+    loraPath: "grainscape_qwen21.safetensors",
+    loraScale: 0.68,
+    title: "星河岩画与初火",
+    src: "/showcase/era_01_primitive_starfire.webp",
+    width: 1024,
+    height: 1024,
+    aspect: "1:1",
+    prompt:
+      "史诗电影剧照摄影，远古原始社会深蓝暮色中的壮阔黄河上游大河谷，远处雪峰连绵与辽阔大河静谧蜿蜒，右侧高耸的天然赭石悬崖下燃起一簇温暖跃动的原始篝火，几位身披兽皮的远古先民围火而坐，明亮温暖的橙黄火光照亮了粗粝岩壁上用天然赭石与木炭绘制的远古奔鹿群、水纹波浪、飞鹤与北斗星象岩画（不含圆形太阳图案），头顶是清澈璀璨的银河星空，庄严震撼的文明起源气息，35mm 电影胶片颗粒质感",
+  },
   {
     id: "land_05",
     category: "cinema",

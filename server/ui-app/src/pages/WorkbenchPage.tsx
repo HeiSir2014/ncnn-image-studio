@@ -2440,7 +2440,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 sm:grid-cols-3 lg:grid-cols-4">
                     {(emptyFeedTab === "graphic"
                       ? SHOWCASE_GALLERY_ITEMS.filter((x) => x.category === "brand" || x.category === "poster")
-                      : SHOWCASE_GALLERY_ITEMS.slice(0, 8)
+                      : SHOWCASE_GALLERY_ITEMS.slice(0, 12)
                     ).map((item, idx) => (
                       <button
                         key={item.id}
@@ -2456,6 +2456,8 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                             aspectRatio: item.aspect,
                             resolution: safeRes,
                             useCustomSize: false,
+                            loraPath: item.loraPath ?? null,
+                            ...(item.loraPath && item.loraScale ? { loraScale: item.loraScale } : {}),
                           });
                           showToast(`已填入「${item.title}」同款提示词`, "ok", 1800);
                           promptTextareaRef.current?.focus();

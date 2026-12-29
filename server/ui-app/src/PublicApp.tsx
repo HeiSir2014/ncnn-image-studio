@@ -158,8 +158,11 @@ export function PublicApp() {
     const initialModel = sp.get("model")?.trim();
     const initialAspect = sp.get("aspect")?.trim();
     const initialRes = sp.get("resolution")?.trim();
+    const initialLora = sp.get("lora")?.trim();
+    const initialLoraScaleRaw = sp.get("lora_scale")?.trim();
+    const initialLoraScale = initialLoraScaleRaw ? Number(initialLoraScaleRaw) : NaN;
     const isRemix = sp.get("remix") === "1";
-    if (initialPrompt || initialModel || initialAspect || initialRes || isRemix) {
+    if (initialPrompt || initialModel || initialAspect || initialRes || initialLora || isRemix) {
       const patch: Parameters<ReturnType<typeof useWorkbenchStore.getState>["patch"]>[0] = {};
       if (initialPrompt) patch.prompt = initialPrompt;
       if (initialModel) patch.model = initialModel;
@@ -177,17 +180,27 @@ export function PublicApp() {
         patch.batch = 1;
         patch.srScale = 0;
         patch.seed = "";
-        patch.loraPath = null;
+        patch.loraPath = initialLora || null;
+        if (initialLora && Number.isFinite(initialLoraScale) && initialLoraScale > 0 && initialLoraScale <= 2) {
+          patch.loraScale = initialLoraScale;
+        }
         patch.refImages = [];
         patch.controlImageUrl = null;
         patch.transparent = false;
         patch.parentId = null;
+      } else if (initialLora) {
+        patch.loraPath = initialLora;
+        if (Number.isFinite(initialLoraScale) && initialLoraScale > 0 && initialLoraScale <= 2) {
+          patch.loraScale = initialLoraScale;
+        }
       }
       useWorkbenchStore.getState().patch(patch);
       sp.delete("prompt");
       sp.delete("model");
       sp.delete("aspect");
       sp.delete("resolution");
+      sp.delete("lora");
+      sp.delete("lora_scale");
       sp.delete("remix");
       const cleanQs = sp.toString();
       const nextUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}${window.location.hash}`;
