@@ -410,15 +410,15 @@ export const SHOWCASE_GALLERY_ITEMS: ShowcaseGalleryItem[] = [
     id: "gd_print_infographic",
     category: "poster",
     styleLabel: "印刷信息图",
-    modelId: "qwen-image-2.1-turbo",
-    modelLabel: "Qwen-Image-2.1",
+    modelId: "ideogram-4.6",
+    modelLabel: "Ideogram 4.6",
     title: "BREWING GUIDE 信息图",
     src: "/showcase/gd_print_infographic.webp",
     width: 896,
     height: 1152,
     aspect: "3:4",
     prompt:
-      "Mid-century Swiss-style botanical coffee print poster on warm ivory archival cotton paper, clean bold flat geometric screen-print illustration of a cobalt blue pour-over kettle, sage green ceramic dripper and golden hourglass arranged vertically in three crisp minimal panels numbered \"01\", \"02\", \"03\", bold clean Swiss grotesk headline \"BREWING GUIDE\" at top, zero small body text, museum graphic design print clarity",
+      "Mid-century Swiss International graphic design editorial infographic poster printed on tactile warm ivory archival cotton paper, clean bold flat geometric screen-print illustration structured in three crisp horizontal rows separated by thin charcoal hairline rules: top giant clean neo-grotesk headline \"BREWING GUIDE\" in deep cobalt blue; row 1 with a cobalt blue gooseneck pour-over kettle and clean bold label \"01 BLOOM\" and \"92°C · 40G\"; row 2 with a sage green fluted ceramic dripper and clean bold label \"02 POUR\" and \"250ML WATER\"; row 3 with a golden glass server carafe and clean bold label \"03 SERVE\" and \"TIME 2:30\"; generous clean margins, zero tiny paragraph text, razor-sharp museum typography and screen-print clarity",
   },
   {
     id: "gd_icons_cutpaper",
@@ -446,7 +446,7 @@ export const SHOWCASE_GALLERY_ITEMS: ShowcaseGalleryItem[] = [
     height: 1152,
     aspect: "3:4",
     prompt:
-      "Clean modern architectural studio website landing page UI design presented flat on a soft warm light-gray desk backdrop, crisp white web page layout featuring clean top navigation bar \"ATELIER NORD\" on left and \"WORKS   STUDIO   CONTACT\" on right, large minimalist headline \"ARCHITECTURE IN SILENCE\" above a wide serene concrete pavilion photograph, structured three-column architectural project thumbnail row below and a sleek dark obsidian footer",
+      "Clean modern architectural studio website landing page UI design presented flat on a soft warm alabaster desk backdrop, crisp white webpage canvas with generous whitespace: top navigation bar showing \"ATELIER NORD\" on left and \"WORKS   STUDIO   CONTACT\" on right; large ultra-clean minimalist black headline \"ARCHITECTURE IN SILENCE\" above a serene wide brutalist concrete pavilion photograph reflected in calm water; structured 3-column project gallery row below featuring three distinct minimalist architectural photographs with clean bold short titles directly underneath reading \"01 KYOTO\", \"02 OSLO\", \"03 ZURICH\" and no extra small body text; sleek matte black footer displaying \"ATELIER NORD 2026\" on left, museum-grade digital UI clarity",
   },
   {
     id: "gd_ideogram_menu",

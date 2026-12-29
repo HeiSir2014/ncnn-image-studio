@@ -22,6 +22,7 @@ import {
 import { api, resolveMediaUrl, resolveThumbUrl } from "../api/client";
 import type { HistoryRecord } from "../api/types";
 import { copyText } from "../lib/clipboard";
+import { useLivePreview } from "../lib/useLivePreview";
 import { SmartImage } from "./SmartImage";
 import { SplitCompareStage } from "./SplitCompareStage";
 import { useQueueStore } from "../stores/queueStore";
@@ -33,6 +34,7 @@ interface HeroStageProps {
   activeRecord: HistoryRecord | null;
   upscaleAvailable: boolean;
   cutoutAvailable: boolean;
+  livePreviewEnabled?: boolean;
   onOpenRecipes: () => void;
   onInspectPngInfo: (url: string) => void;
   onOpenCanvasEditor: (url: string) => void;
@@ -45,6 +47,7 @@ export function HeroStage({
   activeRecord,
   upscaleAvailable,
   cutoutAvailable,
+  livePreviewEnabled = false,
   onOpenRecipes,
   onInspectPngInfo,
   onOpenCanvasEditor,
@@ -58,7 +61,6 @@ export function HeroStage({
   const [checker, setChecker] = useState(false);
   const seenStageSrDoneIdRef = useRef<string | null>(null);
   const [loupePos, setLoupePos] = useState<{ x: number; y: number } | null>(null);
-  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
   const [exposureFrames, setExposureFrames] = useState<string[]>([]);
   const [selectedExposureIdx, setSelectedExposureIdx] = useState<number | null>(null);
   const [postOpStatus, setPostOpStatus] = useState<string | null>(null);
@@ -89,40 +91,31 @@ export function HeroStage({
 
   const isRunning = Boolean(queue.runningId);
 
-  // Poll /api/live-preview at 650ms while a job runs & capture Exposure Sheet step filmstrip
   useEffect(() => {
-    if (!isRunning) {
-      setLivePreviewUrl(null);
-      return;
+    if (isRunning) {
+      setExposureFrames((prev) => {
+        for (const u of prev) URL.revokeObjectURL(u);
+        return [];
+      });
+      setSelectedExposureIdx(null);
     }
-    setExposureFrames([]);
-    setSelectedExposureIdx(null);
-    let alive = true;
-    let lastSize = -1;
-    const poll = async () => {
-      try {
-        const res = await fetch(resolveMediaUrl(`/api/live-preview?t=${Date.now()}`), { credentials: "include" });
-        if (!alive) return;
-        if (res.status === 200) {
-          const blob = await res.blob();
-          if (blob.size !== lastSize && blob.size > 0) {
-            lastSize = blob.size;
-            const url = URL.createObjectURL(blob);
-            setLivePreviewUrl(url);
-            setExposureFrames((prev) => [...prev.slice(-11), url]);
-          }
-        }
-      } catch {
-        // transient preview poll failure is harmless
-      }
-    };
-    void poll();
-    const timer = setInterval(poll, 700);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
   }, [isRunning]);
+
+  // Only poll /api/live-preview in standalone local mode while an image job runs (adaptive 204 backoff + visibility pause)
+  const livePreviewUrl = useLivePreview(isRunning && livePreviewEnabled, {
+    intervalMs: 900,
+    retainBlobs: true,
+    onFrame: (url) => {
+      setExposureFrames((prev) => {
+        const next = [...prev, url];
+        if (next.length > 12) {
+          const evicted = next.shift();
+          if (evicted) URL.revokeObjectURL(evicted);
+        }
+        return next;
+      });
+    },
+  });
 
   const currentUrl =
     wb.stage.activeImageUrl || (activeRecord?.files[0] ? `/files/${activeRecord.files[0]}` : null);

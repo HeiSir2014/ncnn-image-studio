@@ -2264,6 +2264,7 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               activeRecord={activeRecord}
               upscaleAvailable={upscaleAvailable}
               cutoutAvailable={cutoutAvailable}
+              livePreviewEnabled={health?.role === "standalone"}
               onOpenRecipes={() => setRecipesOpen(true)}
               onInspectPngInfo={(url) => void handleInspectStagePng(url)}
               onOpenCanvasEditor={(url) => {

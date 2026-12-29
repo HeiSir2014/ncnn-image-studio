@@ -1079,7 +1079,51 @@ input[type="range"].studio-video-range::-moz-range-thumb {
 }
 
 .studio-hovercard-enter {
-  animation: studio-hovercard-in 140ms var(--ease-tactile);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: studio-hovercard-in 140ms var(--ease-tactile);
+  }
+}
+
+/* Optical laser scan sweep displayed over thumbnail preview while HD original downloads.
+ * Compositor-only transform animation gated behind prefers-reduced-motion: no-preference
+ * (modern-web-guidance: motion). */
+@keyframes studio-laser-sweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+.studio-laser-scan-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.studio-laser-scan-beam {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    light-dark(rgba(37, 99, 235, 0.08), rgba(56, 189, 248, 0.12)) 38%,
+    light-dark(rgba(37, 99, 235, 0.28), rgba(56, 189, 248, 0.34)) 49%,
+    light-dark(rgba(59, 130, 246, 0.92), rgba(125, 211, 252, 0.95)) 50%,
+    light-dark(rgba(37, 99, 235, 0.28), rgba(56, 189, 248, 0.34)) 51%,
+    light-dark(rgba(37, 99, 235, 0.08), rgba(56, 189, 248, 0.12)) 62%,
+    transparent 100%
+  );
+  will-change: transform;
+
+  @media (prefers-reduced-motion: no-preference) {
+    opacity: 1;
+    animation: studio-laser-sweep 1.8s ease-in-out infinite alternate;
+  }
 }
 
 /* Repeated per-row copy affordance (modern-web-guidance: copy-button) */

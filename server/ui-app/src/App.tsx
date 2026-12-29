@@ -186,14 +186,21 @@ export function App() {
     queryKey: ["health"],
     queryFn: () => api.health(),
     enabled: isAuthenticated && !authQuery.isLoading,
-    refetchInterval: 15_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   const historyQuery = useQuery({
     queryKey: ["history", "recent"],
     queryFn: () => api.listHistory({ limit: 80 }),
     enabled: isAuthenticated && !authQuery.isLoading,
-    refetchInterval: 20_000,
+    staleTime: 15_000,
+    // SSE (/api/events) pushes instant history invalidations on every job change; 60s poll is a calm safety net.
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   // Live SSE subscription to /api/events for instant cross-tab/worker updates

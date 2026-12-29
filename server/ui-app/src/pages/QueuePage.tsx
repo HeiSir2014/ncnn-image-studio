@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -26,6 +26,7 @@ import { StudioVideoPlayer } from "../components/StudioVideoPlayer";
 import { ThumbnailHoverZoom } from "../components/ThumbnailHoverZoom";
 import { copyText } from "../lib/clipboard";
 import { formatRecordDimensionMeta } from "../lib/mediaMeta";
+import { useLivePreview } from "../lib/useLivePreview";
 import { useQueueStore, type LocalQueueItem } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
 import { useUpscaleStore } from "../stores/upscaleStore";
@@ -50,7 +51,6 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
   const queue = useQueueStore();
   const upscale = useUpscaleStore();
   const wb = useWorkbenchStore();
-  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "running" | "done" | "error">("all");
   const [lightboxRecord, setLightboxRecord] = useState<HistoryRecord | null>(null);
   const [mediaPreviewRecord, setMediaPreviewRecord] = useState<HistoryRecord | null>(null);
@@ -58,50 +58,22 @@ export function QueuePage({ health, recentHistory }: QueuePageProps) {
   const { data: boardsData } = useQuery({
     queryKey: ["boards"],
     queryFn: () => api.listBoards(),
-    staleTime: 30_000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
-  const hasRunning = Boolean(queue.runningId) || recentHistory.some((r) => r.status === "running");
-
-  // Fetch /api/live-preview cleanly (HTTP 200 blob only) instead of binding <img> directly to a 204 URL
-  useEffect(() => {
-    if (!hasRunning) {
-      setLivePreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      return;
-    }
-    let alive = true;
-    let lastSize = -1;
-    let activeBlobUrl: string | null = null;
-    const poll = async () => {
-      try {
-        const res = await fetch(resolveMediaUrl(`/api/live-preview?t=${Date.now()}`), { credentials: "include" });
-        if (!alive) return;
-        if (res.status === 200) {
-          const blob = await res.blob();
-          if (alive && blob.size > 0 && blob.size !== lastSize) {
-            lastSize = blob.size;
-            const nextUrl = URL.createObjectURL(blob);
-            const prevUrl = activeBlobUrl;
-            activeBlobUrl = nextUrl;
-            setLivePreviewUrl(nextUrl);
-            if (prevUrl) URL.revokeObjectURL(prevUrl);
-          }
-        }
-      } catch {
-        // transient preview poll failure is harmless
-      }
-    };
-    void poll();
-    const timer = setInterval(poll, 1100);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
-    };
-  }, [hasRunning]);
+  // Live preview frames (latest.png) are only emitted by standalone local C++ image denoising.
+  // Skip completely in gateway/cluster mode, trial sessions, or when only video/tts/upscale jobs run.
+  const hasRunningImageJob =
+    Boolean(queue.runningId) ||
+    recentHistory.some(
+      (r) =>
+        r.status === "running" &&
+        (r.source === "studio" || r.source === "openai_gen" || r.source === "openai_edit")
+    );
+  const livePreviewUrl = useLivePreview(health?.role === "standalone" && hasRunningImageJob, {
+    intervalMs: 1400,
+  });
 
   const filteredHistory = useMemo(
     () =>

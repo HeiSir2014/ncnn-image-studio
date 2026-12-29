@@ -277,14 +277,21 @@ export function PublicApp() {
     queryKey: ["health"],
     queryFn: () => api.health(),
     enabled: isAuthenticated && !authQuery.isLoading,
-    refetchInterval: 15_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   const historyQuery = useQuery({
     queryKey: ["history", "recent"],
     queryFn: () => api.listHistory({ limit: 80 }),
     enabled: isAuthenticated && !authQuery.isLoading,
-    refetchInterval: 20_000,
+    staleTime: 15_000,
+    // SSE (/api/events) pushes instant history invalidations; 60s poll is a calm fallback.
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   // Tenant-isolated live SSE subscription
@@ -295,7 +302,6 @@ export function PublicApp() {
       es = new EventSource(resolveMediaUrl("/api/events"));
       es.addEventListener("history", () => {
         void qc.invalidateQueries({ queryKey: ["history"] });
-        void qc.invalidateQueries({ queryKey: ["health"] });
       });
     } catch {
       // ignore EventSource init failure

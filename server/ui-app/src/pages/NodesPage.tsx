@@ -127,13 +127,18 @@ export function NodesPage() {
   const clusterQuery = useQuery({
     queryKey: ["cluster-workers"],
     queryFn: () => adminApi.getClusterWorkers(),
-    refetchInterval: 8_000,
+    staleTime: 8_000,
+    refetchInterval: 12_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   const dashboardQuery = useQuery({
     queryKey: ["dashboard", range],
     queryFn: () => adminApi.getDashboard({ granularity: "day", range }),
     enabled: tab === "analytics",
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 
   const logsQuery = useQuery({
@@ -141,6 +146,8 @@ export function NodesPage() {
     queryFn: () => adminApi.getRecentLogs(logLimit, logLevel || undefined),
     enabled: tab === "logs",
     refetchInterval: tab === "logs" && logAutoRefresh ? 5_000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
 
   const rawLogItems = logsQuery.data?.items ?? [];
