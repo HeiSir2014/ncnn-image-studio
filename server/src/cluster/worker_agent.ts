@@ -16,6 +16,11 @@ import type { NativeCutoutEngine, NativeFaceEngine } from "../types";
 import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import { SystemMetricsSampler } from "./sys_metrics";
 import {
+  evaluateResourceAdmission,
+  type ResourceAdmissionRequest,
+  type ResourceAdmissionResult,
+} from "./resource_guard";
+import {
   decodeEnvelope,
   encodeEnvelope,
   presetToWorkerInfo,
@@ -117,14 +122,15 @@ export class WorkerAgent {
     gpuPowerW?: number;
     ts: number;
   } = { ts: 0 };
-  private gpuSampling = false;
+  private gpuSamplePromise: Promise<void> | null = null;
+  private selfVramUsedMb = 0;
   private readonly sysMetrics: SystemMetricsSampler;
 
-  private refreshGpuMetricsAsync(): void {
+  private refreshGpuMetricsAsync(minAgeMs = 10_000): Promise<void> {
     const now = Date.now();
-    if (this.gpuSampling || now - this.gpuCache.ts < 10_000) return;
-    this.gpuSampling = true;
-    void (async () => {
+    if (this.gpuSamplePromise) return this.gpuSamplePromise;
+    if (now - this.gpuCache.ts < minAgeMs) return Promise.resolve();
+    this.gpuSamplePromise = (async () => {
       try {
         if (process.platform === "darwin") {
           const pCpu = Bun.spawn(["sysctl", "-n", "machdep.cpu.brand_string"], { stdout: "pipe", stderr: "ignore" });
@@ -195,13 +201,64 @@ export class WorkerAgent {
         // nvidia-smi / sysctl unavailable; gracefully degrade
       } finally {
         this.gpuCache.ts = Date.now();
-        this.gpuSampling = false;
+        this.gpuSamplePromise = null;
       }
     })();
+    return this.gpuSamplePromise;
+  }
+
+  private async refreshGpuMetricsNow(maxAgeMs = 3_000): Promise<void> {
+    try {
+      await Promise.race([
+        this.refreshGpuMetricsAsync(maxAgeMs),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_500)),
+      ]);
+    } catch {
+      // ignore timeout/errors
+    }
+  }
+
+  private currentSelfVramUsedMb(modelsLoaded: boolean): number {
+    if (!modelsLoaded) {
+      this.selfVramUsedMb = 0;
+      return 0;
+    }
+    if (typeof this.gpuCache.vramUsedMb === "number" && this.selfVramUsedMb > this.gpuCache.vramUsedMb) {
+      this.selfVramUsedMb = this.gpuCache.vramUsedMb;
+    }
+    return this.selfVramUsedMb;
+  }
+
+  private async checkLocalResourceAdmission(
+    req: ResourceAdmissionRequest
+  ): Promise<{ result: ResourceAdmissionResult; ramUsedMb: number; vramUsedMb?: number; selfVramUsedMb: number }> {
+    await this.refreshGpuMetricsNow(3_000);
+    const activePreset = this.registry.getActiveDescriptor();
+    const st = this.registry.getActiveDriver().status();
+    const gpu = this.gpuCache;
+    const sys = this.sysMetrics.sample();
+    const ramUsedMb = process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb;
+    const selfVramUsedMb = this.currentSelfVramUsedMb(st.modelsLoaded);
+    const result = evaluateResourceAdmission(
+      {
+        ramTotalMb: sys.ramTotalMb,
+        ramUsedMb,
+        processRssMb: sys.processRssMb,
+        vramTotalMb: gpu.vramTotalMb,
+        vramUsedMb: gpu.vramUsedMb,
+        selfVramUsedMb,
+        gpuName: gpu.gpuName,
+        platform: process.platform,
+        modelsLoaded: st.modelsLoaded,
+        activeModelId: activePreset.id,
+      },
+      req
+    );
+    return { result, ramUsedMb, vramUsedMb: gpu.vramUsedMb, selfVramUsedMb };
   }
 
   private sampleGpuMetrics() {
-    this.refreshGpuMetricsAsync();
+    void this.refreshGpuMetricsAsync();
     return this.gpuCache;
   }
 
@@ -272,6 +329,7 @@ export class WorkerAgent {
             nextKind,
           });
           this.registry.unloadActive();
+          this.selfVramUsedMb = 0;
           this.cutoutEngine?.unload();
           this.ttsRunner?.unload();
         } else if (nextKind === "upscale" && prevKind !== "upscale") {
@@ -280,6 +338,7 @@ export class WorkerAgent {
             nextKind,
           });
           this.registry.unloadActive();
+          this.selfVramUsedMb = 0;
           this.cutoutEngine?.unload();
           this.h3VideoRunner?.unload();
           this.ttsRunner?.unload();
@@ -290,6 +349,7 @@ export class WorkerAgent {
             nextKind,
           });
           this.registry.unloadActive();
+          this.selfVramUsedMb = 0;
           this.cutoutEngine?.unload();
           this.h3VideoRunner?.unload();
         } else if (prevKind === "video" && nextKind !== "video") {
@@ -341,6 +401,7 @@ export class WorkerAgent {
           gpuName: gpu.gpuName,
           vramTotalMb: gpu.vramTotalMb,
           vramUsedMb: gpu.vramUsedMb,
+          selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded),
           gpuUtilPct: gpu.gpuUtilPct,
           gpuTempC: gpu.gpuTempC,
           gpuPowerW: gpu.gpuPowerW,
@@ -579,6 +640,7 @@ export class WorkerAgent {
         gpuName: gpu.gpuName,
         vramTotalMb: gpu.vramTotalMb,
         vramUsedMb: gpu.vramUsedMb,
+        selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded),
         gpuUtilPct: gpu.gpuUtilPct,
         gpuTempC: gpu.gpuTempC,
         gpuPowerW: gpu.gpuPowerW,
@@ -811,6 +873,7 @@ export class WorkerAgent {
     if (header.type === "worker.unload") {
       const doUnload = () => {
         this.registry.unloadActive();
+        this.selfVramUsedMb = 0;
         this.cutoutEngine?.unload();
         this.h3VideoRunner?.unload();
         this.ttsRunner?.unload();
@@ -1099,6 +1162,38 @@ export class WorkerAgent {
     const t0 = performance.now();
     try {
       const preset = this.registry.resolveDescriptor(job.modelId);
+      const admission = await this.checkLocalResourceAdmission({
+        kind: "encode",
+        modelId: preset.id,
+        modelFamily: preset.family,
+      });
+      if (!admission.result.allowed) {
+        const msg = `Worker '${this.cfg.workerId}' refused encode job: ${admission.result.reason}`;
+        this.logger.warn("worker", "refusing remote encode_condition due to local resource pressure", {
+          jobId: job.jobId,
+          model: preset.id,
+          code: admission.result.code,
+          reason: admission.result.reason,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+          selfVramUsedMb: admission.selfVramUsedMb,
+        });
+        this.sendReliable({
+          type: "job.encode.error",
+          jobId: job.jobId,
+          message: msg,
+          retryable: true,
+          resourceExhausted: true,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+          selfVramUsedMb: admission.selfVramUsedMb,
+        } as JobEncodeErrorHeader);
+        return;
+      }
+
+      const preVramMb = admission.vramUsedMb;
+      const preSelfVramMb = admission.selfVramUsedMb;
+      const wasLoadedSameModel = admission.result.isHotModel;
       const driver = this.registry.acquire(preset);
       if (!driver.encodeCondition) {
         throw new Error("worker native addon does not support encodeCondition");
@@ -1126,6 +1221,14 @@ export class WorkerAgent {
         precomputedConditionKey: job.conditionKey,
         precomputedConditionIsEdit: refs.length > 0,
       });
+      if (!wasLoadedSameModel && preVramMb !== undefined) {
+        await this.refreshGpuMetricsNow(0);
+        if (typeof this.gpuCache.vramUsedMb === "number") {
+          const baseExternal = Math.max(0, preVramMb - preSelfVramMb);
+          const delta = this.gpuCache.vramUsedMb - baseExternal;
+          if (delta > 0) this.selfVramUsedMb = delta;
+        }
+      }
 
       const useLan = Boolean(job.preferLan && this.lanServer && this.cfg.workerLanUrl);
       let conditionUrl: string | undefined;
@@ -1204,6 +1307,39 @@ export class WorkerAgent {
 
     try {
       const preset = this.registry.resolveDescriptor(job.modelId);
+      const admission = await this.checkLocalResourceAdmission({
+        kind: job.conditionKey ? "denoise" : "image",
+        modelId: preset.id,
+        modelFamily: preset.family,
+        requiresControlNet: Boolean(controlBuf && controlBuf.length > 0),
+      });
+      if (!admission.result.allowed) {
+        const msg = `Worker '${this.cfg.workerId}' refused job: ${admission.result.reason}`;
+        this.logger.warn("worker", "refusing remote job due to local resource pressure", {
+          jobId: job.jobId,
+          model: preset.id,
+          code: admission.result.code,
+          reason: admission.result.reason,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+          selfVramUsedMb: admission.selfVramUsedMb,
+        });
+        this.sendReliable({
+          type: "job.error",
+          jobId: job.jobId,
+          message: msg,
+          retryable: true,
+          resourceExhausted: true,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+          selfVramUsedMb: admission.selfVramUsedMb,
+        } as JobErrorHeader);
+        return;
+      }
+
+      const preVramMb = admission.vramUsedMb;
+      const preSelfVramMb = admission.selfVramUsedMb;
+      const wasLoadedSameModel = admission.result.isHotModel;
       const driver = this.registry.acquire(preset);
 
       // Local dual-write persistence: save reference & control images and start SQLite record with Gateway's jobId
@@ -1313,6 +1449,14 @@ export class WorkerAgent {
         precomputedConditionKey,
         precomputedConditionIsEdit,
       });
+      if (!wasLoadedSameModel && preVramMb !== undefined) {
+        await this.refreshGpuMetricsNow(0);
+        if (typeof this.gpuCache.vramUsedMb === "number") {
+          const baseExternal = Math.max(0, preVramMb - preSelfVramMb);
+          const delta = this.gpuCache.vramUsedMb - baseExternal;
+          if (delta > 0) this.selfVramUsedMb = delta;
+        }
+      }
 
       // Save all generated images locally BEFORE sending over WS (guarantees local archive + disk-backed replay!)
       const localFileNames: string[] = [];
@@ -1509,6 +1653,29 @@ export class WorkerAgent {
 
     const t0 = performance.now();
     try {
+      const admission = await this.checkLocalResourceAdmission({ kind: "upscale" });
+      if (!admission.result.allowed) {
+        const msg = `Worker '${this.cfg.workerId}' refused upscale job: ${admission.result.reason}`;
+        this.logger.warn("worker", "refusing remote upscale due to local resource pressure", {
+          jobId: job.jobId,
+          code: admission.result.code,
+          reason: admission.result.reason,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+        });
+        this.sendReliable({
+          type: "upscale.error",
+          jobId: job.jobId,
+          message: msg,
+          retryable: true,
+          resourceExhausted: true,
+          ramUsedMb: admission.ramUsedMb,
+          vramUsedMb: admission.vramUsedMb,
+          selfVramUsedMb: admission.selfVramUsedMb,
+        } as UpscaleErrorHeader);
+        return;
+      }
+
       const result = await this.upscaleRunner.upscale({
         imageBuffer: imagePayload,
         scale: job.scale,
@@ -1587,6 +1754,33 @@ export class WorkerAgent {
         type: "video.error",
         jobId: job.jobId,
         message: "H3-Video runner is not available on this worker",
+      } as VideoErrorHeader);
+      return;
+    }
+    const admission = await this.checkLocalResourceAdmission({
+      kind: "video",
+      modelId: job.modelId,
+      modelFamily: "h3video",
+    });
+    if (!admission.result.allowed) {
+      const msg = `Worker '${this.cfg.workerId}' refused video job: ${admission.result.reason}`;
+      this.logger.warn("worker", "refusing remote video job due to local resource pressure", {
+        jobId: job.jobId,
+        model: job.modelId,
+        code: admission.result.code,
+        reason: admission.result.reason,
+        ramUsedMb: admission.ramUsedMb,
+        vramUsedMb: admission.vramUsedMb,
+      });
+      this.sendReliable({
+        type: "video.error",
+        jobId: job.jobId,
+        message: msg,
+        retryable: true,
+        resourceExhausted: true,
+        ramUsedMb: admission.ramUsedMb,
+        vramUsedMb: admission.vramUsedMb,
+        selfVramUsedMb: admission.selfVramUsedMb,
       } as VideoErrorHeader);
       return;
     }

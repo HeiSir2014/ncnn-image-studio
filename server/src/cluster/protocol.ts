@@ -63,6 +63,7 @@ export interface WorkerTelemetry {
   gpuName?: string;
   vramTotalMb?: number;
   vramUsedMb?: number;
+  selfVramUsedMb?: number;
   gpuUtilPct?: number;
   gpuTempC?: number;
   gpuPowerW?: number;
@@ -94,6 +95,7 @@ export interface WorkerHelloHeader extends EnvelopeHeader {
   gpuName?: string;
   vramTotalMb?: number;
   vramUsedMb?: number;
+  selfVramUsedMb?: number;
   gpuUtilPct?: number;
   gpuTempC?: number;
   gpuPowerW?: number;
@@ -182,6 +184,11 @@ export interface JobEncodeErrorHeader extends EnvelopeHeader {
   jobId: string;
   message: string;
   cancelled?: boolean;
+  retryable?: boolean;
+  resourceExhausted?: boolean;
+  ramUsedMb?: number;
+  vramUsedMb?: number;
+  selfVramUsedMb?: number;
 }
 
 export interface JobDispatchHeader extends EnvelopeHeader {
@@ -240,6 +247,11 @@ export interface JobErrorHeader extends EnvelopeHeader {
   jobId: string;
   message: string;
   cancelled?: boolean;
+  retryable?: boolean;
+  resourceExhausted?: boolean;
+  ramUsedMb?: number;
+  vramUsedMb?: number;
+  selfVramUsedMb?: number;
 }
 
 export interface CutoutDispatchHeader extends EnvelopeHeader {
@@ -359,6 +371,11 @@ export interface VideoErrorHeader extends EnvelopeHeader {
   jobId: string;
   message: string;
   cancelled?: boolean;
+  retryable?: boolean;
+  resourceExhausted?: boolean;
+  ramUsedMb?: number;
+  vramUsedMb?: number;
+  selfVramUsedMb?: number;
 }
 
 export interface VideoCancelHeader extends EnvelopeHeader {
@@ -451,6 +468,11 @@ export interface UpscaleErrorHeader extends EnvelopeHeader {
   jobId: string;
   message: string;
   cancelled?: boolean;
+  retryable?: boolean;
+  resourceExhausted?: boolean;
+  ramUsedMb?: number;
+  vramUsedMb?: number;
+  selfVramUsedMb?: number;
 }
 
 export interface UpscaleCancelHeader extends EnvelopeHeader {

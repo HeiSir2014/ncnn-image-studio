@@ -25,6 +25,12 @@ import type {
   UpscaleResult,
 } from "../types";
 import {
+  evaluateResourceAdmission,
+  WorkerResourceRejectedError,
+  type ResourceAdmissionRequest,
+  type ResourceAdmissionResult,
+} from "./resource_guard";
+import {
   decodeEnvelope,
   encodeEnvelope,
   type CutoutDispatchHeader,
@@ -171,6 +177,7 @@ interface WorkerSession {
   gpuName?: string;
   vramTotalMb?: number;
   vramUsedMb?: number;
+  selfVramUsedMb?: number;
   gpuUtilPct?: number;
   gpuTempC?: number;
   gpuPowerW?: number;
@@ -508,6 +515,8 @@ export class WorkerHub {
       if (typeof header.gpuName === "string") session.gpuName = header.gpuName;
       if (typeof header.vramTotalMb === "number") session.vramTotalMb = header.vramTotalMb;
       if (typeof header.vramUsedMb === "number") session.vramUsedMb = header.vramUsedMb;
+      if (typeof header.selfVramUsedMb === "number") session.selfVramUsedMb = header.selfVramUsedMb;
+      else if (header.modelsLoaded === false) session.selfVramUsedMb = 0;
       if (typeof header.gpuUtilPct === "number") session.gpuUtilPct = header.gpuUtilPct;
       if (typeof header.gpuTempC === "number") session.gpuTempC = header.gpuTempC;
       if (typeof header.gpuPowerW === "number") session.gpuPowerW = header.gpuPowerW;
@@ -637,6 +646,12 @@ export class WorkerHub {
       existing.gpuName = hello.gpuName ?? existing.gpuName;
       existing.vramTotalMb = hello.vramTotalMb ?? existing.vramTotalMb;
       existing.vramUsedMb = hello.vramUsedMb ?? existing.vramUsedMb;
+      existing.selfVramUsedMb =
+        typeof hello.selfVramUsedMb === "number"
+          ? hello.selfVramUsedMb
+          : hello.modelsLoaded
+            ? existing.selfVramUsedMb
+            : 0;
       existing.gpuUtilPct = hello.gpuUtilPct ?? existing.gpuUtilPct;
       existing.gpuTempC = hello.gpuTempC ?? existing.gpuTempC;
       existing.gpuPowerW = hello.gpuPowerW ?? existing.gpuPowerW;
@@ -697,6 +712,12 @@ export class WorkerHub {
         gpuName: hello.gpuName,
         vramTotalMb: hello.vramTotalMb,
         vramUsedMb: hello.vramUsedMb,
+        selfVramUsedMb:
+          typeof hello.selfVramUsedMb === "number"
+            ? hello.selfVramUsedMb
+            : hello.modelsLoaded
+              ? undefined
+              : 0,
         gpuUtilPct: hello.gpuUtilPct,
         gpuTempC: hello.gpuTempC,
         gpuPowerW: hello.gpuPowerW,
@@ -852,15 +873,55 @@ export class WorkerHub {
     }
   }
 
+  private applyResourceTelemetryFromError(
+    session: WorkerSession,
+    header: { ramUsedMb?: number; vramUsedMb?: number; selfVramUsedMb?: number }
+  ): void {
+    if (typeof header.ramUsedMb === "number") session.ramUsedMb = header.ramUsedMb;
+    if (typeof header.vramUsedMb === "number") session.vramUsedMb = header.vramUsedMb;
+    if (typeof header.selfVramUsedMb === "number") session.selfVramUsedMb = header.selfVramUsedMb;
+  }
+
+  private evaluateSessionResources(
+    s: WorkerSession,
+    req: ResourceAdmissionRequest
+  ): ResourceAdmissionResult {
+    return evaluateResourceAdmission(
+      {
+        ramTotalMb: s.ramTotalMb,
+        ramUsedMb: s.ramUsedMb,
+        processRssMb: s.processRssMb,
+        vramTotalMb: s.vramTotalMb,
+        vramUsedMb: s.vramUsedMb,
+        selfVramUsedMb: s.selfVramUsedMb,
+        gpuName: s.gpuName,
+        platform: s.platform,
+        modelsLoaded: s.modelsLoaded,
+        activeModelId: s.activeModelId,
+      },
+      req
+    );
+  }
+
   private onJobError(session: WorkerSession, header: JobErrorHeader): void {
     const job = session.pendingJobs.get(header.jobId);
     if (!job) return;
     session.pendingJobs.delete(header.jobId);
-    session.failedJobs += 1;
     if (session.activeJobId === header.jobId) session.activeJobId = null;
     if (job.signal && job.onAbort) {
       job.signal.removeEventListener("abort", job.onAbort);
     }
+    if (header.resourceExhausted) {
+      this.applyResourceTelemetryFromError(session, header);
+      this.logger?.warn("cluster", "worker refused job due to local resource pressure", {
+        jobId: header.jobId,
+        workerId: session.workerId,
+        message: header.message,
+      });
+      job.reject(new WorkerResourceRejectedError(session.workerId, header.message || "Worker resources exhausted"));
+      return;
+    }
+    session.failedJobs += 1;
     job.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker inference failed")));
   }
 
@@ -894,6 +955,13 @@ export class WorkerHub {
     session.pendingEncodes.delete(header.jobId);
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
+    }
+    if (header.resourceExhausted) {
+      this.applyResourceTelemetryFromError(session, header);
+      pending.reject(
+        new WorkerResourceRejectedError(session.workerId, header.message || "Worker encode resources exhausted")
+      );
+      return;
     }
     pending.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker encode_condition failed")));
   }
@@ -1077,15 +1145,12 @@ export class WorkerHub {
     if (reqCount > 1 && s.presets.some((p) => (onlineCounts.get(p.id.toLowerCase()) ?? 0) < reqCount)) {
       scarcityPenaltyMs = 6_000;
     }
-    // Penalize GPUs whose free VRAM is severely occupied by unrelated local processes (e.g. local LLM/TTS).
-    // Use <8.5 GB free threshold (Windows DWM/browsers normally use 2-5 GB on 16 GB cards) and a moderate 60s penalty.
-    const externalVramBusy =
-      !s.modelsLoaded &&
-      typeof s.vramTotalMb === "number" &&
-      typeof s.vramUsedMb === "number" &&
-      s.vramTotalMb > 0 &&
-      s.vramTotalMb - s.vramUsedMb < 8_500;
-    const vramPenaltyMs = externalVramBusy ? 60_000 : 0;
+    const admission = this.evaluateSessionResources(s, {
+      kind: "image",
+      modelId,
+      modelFamily: this.getModelFamily(s, modelId),
+    });
+    const vramPenaltyMs = admission.pressurePenaltyMs;
     // Video generation consumes nearly full VRAM for 1-3 minutes; steer concurrent image jobs away
     const videoBusyPenaltyMs = s.pendingVideos.size * 90_000;
     const rttMs = s.rttMs ?? 20;
@@ -1096,7 +1161,8 @@ export class WorkerHub {
     modelId: string,
     requiresControlNet = false,
     excludeWorkerIds?: Set<string>,
-    requiredLoraName?: string
+    requiredLoraName?: string,
+    blockedReasons?: string[]
   ): WorkerSession | null {
     const candidates: WorkerSession[] = [];
     for (const s of this.sessions.values()) {
@@ -1106,6 +1172,23 @@ export class WorkerHub {
       if (requiresControlNet && !s.controlnetAvailable) continue;
       if (requiredLoraName && !s.availableLoras.includes(requiredLoraName)) continue;
       if (s.presets.length === 0 || s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())) {
+        const admission = this.evaluateSessionResources(s, {
+          kind: "image",
+          modelId,
+          modelFamily: this.getModelFamily(s, modelId),
+          requiresControlNet,
+        });
+        if (!admission.allowed) {
+          const msg = `${s.workerId}: ${admission.reason}`;
+          blockedReasons?.push(msg);
+          this.logger?.warn("cluster", "skipping worker due to insufficient RAM/VRAM", {
+            workerId: s.workerId,
+            modelId,
+            code: admission.code,
+            reason: admission.reason,
+          });
+          continue;
+        }
         candidates.push(s);
       }
     }
@@ -1152,7 +1235,9 @@ export class WorkerHub {
   private selectExecutionPlan(
     modelId: string,
     options: GenerateOptions,
-    conditionKey: string
+    conditionKey: string,
+    excludeWorkerIds?: Set<string>,
+    blockedReasons?: string[]
   ):
     | { mode: "full"; worker: WorkerSession; etaMs: number }
     | { mode: "split_cached"; denoiser: WorkerSession; encoder?: WorkerSession; etaMs: number }
@@ -1163,7 +1248,7 @@ export class WorkerHub {
     const requiredLoraName = options.loraPath ? path.basename(options.loraPath) : undefined;
 
     if (hasControlImage) {
-      const w = this.selectWorker(modelId, true, undefined, requiredLoraName);
+      const w = this.selectWorker(modelId, true, excludeWorkerIds, requiredLoraName, blockedReasons);
       return w ? { mode: "full", worker: w, etaMs: this.estimateWorkerEtaMs(w, modelId) } : null;
     }
 
@@ -1173,17 +1258,49 @@ export class WorkerHub {
       !requiredLoraName || s.availableLoras.includes(requiredLoraName);
 
     const online = [...this.sessions.values()].filter(
-      (s) => s.state === "online" && !s.draining && supportsModel(s)
+      (s) => s.state === "online" && !s.draining && !excludeWorkerIds?.has(s.workerId) && supportsModel(s)
     );
     if (online.length === 0) return null;
 
-    const fullWorkers = online.filter((s) => s.workerRoles.includes("full") && hasRequiredLora(s));
-    // Decoupled (encode -> denoise) split pipeline is supported by qwen-image-2.1 (QIC1) and flux3 (FXC1)
     const modelFamily = this.getModelFamily(online[0], modelId);
+    const filterByResources = (
+      sessions: WorkerSession[],
+      kind: "image" | "encode" | "denoise"
+    ): WorkerSession[] => {
+      const eligible: WorkerSession[] = [];
+      for (const s of sessions) {
+        const admission = this.evaluateSessionResources(s, {
+          kind,
+          modelId,
+          modelFamily: this.getModelFamily(s, modelId),
+        });
+        if (!admission.allowed) {
+          blockedReasons?.push(`${s.workerId}: ${admission.reason}`);
+          this.logger?.warn("cluster", "skipping worker due to insufficient RAM/VRAM", {
+            workerId: s.workerId,
+            modelId,
+            kind,
+            code: admission.code,
+            reason: admission.reason,
+          });
+          continue;
+        }
+        eligible.push(s);
+      }
+      return eligible;
+    };
+
+    const fullWorkers = filterByResources(
+      online.filter((s) => s.workerRoles.includes("full") && hasRequiredLora(s)),
+      "image"
+    );
+    // Decoupled (encode -> denoise) split pipeline is supported by qwen-image-2.1 (QIC1) and flux3 (FXC1)
     const supportsSplit = modelFamily === "qwen-image-2.1" || modelFamily === "flux3";
-    const encodeWorkers = supportsSplit ? online.filter((s) => s.workerRoles.includes("encode")) : [];
+    const encodeWorkers = supportsSplit
+      ? filterByResources(online.filter((s) => s.workerRoles.includes("encode")), "encode")
+      : [];
     const denoiseWorkers = supportsSplit
-      ? online.filter((s) => s.workerRoles.includes("denoise") && hasRequiredLora(s))
+      ? filterByResources(online.filter((s) => s.workerRoles.includes("denoise") && hasRequiredLora(s)), "denoise")
       : [];
 
     type PlanCandidate =
@@ -1341,6 +1458,11 @@ export class WorkerHub {
       gpuName: s.gpuName ?? null,
       vramTotalMb: s.vramTotalMb ?? null,
       vramUsedMb: s.vramUsedMb ?? null,
+      selfVramUsedMb: s.selfVramUsedMb ?? null,
+      freeVramMb:
+        typeof s.vramTotalMb === "number" && typeof s.vramUsedMb === "number"
+          ? Math.max(0, s.vramTotalMb - s.vramUsedMb)
+          : null,
       gpuUtilPct: s.gpuUtilPct ?? null,
       gpuTempC: s.gpuTempC ?? null,
       gpuPowerW: s.gpuPowerW ?? null,
@@ -1349,6 +1471,10 @@ export class WorkerHub {
       loadAvg1m: s.loadAvg1m ?? null,
       ramTotalMb: s.ramTotalMb ?? null,
       ramUsedMb: s.ramUsedMb ?? null,
+      freeRamMb:
+        typeof s.ramTotalMb === "number" && typeof s.ramUsedMb === "number"
+          ? Math.max(0, s.ramTotalMb - s.ramUsedMb)
+          : null,
       processRssMb: s.processRssMb ?? null,
       diskTotalGb: s.diskTotalGb ?? null,
       diskUsedGb: s.diskUsedGb ?? null,
@@ -1537,76 +1663,117 @@ export class WorkerHub {
     }
 
     const conditionKey = this.computeConditionKey(modelId, options);
-    const plan = this.selectExecutionPlan(modelId, options, conditionKey);
-    if (!plan) {
-      const loraName = options.loraPath ? path.basename(options.loraPath) : undefined;
-      throw new Error(
-        hasControlImage
-          ? `No online GPU worker with ControlNet available for model '${modelId}'`
-          : loraName
-            ? `No online GPU worker with LoRA '${loraName}' available for model '${modelId}'`
-            : `No online GPU worker available for model '${modelId}'`
-      );
-    }
+    const excludeWorkerIds = new Set<string>();
+    const blockedReasons: string[] = [];
 
-    if (plan.mode === "full") {
-      const res = await this.dispatchToWorker(plan.worker, modelId, options);
-      this.rememberConditionKey(plan.worker, conditionKey);
-      return res;
-    }
-
-    if (plan.mode === "split_cached") {
-      if (options.jobId) {
-        try {
-          this.onJobAssigned?.(options.jobId, plan.denoiser.workerId);
-        } catch {
-          // ignore DB attribution error
-        }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (options.signal?.aborted) {
+        throw new Error("cancelled");
       }
-      try {
-        const res = await this.dispatchToWorker(plan.denoiser, modelId, options, {
-          conditionKey,
-          conditionIsEdit: (options.refImageBuffers?.length ?? 0) > 0,
-          conditionCachedOnWorker: true,
-        });
-        this.rememberConditionKey(plan.denoiser, conditionKey);
-        return res;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
+      const plan = this.selectExecutionPlan(modelId, options, conditionKey, excludeWorkerIds, blockedReasons);
+      if (!plan) {
+        if (blockedReasons.length > 0) {
+          throw new Error(
+            `No GPU worker with sufficient free RAM/VRAM for model '${modelId}': ${[...new Set(blockedReasons)].join("; ")}`
+          );
+        }
+        const loraName = options.loraPath ? path.basename(options.loraPath) : undefined;
+        throw new Error(
+          hasControlImage
+            ? `No online GPU worker with ControlNet available for model '${modelId}'`
+            : loraName
+              ? `No online GPU worker with LoRA '${loraName}' available for model '${modelId}'`
+              : `No online GPU worker available for model '${modelId}'`
+        );
+      }
+
+      if (plan.mode === "full") {
+        try {
+          const res = await this.dispatchToWorker(plan.worker, modelId, options);
+          this.rememberConditionKey(plan.worker, conditionKey);
+          return res;
+        } catch (err) {
+          if (err instanceof WorkerResourceRejectedError) {
+            excludeWorkerIds.add(err.workerId);
+            blockedReasons.push(err.message);
+            continue;
+          }
           throw err;
         }
-        // Cache was evicted on denoiser; transparently fall back to split encode or full
-        plan.denoiser.cachedConditionKeys.delete(conditionKey);
-        this.logger?.warn("cluster", "denoiser local condition cache miss; falling back to encode->denoise", {
-          denoiser: plan.denoiser.workerId,
-          error: msg,
-        });
-        if (plan.encoder && plan.encoder.state === "online") {
-          const sameLan = Boolean(
-            plan.encoder.lanGroup &&
-              plan.denoiser.lanGroup &&
-              plan.encoder.lanGroup === plan.denoiser.lanGroup &&
-              plan.encoder.lanUrl
-          );
-          return this.executeSplitPlan(plan.encoder, plan.denoiser, sameLan, modelId, options, conditionKey);
+      }
+
+      if (plan.mode === "split_cached") {
+        if (options.jobId) {
+          try {
+            this.onJobAssigned?.(options.jobId, plan.denoiser.workerId);
+          } catch {
+            // ignore DB attribution error
+          }
         }
-        const fallbackFull = this.selectWorker(
-          modelId,
-          hasControlImage,
-          undefined,
-          options.loraPath ? path.basename(options.loraPath) : undefined
-        );
-        if (fallbackFull) {
-          const res = await this.dispatchToWorker(fallbackFull, modelId, options);
-          this.rememberConditionKey(fallbackFull, conditionKey);
+        try {
+          const res = await this.dispatchToWorker(plan.denoiser, modelId, options, {
+            conditionKey,
+            conditionIsEdit: (options.refImageBuffers?.length ?? 0) > 0,
+            conditionCachedOnWorker: true,
+          });
+          this.rememberConditionKey(plan.denoiser, conditionKey);
           return res;
+        } catch (err) {
+          if (err instanceof WorkerResourceRejectedError) {
+            excludeWorkerIds.add(err.workerId);
+            blockedReasons.push(err.message);
+            continue;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
+            throw err;
+          }
+          // Cache was evicted on denoiser; transparently fall back to split encode or full
+          plan.denoiser.cachedConditionKeys.delete(conditionKey);
+          this.logger?.warn("cluster", "denoiser local condition cache miss; falling back to encode->denoise", {
+            denoiser: plan.denoiser.workerId,
+            error: msg,
+          });
+          if (plan.encoder && plan.encoder.state === "online") {
+            const sameLan = Boolean(
+              plan.encoder.lanGroup &&
+                plan.denoiser.lanGroup &&
+                plan.encoder.lanGroup === plan.denoiser.lanGroup &&
+                plan.encoder.lanUrl
+            );
+            return this.executeSplitPlan(plan.encoder, plan.denoiser, sameLan, modelId, options, conditionKey);
+          }
+          const fallbackFull = this.selectWorker(
+            modelId,
+            hasControlImage,
+            excludeWorkerIds,
+            options.loraPath ? path.basename(options.loraPath) : undefined,
+            blockedReasons
+          );
+          if (fallbackFull) {
+            const res = await this.dispatchToWorker(fallbackFull, modelId, options);
+            this.rememberConditionKey(fallbackFull, conditionKey);
+            return res;
+          }
+          throw err;
+        }
+      }
+
+      try {
+        return await this.executeSplitPlan(plan.encoder, plan.denoiser, plan.sameLan, modelId, options, conditionKey);
+      } catch (err) {
+        if (err instanceof WorkerResourceRejectedError) {
+          excludeWorkerIds.add(err.workerId);
+          blockedReasons.push(err.message);
+          continue;
         }
         throw err;
       }
     }
 
-    return this.executeSplitPlan(plan.encoder, plan.denoiser, plan.sameLan, modelId, options, conditionKey);
+    throw new Error(
+      `No GPU worker with sufficient free RAM/VRAM for model '${modelId}': ${[...new Set(blockedReasons)].join("; ")}`
+    );
   }
 
   private async executeSplitPlan(
@@ -1693,6 +1860,9 @@ export class WorkerHub {
         curEntry.waiters = Math.max(0, curEntry.waiters - 1);
       }
     } catch (err) {
+      if (err instanceof WorkerResourceRejectedError) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
         throw err;
@@ -1704,10 +1874,17 @@ export class WorkerHub {
         error: msg,
       });
       const requiredLoraName = options.loraPath ? path.basename(options.loraPath) : undefined;
-      const fallback =
-        denoiser.workerRoles.includes("full") && (!requiredLoraName || denoiser.availableLoras.includes(requiredLoraName))
-          ? denoiser
-          : this.selectWorker(modelId, false, undefined, requiredLoraName);
+      const denoiserEligible =
+        denoiser.workerRoles.includes("full") &&
+        (!requiredLoraName || denoiser.availableLoras.includes(requiredLoraName)) &&
+        this.evaluateSessionResources(denoiser, {
+          kind: "image",
+          modelId,
+          modelFamily: this.getModelFamily(denoiser, modelId),
+        }).allowed;
+      const fallback = denoiserEligible
+        ? denoiser
+        : this.selectWorker(modelId, false, undefined, requiredLoraName);
       if (fallback) {
         const res = await this.dispatchToWorker(fallback, modelId, options);
         this.rememberConditionKey(fallback, conditionKey);
@@ -1729,6 +1906,9 @@ export class WorkerHub {
         conditionData: encResult.conditionData,
       });
     } catch (err) {
+      if (err instanceof WorkerResourceRejectedError) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted || msg.toLowerCase().includes("cancel")) {
         throw err;
@@ -2216,6 +2396,13 @@ export class WorkerHub {
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
+    if (header.resourceExhausted) {
+      this.applyResourceTelemetryFromError(session, header);
+      pending.reject(
+        new WorkerResourceRejectedError(session.workerId, header.message || "Worker upscale resources exhausted")
+      );
+      return;
+    }
     if (!header.cancelled) {
       session.upscaleFailCooldownUntil = Date.now() + 60_000;
     }
@@ -2254,13 +2441,24 @@ export class WorkerHub {
         throw new Error("cancelled");
       }
       const candidates: WorkerSession[] = [];
+      const blockedReasons: string[] = [];
       for (const s of this.sessions.values()) {
         if (s.state !== "online" || s.draining || !s.upscaleAvailable) continue;
         if (tried.has(s.workerId)) continue;
+        const admission = this.evaluateSessionResources(s, { kind: "upscale" });
+        if (!admission.allowed) {
+          blockedReasons.push(`${s.workerId}: ${admission.reason}`);
+          continue;
+        }
         candidates.push(s);
       }
       if (candidates.length === 0) {
         if (lastError) throw lastError;
+        if (blockedReasons.length > 0) {
+          throw new Error(
+            `No GPU worker with sufficient free RAM/VRAM for Kandinsky-SR upscale: ${blockedReasons.join("; ")}`
+          );
+        }
         throw new Error("No online GPU worker with Kandinsky-SR upscale available");
       }
 
@@ -2375,6 +2573,18 @@ export class WorkerHub {
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
+    if (header.resourceExhausted) {
+      this.applyResourceTelemetryFromError(session, header);
+      this.logger?.warn("cluster", "worker refused video job due to local resource pressure", {
+        jobId: header.jobId,
+        workerId: session.workerId,
+        message: header.message,
+      });
+      pending.reject(
+        new WorkerResourceRejectedError(session.workerId, header.message || "Worker video resources exhausted")
+      );
+      return;
+    }
     session.failedJobs += 1;
     this.logger?.error("cluster", "video job failed", {
       jobId: header.jobId,
@@ -2388,30 +2598,81 @@ export class WorkerHub {
     if (options.signal?.aborted) {
       throw new Error("cancelled");
     }
-    const candidates = [...this.sessions.values()].filter(
-      (s) =>
-        s.state === "online" &&
-        !s.draining &&
-        s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())
-    );
-    if (candidates.length === 0) {
-      throw new Error(`No online GPU worker available for video model '${modelId}'`);
-    }
-    candidates.sort((a, b) => {
-      const loadA = a.pendingVideos.size * 90_000 + (a.pendingJobs.size + a.pendingEncodes.size) * 15_000 + a.pendingCutouts.size * 500;
-      const loadB = b.pendingVideos.size * 90_000 + (b.pendingJobs.size + b.pendingEncodes.size) * 15_000 + b.pendingCutouts.size * 500;
-      return loadA - loadB || (a.rttMs ?? 20) - (b.rttMs ?? 20);
-    });
-    const session = candidates[0];
-    const jobId = crypto.randomUUID();
-    this.logger?.info("cluster", "scheduled video job", {
-      jobId,
-      modelId,
-      mode: options.mode,
-      workerId: session.workerId,
-    });
+    const tried = new Set<string>();
+    const blockedReasons: string[] = [];
 
-    return await new Promise<VideoGenerateResult>((resolve, reject) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (options.signal?.aborted) {
+        throw new Error("cancelled");
+      }
+      const candidates: WorkerSession[] = [];
+      for (const s of this.sessions.values()) {
+        if (s.state !== "online" || s.draining || tried.has(s.workerId)) continue;
+        if (!s.presets.some((p) => p.id.toLowerCase() === modelId.toLowerCase())) continue;
+        const admission = this.evaluateSessionResources(s, {
+          kind: "video",
+          modelId,
+          modelFamily: "h3video",
+        });
+        if (!admission.allowed) {
+          blockedReasons.push(`${s.workerId}: ${admission.reason}`);
+          this.logger?.warn("cluster", "skipping video worker due to insufficient RAM/VRAM", {
+            workerId: s.workerId,
+            modelId,
+            code: admission.code,
+            reason: admission.reason,
+          });
+          continue;
+        }
+        candidates.push(s);
+      }
+      if (candidates.length === 0) {
+        if (blockedReasons.length > 0) {
+          throw new Error(
+            `No GPU worker with sufficient free RAM/VRAM for video model '${modelId}': ${[...new Set(blockedReasons)].join("; ")}`
+          );
+        }
+        throw new Error(`No online GPU worker available for video model '${modelId}'`);
+      }
+      candidates.sort((a, b) => {
+        const loadA = a.pendingVideos.size * 90_000 + (a.pendingJobs.size + a.pendingEncodes.size) * 15_000 + a.pendingCutouts.size * 500;
+        const loadB = b.pendingVideos.size * 90_000 + (b.pendingJobs.size + b.pendingEncodes.size) * 15_000 + b.pendingCutouts.size * 500;
+        return loadA - loadB || (a.rttMs ?? 20) - (b.rttMs ?? 20);
+      });
+      const session = candidates[0];
+      tried.add(session.workerId);
+      const jobId = crypto.randomUUID();
+      this.logger?.info("cluster", "scheduled video job", {
+        jobId,
+        modelId,
+        mode: options.mode,
+        workerId: session.workerId,
+        attempt: attempt + 1,
+      });
+
+      try {
+        return await this.sendVideoToWorker(session, jobId, modelId, options);
+      } catch (err) {
+        if (err instanceof WorkerResourceRejectedError) {
+          blockedReasons.push(err.message);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw new Error(
+      `No GPU worker with sufficient free RAM/VRAM for video model '${modelId}': ${[...new Set(blockedReasons)].join("; ")}`
+    );
+  }
+
+  private sendVideoToWorker(
+    session: WorkerSession,
+    jobId: string,
+    modelId: string,
+    options: VideoGenerateOptions
+  ): Promise<VideoGenerateResult> {
+    return new Promise<VideoGenerateResult>((resolve, reject) => {
       const pending: PendingVideo = {
         jobId,
         resolve,
