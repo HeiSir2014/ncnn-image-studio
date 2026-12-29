@@ -36,6 +36,12 @@ import { lazyWithRetry } from "./lib/chunkRecovery";
 import { getBrandName, trackStudioEvent, trackStudioRouteView } from "./lib/analytics";
 import { collectBrowserFingerprint } from "./lib/fingerprint";
 import { useColorScheme } from "./lib/theme";
+import {
+  computeVideoTrialClamp,
+  computeWorkbenchTrialClamp,
+  useTrialPolicyStore,
+  VALID_ASPECT_RATIOS,
+} from "./lib/trialPolicy";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { useMatrixStore } from "./stores/matrixStore";
 import { useQueueStore } from "./stores/queueStore";
@@ -141,24 +147,95 @@ export function PublicApp() {
     [qc]
   );
 
-  // Hydrate initial prompt / model passed from the public portal landing page (?prompt=...&model=...)
+  // Hydrate initial prompt / model / aspect / remix state passed from landing showcase or share page
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     const initialPrompt = sp.get("prompt")?.trim();
     const initialModel = sp.get("model")?.trim();
-    if (initialPrompt || initialModel) {
-      const patch: Partial<{ prompt: string; model: string; route: StudioRoute }> = {};
+    const initialAspect = sp.get("aspect")?.trim();
+    const initialRes = sp.get("resolution")?.trim();
+    const isRemix = sp.get("remix") === "1";
+    if (initialPrompt || initialModel || initialAspect || initialRes || isRemix) {
+      const patch: Parameters<ReturnType<typeof useWorkbenchStore.getState>["patch"]>[0] = {};
       if (initialPrompt) patch.prompt = initialPrompt;
       if (initialModel) patch.model = initialModel;
+      if (initialAspect && (VALID_ASPECT_RATIOS as readonly string[]).includes(initialAspect)) {
+        patch.aspectRatio = initialAspect;
+        patch.useCustomSize = false;
+      }
+      if (initialRes === "512" || initialRes === "1K" || initialRes === "2K") {
+        patch.resolution = initialRes;
+        patch.useCustomSize = false;
+      }
+      if (isRemix) {
+        patch.useCustomSize = false;
+        patch.resolution = initialRes === "512" ? "512" : "1K";
+        patch.batch = 1;
+        patch.srScale = 0;
+        patch.seed = "";
+        patch.loraPath = null;
+        patch.refImages = [];
+        patch.controlImageUrl = null;
+        patch.transparent = false;
+        patch.parentId = null;
+      }
       useWorkbenchStore.getState().patch(patch);
       sp.delete("prompt");
       sp.delete("model");
+      sp.delete("aspect");
+      sp.delete("resolution");
+      sp.delete("remix");
       const cleanQs = sp.toString();
       const nextUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}${window.location.hash}`;
       window.history.replaceState(null, "", nextUrl);
     }
   }, []);
+
+  // Sync active trial policy to global store & proactively sanitize persisted workbench/video defaults
+  const activeTrialSnapshot = authQuery.data?.trial ?? null;
+  useEffect(() => {
+    useTrialPolicyStore.getState().setPolicy(activeTrialSnapshot);
+    if (!activeTrialSnapshot) return;
+    const wbState = useWorkbenchStore.getState();
+    const wbClamp = computeWorkbenchTrialClamp(
+      {
+        aspectRatio: wbState.aspectRatio,
+        resolution: wbState.resolution,
+        useCustomSize: wbState.useCustomSize,
+        customWidth: wbState.customWidth,
+        customHeight: wbState.customHeight,
+        batch: wbState.batch,
+        srScale: wbState.srScale,
+        steps: wbState.steps,
+        refImagesCount: wbState.refImages.length,
+      },
+      activeTrialSnapshot
+    );
+    if (wbClamp) {
+      const nextPatch: Parameters<typeof wbState.patch>[0] = { ...wbClamp.patch };
+      if (wbClamp.trimRefsTo !== undefined) {
+        nextPatch.refImages = wbState.refImages.slice(0, wbClamp.trimRefsTo);
+      }
+      wbState.patch(nextPatch);
+    }
+
+    const vidState = useVideoStore.getState();
+    const vidClamp = computeVideoTrialClamp(
+      {
+        resolution: vidState.resolution,
+        useCustomSize: vidState.useCustomSize,
+        customWidth: vidState.customWidth,
+        customHeight: vidState.customHeight,
+        durationSec: vidState.durationSec,
+      },
+      activeTrialSnapshot,
+      [{ sec: 2.3 }, { sec: 3.0 }, { sec: 3.7 }, { sec: 5.2 }, { sec: 6.6 }]
+    );
+    if (vidClamp) {
+      vidState.patch(vidClamp.patch);
+    }
+  }, [activeTrialSnapshot]);
 
   // Zero-login browser trial auto-initialization via fingerprint + IP
   useEffect(() => {

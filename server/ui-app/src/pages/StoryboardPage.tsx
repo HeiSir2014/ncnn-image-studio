@@ -30,6 +30,12 @@ import {
   computeShotKeyframeSignature,
   computeShotVideoSignature,
 } from "../lib/generationGuard";
+import {
+  getTrialDefaultVideoRes,
+  isImageTierAllowed,
+  isVideoResolutionAllowed,
+  useTrialPolicyStore,
+} from "../lib/trialPolicy";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
 
@@ -120,10 +126,23 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [localShotsByProj, setLocalShotsByProj] = useState<Record<string, StoryboardShot[]>>({});
   const [shotPreviewMode, setShotPreviewMode] = useState<Record<string, "video" | "keyframe">>({});
+  const trialPolicy = useTrialPolicyStore((s) => s.policy);
   const [defaultImageResolution, setDefaultImageResolution] = useState<"512" | "1K" | "2K">("1K");
   const [defaultVideoModel, setDefaultVideoModel] = useState<string>("minimax-h3-video");
-  const [defaultVideoResolution, setDefaultVideoResolution] = useState<"360P" | "480P" | "720P" | "1080P">("720P");
+  const [defaultVideoResolution, setDefaultVideoResolution] = useState<"360P" | "480P" | "720P" | "1080P">(
+    () => (useTrialPolicyStore.getState().policy ? getTrialDefaultVideoRes(useTrialPolicyStore.getState().policy) : "720P")
+  );
   const saveDebounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!trialPolicy) return;
+    if (!isImageTierAllowed(defaultImageResolution, "16:9", trialPolicy)) {
+      setDefaultImageResolution("1K");
+    }
+    if (!isVideoResolutionAllowed(defaultVideoResolution, trialPolicy)) {
+      setDefaultVideoResolution(getTrialDefaultVideoRes(trialPolicy));
+    }
+  }, [trialPolicy, defaultImageResolution, defaultVideoResolution]);
 
   useEffect(() => {
     return () => {
@@ -710,7 +729,9 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                 >
                   <option value="512">512</option>
                   <option value="1K">1K</option>
-                  <option value="2K">2K</option>
+                  <option value="2K" disabled={!isImageTierAllowed("2K", "16:9", trialPolicy)}>
+                    2K{!isImageTierAllowed("2K", "16:9", trialPolicy) ? " (试用上限 1K)" : ""}
+                  </option>
                 </select>
               </label>
               <label className="inline-flex items-center gap-1.5">
@@ -736,9 +757,15 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                   className="font-mono-num rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
                 >
                   <option value="360P">360P</option>
-                  <option value="480P">480P</option>
-                  <option value="720P">720P</option>
-                  <option value="1080P">1080P</option>
+                  <option value="480P" disabled={!isVideoResolutionAllowed("480P", trialPolicy)}>
+                    480P
+                  </option>
+                  <option value="720P" disabled={!isVideoResolutionAllowed("720P", trialPolicy)}>
+                    720P{!isVideoResolutionAllowed("720P", trialPolicy) ? " (试用上限)" : ""}
+                  </option>
+                  <option value="1080P" disabled={!isVideoResolutionAllowed("1080P", trialPolicy)}>
+                    1080P{!isVideoResolutionAllowed("1080P", trialPolicy) ? " (试用上限)" : ""}
+                  </option>
                 </select>
               </label>
             </div>
@@ -1387,7 +1414,9 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                               <option value="">{defaultImageResolution} (图默认)</option>
                               <option value="512">512</option>
                               <option value="1K">1K</option>
-                              <option value="2K">2K</option>
+                              <option value="2K" disabled={!isImageTierAllowed("2K", "16:9", trialPolicy)}>
+                                2K{!isImageTierAllowed("2K", "16:9", trialPolicy) ? " (试用上限)" : ""}
+                              </option>
                             </select>
                             <select
                               aria-label="镜头视频分辨率"
@@ -1405,9 +1434,15 @@ export function StoryboardPage({ health }: StoryboardPageProps) {
                             >
                               <option value="">{defaultVideoResolution} (默认)</option>
                               <option value="360P">360P</option>
-                              <option value="480P">480P</option>
-                              <option value="720P">720P</option>
-                              <option value="1080P">1080P</option>
+                              <option value="480P" disabled={!isVideoResolutionAllowed("480P", trialPolicy)}>
+                                480P
+                              </option>
+                              <option value="720P" disabled={!isVideoResolutionAllowed("720P", trialPolicy)}>
+                                720P{!isVideoResolutionAllowed("720P", trialPolicy) ? " (试用上限)" : ""}
+                              </option>
+                              <option value="1080P" disabled={!isVideoResolutionAllowed("1080P", trialPolicy)}>
+                                1080P{!isVideoResolutionAllowed("1080P", trialPolicy) ? " (试用上限)" : ""}
+                              </option>
                             </select>
                             <input
                               type="text"

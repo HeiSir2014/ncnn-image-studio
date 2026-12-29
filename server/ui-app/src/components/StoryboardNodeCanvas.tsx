@@ -24,6 +24,7 @@ import {
   computeShotVideoSignature,
 } from "../lib/generationGuard";
 import { useColorScheme } from "../lib/theme";
+import { isImageTierAllowed, useTrialPolicyStore } from "../lib/trialPolicy";
 import { StudioVideoPlayer } from "./StudioVideoPlayer";
 
 interface StoryboardNodeCanvasProps {
@@ -192,7 +193,12 @@ function ShotKeyframeNodeCard({ data }: NodeProps<Node<ShotKeyframeNodeData>>) {
             <option value="">清晰({defaultImageResolution})</option>
             <option value="512">512</option>
             <option value="1K">1K</option>
-            <option value="2K">2K</option>
+            <option
+              value="2K"
+              disabled={!isImageTierAllowed("2K", "16:9", useTrialPolicyStore.getState().policy)}
+            >
+              2K
+            </option>
           </select>
           <input
             type="text"

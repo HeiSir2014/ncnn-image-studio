@@ -1738,11 +1738,41 @@ GET  /v1/tasks/{task_id}</pre>
         }
       ];
 
-      function buildWorkbenchUrl(prompt, modelId, targetPath) {
+      function inferAspectRatio(w, h) {
+        if (!w || !h) return "3:4";
+        var target = w / h;
+        var table = [
+          ["1:1", 1],
+          ["3:4", 3 / 4],
+          ["4:3", 4 / 3],
+          ["2:3", 2 / 3],
+          ["3:2", 3 / 2],
+          ["9:16", 9 / 16],
+          ["16:9", 16 / 9],
+          ["21:9", 21 / 9]
+        ];
+        var best = table[0];
+        var bestDiff = Math.abs(target - best[1]);
+        for (var i = 1; i < table.length; i++) {
+          var diff = Math.abs(target - table[i][1]);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = table[i];
+          }
+        }
+        return best[0];
+      }
+
+      function buildWorkbenchUrl(prompt, modelId, targetPath, opts) {
         var base = targetPath || "/workbench";
         var params = new URLSearchParams();
         if (prompt && prompt.trim()) params.set("prompt", prompt.trim());
         if (modelId && modelId.trim() && base === "/workbench") params.set("model", modelId.trim());
+        if (opts && base === "/workbench") {
+          if (opts.aspect) params.set("aspect", opts.aspect);
+          if (opts.resolution) params.set("resolution", opts.resolution);
+          if (opts.remix) params.set("remix", "1");
+        }
         var qs = params.toString();
         return qs ? base + "?" + qs : base;
       }
@@ -1825,12 +1855,31 @@ GET  /v1/tasks/{task_id}</pre>
 
       dialogCopy.addEventListener("click", function () {
         if (!currentPrompt) return;
-        navigator.clipboard.writeText(currentPrompt).then(function () {
+        var markCopied = function () {
           dialogCopy.textContent = "已复制";
           setTimeout(function () {
             dialogCopy.textContent = "复制提示词";
           }, 1600);
-        });
+        };
+        var fallbackCopy = function () {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = currentPrompt;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            markCopied();
+          } catch (e) {}
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(currentPrompt).then(markCopied, fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
       });
 
       function openShotDialog(item) {
@@ -1841,7 +1890,11 @@ GET  /v1/tasks/{task_id}</pre>
         dialogImg.alt = item.title;
         dialogModel.textContent = item.modelLabel;
         dialogPrompt.textContent = item.prompt;
-        dialogRemix.href = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench");
+        dialogRemix.href = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench", {
+          aspect: inferAspectRatio(item.width, item.height),
+          resolution: "1K",
+          remix: true
+        });
         track("showcase_open", { model: item.modelId, meta: { item_id: item.id, category: item.category } });
         if (!dialog.open) dialog.showModal();
       }
@@ -1852,7 +1905,11 @@ GET  /v1/tasks/{task_id}</pre>
         card.setAttribute("data-category", item.category);
         card.tabIndex = 0;
 
-        var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench");
+        var remixUrl = buildWorkbenchUrl(item.prompt, item.modelId, "/workbench", {
+          aspect: inferAspectRatio(item.width, item.height),
+          resolution: "1K",
+          remix: true
+        });
         card.innerHTML =
           '<div class="shot-media">' +
           '<img src="' + item.src + '" alt="' + item.title + '" width="' + item.width + '" height="' + item.height + '" loading="lazy" decoding="async" />' +

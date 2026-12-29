@@ -40,6 +40,7 @@ import { ToastViewport } from "./components/ToastViewport";
 import { lazyWithRetry } from "./lib/chunkRecovery";
 import { getBrandName } from "./lib/analytics";
 import { useColorScheme } from "./lib/theme";
+import { useTrialPolicyStore } from "./lib/trialPolicy";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { useMatrixStore } from "./stores/matrixStore";
 import { useQueueStore } from "./stores/queueStore";
@@ -117,6 +118,11 @@ export function App() {
 
   const isAuthenticated =
     !authNeeded && (authQuery.data ? !authQuery.data.authRequired || authQuery.data.authenticated : true);
+
+  const activeTrialSnapshot = authQuery.data?.trial ?? null;
+  useEffect(() => {
+    useTrialPolicyStore.getState().setPolicy(activeTrialSnapshot);
+  }, [activeTrialSnapshot]);
 
   const healthQuery = useQuery({
     queryKey: ["health"],

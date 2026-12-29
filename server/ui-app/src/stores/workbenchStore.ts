@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { HistoryRecord, ParsedPngInfo, RecipeRecord, RefImageSlot } from "../api/types";
+import { clampDimensionsToPixelBudget, useTrialPolicyStore } from "../lib/trialPolicy";
 import { showToast } from "./toastStore";
 
 export type StudioRoute =
@@ -322,19 +323,28 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
         const cleanPrompt = rec.prompt.replace(/^\[超分[^\]]*\]\s*/g, "").trim();
         const isImageModel = rec.source !== "upscale" && rec.source !== "cutout";
         const validSize = rec.width > 0 && rec.height > 0 && rec.width <= 16384 && rec.height <= 16384;
+        const trialPolicy = useTrialPolicyStore.getState().policy;
+        let nextW = validSize ? Math.min(2048, rec.width) : get().customWidth;
+        let nextH = validSize ? Math.min(2048, rec.height) : get().customHeight;
+        let clampedForTrial = false;
+        if (validSize && trialPolicy && nextW * nextH > trialPolicy.maxImagePixels) {
+          [nextW, nextH] = clampDimensionsToPixelBudget(nextW, nextH, trialPolicy.maxImagePixels, 32);
+          clampedForTrial = true;
+        }
+        const maxRefs = trialPolicy ? trialPolicy.maxRefImages : 10;
         set((s) => ({
           route: "workbench",
           model: isImageModel ? rec.model : s.model,
           prompt: cleanPrompt,
           negativePrompt: rec.negativePrompt ?? "",
           useCustomSize: validSize,
-          customWidth: validSize ? Math.min(2048, rec.width) : s.customWidth,
-          customHeight: validSize ? Math.min(2048, rec.height) : s.customHeight,
+          customWidth: validSize ? nextW : s.customWidth,
+          customHeight: validSize ? nextH : s.customHeight,
           steps: isImageModel && rec.steps && rec.steps >= 2 ? rec.steps : null,
           seed: rec.seed ? String(rec.seed) : "",
           loraPath: rec.loraPath ?? null,
           loraScale: rec.loraScale ?? 0.85,
-          refImages: rec.refFiles.map((f, idx) => ({
+          refImages: rec.refFiles.slice(0, maxRefs).map((f, idx) => ({
             id: `ref-${idx}-${f}`,
             url: `/files/refs/${f}`,
             name: f,
@@ -350,7 +360,12 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
             : s.stage,
         }));
         get().setRoute("workbench");
-        showToast(`已复用参数与参考图（${rec.model}）`, "ok");
+        showToast(
+          clampedForTrial
+            ? `已复用参数，并按试用上限等比适配为 ${nextW}×${nextH}`
+            : `已复用参数与参考图（${rec.model}）`,
+          "ok"
+        );
       },
 
       sendToEdit: (imageUrl, parentId, promptHint) => {
@@ -388,41 +403,69 @@ export const useWorkbenchStore = create<WorkbenchStoreState>()(
 
       applyRecipe: (recipe) => {
         const sizeMatch = recipe.size.match(/^(\d+)\s*x\s*(\d+)$/i);
+        const trialPolicy = useTrialPolicyStore.getState().policy;
+        let nextW = sizeMatch ? Number(sizeMatch[1]) : 1024;
+        let nextH = sizeMatch ? Number(sizeMatch[2]) : 1024;
+        let clampedForTrial = false;
+        if (sizeMatch && trialPolicy && nextW * nextH > trialPolicy.maxImagePixels) {
+          [nextW, nextH] = clampDimensionsToPixelBudget(nextW, nextH, trialPolicy.maxImagePixels, 32);
+          clampedForTrial = true;
+        }
+        let nextSr = (recipe.srScale === 1 || recipe.srScale === 2 || recipe.srScale === 4 ? recipe.srScale : 0) as 0 | 1 | 2 | 4;
+        if (trialPolicy && nextSr > 2) nextSr = 2;
         set({
           model: recipe.model,
           prompt: recipe.prompt,
           negativePrompt: recipe.negativePrompt,
           useCustomSize: Boolean(sizeMatch),
-          customWidth: sizeMatch ? Number(sizeMatch[1]) : 1024,
-          customHeight: sizeMatch ? Number(sizeMatch[2]) : 1024,
+          customWidth: nextW,
+          customHeight: nextH,
           steps: recipe.steps,
           cfg: recipe.cfg,
           loraPath: recipe.loraPath,
           loraScale: recipe.loraScale ?? 0.85,
-          srScale: (recipe.srScale === 1 || recipe.srScale === 2 || recipe.srScale === 4 ? recipe.srScale : 0) as 0 | 1 | 2 | 4,
+          srScale: nextSr,
           srCreativity: recipe.srCreativity,
           transparent: recipe.transparent,
         });
         get().setRoute("workbench");
-        showToast(`已载入配方：${recipe.name}`, "ok");
+        showToast(
+          clampedForTrial
+            ? `已载入配方「${recipe.name}」（已按试用上限适配为 ${nextW}×${nextH}）`
+            : `已载入配方：${recipe.name}`,
+          "ok"
+        );
       },
 
       applyPngInfo: (info) => {
+        const trialPolicy = useTrialPolicyStore.getState().policy;
+        let nextW = info.width ?? get().customWidth;
+        let nextH = info.height ?? get().customHeight;
+        let clampedForTrial = false;
+        if (info.width && info.height && trialPolicy && nextW * nextH > trialPolicy.maxImagePixels) {
+          [nextW, nextH] = clampDimensionsToPixelBudget(nextW, nextH, trialPolicy.maxImagePixels, 32);
+          clampedForTrial = true;
+        }
+        let nextSr = (info.srScale === 1 || info.srScale === 2 || info.srScale === 4 ? info.srScale : get().srScale) as 0 | 1 | 2 | 4;
+        if (trialPolicy && nextSr > 2) nextSr = 2;
         set((s) => ({
           prompt: info.prompt || s.prompt,
           negativePrompt: info.negativePrompt ?? s.negativePrompt,
           model: info.model || s.model,
           useCustomSize: Boolean(info.width && info.height),
-          customWidth: info.width ?? s.customWidth,
-          customHeight: info.height ?? s.customHeight,
+          customWidth: nextW,
+          customHeight: nextH,
           steps: info.steps ?? s.steps,
           cfg: info.cfg ?? s.cfg,
           seed: info.seed !== undefined ? String(info.seed) : s.seed,
           loraPath: info.loraPath ?? s.loraPath,
           loraScale: info.loraScale ?? s.loraScale,
-          srScale: (info.srScale === 1 || info.srScale === 2 || info.srScale === 4 ? info.srScale : s.srScale) as 0 | 1 | 2 | 4,
+          srScale: nextSr,
           srCreativity: info.srCreativity ?? s.srCreativity,
         }));
+        if (clampedForTrial) {
+          showToast(`已按试用上限将解析尺寸等比适配为 ${nextW}×${nextH}`, "info", 2800);
+        }
       },
     }),
     {

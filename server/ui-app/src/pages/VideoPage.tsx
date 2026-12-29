@@ -24,6 +24,14 @@ import { SmartImage } from "../components/SmartImage";
 import { StudioVideoPlayer } from "../components/StudioVideoPlayer";
 import { estimateVideoOutputDimensions } from "../lib/generationGuard";
 import { formatRecordDimensionMeta } from "../lib/mediaMeta";
+import {
+  clampDimensionsToPixelBudget,
+  computeVideoTrialClamp,
+  getTrialMaxVideoPixels,
+  isVideoDurationAllowed,
+  isVideoResolutionAllowed,
+  useTrialPolicyStore,
+} from "../lib/trialPolicy";
 import { showToast } from "../stores/toastStore";
 import { useVideoStore } from "../stores/videoStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
@@ -49,6 +57,26 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
   const video = useVideoStore();
+  const trialPolicy = useTrialPolicyStore((s) => s.policy);
+
+  // Proactively clamp persisted/default 720P & 5.2s to trial limits before user ever clicks Generate
+  useEffect(() => {
+    if (!trialPolicy) return;
+    const clamp = computeVideoTrialClamp(
+      {
+        resolution: video.resolution,
+        useCustomSize: video.useCustomSize,
+        customWidth: video.customWidth,
+        customHeight: video.customHeight,
+        durationSec: video.durationSec,
+      },
+      trialPolicy,
+      DURATIONS
+    );
+    if (clamp) {
+      video.patch(clamp.patch);
+    }
+  }, [trialPolicy, video.resolution, video.durationSec, video.useCustomSize]);
 
   const firstInputRef = useRef<HTMLInputElement>(null);
   const lastInputRef = useRef<HTMLInputElement>(null);
@@ -141,6 +169,23 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
 
   const handleGenerate = async () => {
     if (!video.prompt.trim() || video.generating) return;
+    if (trialPolicy) {
+      const clamp = computeVideoTrialClamp(
+        {
+          resolution: video.resolution,
+          useCustomSize: video.useCustomSize,
+          customWidth: video.customWidth,
+          customHeight: video.customHeight,
+          durationSec: video.durationSec,
+        },
+        trialPolicy,
+        DURATIONS
+      );
+      if (clamp) {
+        video.patch(clamp.patch);
+        showToast(`公网试用已自动适配：${clamp.reasons.join("；")}`, "info", 3200);
+      }
+    }
     if (isDuplicateParams) {
       const ok = confirm(
         "当前提示词、分辨率与参数与上一条已生成视频完全一致。\n\n如需微调请先修改提示词 / 清晰度 / 随机种子；确定仍要重复生成吗？"
@@ -311,11 +356,15 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
               onChange={(e) => video.patch({ durationSec: Number(e.target.value) })}
               className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
             >
-              {DURATIONS.map((d) => (
-                <option key={d.sec} value={d.sec}>
-                  {d.label}
-                </option>
-              ))}
+              {DURATIONS.map((d) => {
+                const allowed = isVideoDurationAllowed(d.sec, trialPolicy);
+                return (
+                  <option key={d.sec} value={d.sec} disabled={!allowed}>
+                    {d.label}
+                    {!allowed ? "（超出试用上限）" : ""}
+                  </option>
+                );
+              })}
             </select>
           </label>
         </div>
@@ -324,7 +373,9 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-[var(--ink-secondary)]">
-              输出清晰度（720P/1080P 自动 RelayVSR 2x）
+              {trialPolicy
+                ? `输出清晰度（试用最高 ${trialPolicy.maxVideoRes} · ≤ ${trialPolicy.maxVideoFrames} 帧）`
+                : "输出清晰度（720P/1080P 自动 RelayVSR 2x）"}
             </span>
             <span className="font-mono-num text-[10px] text-[var(--accent)]">
               {video.useCustomSize
@@ -333,20 +384,28 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
             </span>
           </div>
           <div className="grid grid-cols-4 gap-1">
-            {(["360P", "480P", "720P", "1080P"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => video.patch({ resolution: r, useCustomSize: false })}
-                className={`font-mono-num rounded border py-1 text-[11px] font-medium ${
-                  !video.useCustomSize && video.resolution === r
-                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
-                }`}
-              >
-                {r}
-              </button>
-            ))}
+            {(["360P", "480P", "720P", "1080P"] as const).map((r) => {
+              const allowed = isVideoResolutionAllowed(r, trialPolicy);
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  disabled={!allowed}
+                  title={allowed ? undefined : `公网试用最高支持 ${trialPolicy?.maxVideoRes ?? "480P"}（暂不启用 2x 超分）`}
+                  onClick={() => {
+                    if (!allowed) return;
+                    video.patch({ resolution: r, useCustomSize: false });
+                  }}
+                  className={`font-mono-num rounded border py-1 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+                    !video.useCustomSize && video.resolution === r
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+                  }`}
+                >
+                  {r}
+                </button>
+              );
+            })}
           </div>
           <div className="grid grid-cols-5 gap-1">
             {["16:9", "9:16", "4:3", "3:4", "1:1"].map((ar) => (
@@ -379,31 +438,53 @@ export function VideoPage({ health, recentHistory }: VideoPageProps) {
               />
             </label>
             {video.useCustomSize && (
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="space-y-0.5 text-[10px] text-[var(--ink-muted)]">
-                  <span>宽度 W (16 倍数)</span>
-                  <input
-                    type="number"
-                    min={256}
-                    max={1920}
-                    step={16}
-                    value={video.customWidth}
-                    onChange={(e) => video.patch({ customWidth: Number(e.target.value) || 1280 })}
-                    className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink-primary)]"
-                  />
-                </label>
-                <label className="space-y-0.5 text-[10px] text-[var(--ink-muted)]">
-                  <span>高度 H (16 倍数)</span>
-                  <input
-                    type="number"
-                    min={256}
-                    max={1920}
-                    step={16}
-                    value={video.customHeight}
-                    onChange={(e) => video.patch({ customHeight: Number(e.target.value) || 720 })}
-                    className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink-primary)]"
-                  />
-                </label>
+              <div className="mt-2 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-0.5 text-[10px] text-[var(--ink-muted)]">
+                    <span>宽度 W (16 倍数)</span>
+                    <input
+                      type="number"
+                      min={256}
+                      max={trialPolicy ? 896 : 1920}
+                      step={16}
+                      value={video.customWidth}
+                      onChange={(e) => video.patch({ customWidth: Number(e.target.value) || 832 })}
+                      className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5 text-[10px] text-[var(--ink-muted)]">
+                    <span>高度 H (16 倍数)</span>
+                    <input
+                      type="number"
+                      min={256}
+                      max={trialPolicy ? 896 : 1920}
+                      step={16}
+                      value={video.customHeight}
+                      onChange={(e) => video.patch({ customHeight: Number(e.target.value) || 480 })}
+                      className="font-mono-num w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink-primary)]"
+                    />
+                  </label>
+                </div>
+                {trialPolicy && video.customWidth * video.customHeight > getTrialMaxVideoPixels(trialPolicy) && (() => {
+                  const [cw, ch] = clampDimensionsToPixelBudget(
+                    video.customWidth,
+                    video.customHeight,
+                    getTrialMaxVideoPixels(trialPolicy),
+                    16
+                  );
+                  return (
+                    <div className="flex items-center justify-between gap-2 rounded border border-[var(--warn)]/45 bg-[var(--warn-soft)] px-2 py-1 text-[10px] text-[var(--ink-primary)]">
+                      <span>超出试用 {trialPolicy.maxVideoRes} 上限</span>
+                      <button
+                        type="button"
+                        onClick={() => video.patch({ customWidth: cw, customHeight: ch })}
+                        className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-medium text-white"
+                      >
+                        适配为 {cw}×{ch}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>

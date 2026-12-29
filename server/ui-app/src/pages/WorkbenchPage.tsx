@@ -57,6 +57,15 @@ import {
   lintPromptSyntax,
   PROMPT_STYLE_CHIPS,
 } from "../lib/promptTools";
+import {
+  clampDimensionsToPixelBudget,
+  computeWorkbenchTrialClamp,
+  getMaxAllowedImageTier,
+  IMAGE_RESOLUTION_TABLE,
+  isImageTierAllowed,
+  isModelAllowedForTrial,
+  useTrialPolicyStore,
+} from "../lib/trialPolicy";
 import { useQueueStore } from "../stores/queueStore";
 import { showToast } from "../stores/toastStore";
 import { useWorkbenchStore } from "../stores/workbenchStore";
@@ -82,16 +91,7 @@ const RATIO_ICON_BOX: Record<string, [number, number]> = {
   "2:3": [12, 17],
 };
 
-const RESOLUTION_TABLE: Record<string, Record<"512" | "1K" | "2K", [number, number]>> = {
-  "1:1": { "512": [512, 512], "1K": [1024, 1024], "2K": [1536, 1536] },
-  "3:4": { "512": [448, 576], "1K": [864, 1152], "2K": [1248, 1664] },
-  "4:3": { "512": [576, 448], "1K": [1152, 864], "2K": [1664, 1248] },
-  "2:3": { "512": [416, 608], "1K": [832, 1248], "2K": [1216, 1824] },
-  "3:2": { "512": [608, 416], "1K": [1248, 832], "2K": [1824, 1216] },
-  "9:16": { "512": [384, 672], "1K": [736, 1280], "2K": [1088, 1920] },
-  "16:9": { "512": [672, 384], "1K": [1280, 736], "2K": [1920, 1088] },
-  "21:9": { "512": [768, 320], "1K": [1536, 640], "2K": [2048, 896] },
-};
+const RESOLUTION_TABLE = IMAGE_RESOLUTION_TABLE;
 
 function resolveOutputPixels(
   useCustom: boolean,
@@ -108,6 +108,8 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   const qc = useQueryClient();
   const wb = useWorkbenchStore();
   const queue = useQueueStore();
+  const trialPolicy = useTrialPolicyStore((s) => s.policy);
+  const maxRefImages = trialPolicy ? trialPolicy.maxRefImages : 10;
 
   const [loraDrawerOpen, setLoraDrawerOpen] = useState(false);
   const [recipesOpen, setRecipesOpen] = useState(false);
@@ -162,13 +164,54 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
     [presets, wb.model]
   );
 
-  // Keep persisted wb.model aligned with actual online presets from /health
+  // Keep persisted wb.model aligned with actual online presets from /health (and trial allowlist)
   useEffect(() => {
-    if (presets.length > 0 && !presets.some((p) => p.id === wb.model)) {
-      const preferred = presets.find((p) => isPresetAvailable(p)) ?? presets[0];
-      if (preferred) wb.patch({ model: preferred.id });
+    if (presets.length === 0) return;
+    const currentPreset = presets.find((p) => p.id === wb.model);
+    if (!currentPreset || !isModelAllowedForTrial(currentPreset.id, trialPolicy)) {
+      const preferred =
+        presets.find((p) => isPresetAvailable(p) && isModelAllowedForTrial(p.id, trialPolicy)) ??
+        presets.find((p) => isModelAllowedForTrial(p.id, trialPolicy)) ??
+        presets[0];
+      if (preferred && preferred.id !== wb.model) wb.patch({ model: preferred.id });
     }
-  }, [presets, wb]);
+  }, [presets, wb.model, trialPolicy]);
+
+  // Proactively clamp workbench params to active trial policy so user never hits post-submit 403
+  useEffect(() => {
+    if (!trialPolicy) return;
+    const clamp = computeWorkbenchTrialClamp(
+      {
+        aspectRatio: wb.aspectRatio,
+        resolution: wb.resolution,
+        useCustomSize: wb.useCustomSize,
+        customWidth: wb.customWidth,
+        customHeight: wb.customHeight,
+        batch: wb.batch,
+        srScale: wb.srScale,
+        steps: wb.steps,
+        refImagesCount: wb.refImages.length,
+      },
+      trialPolicy,
+      activePreset?.defaultSteps
+    );
+    if (!clamp) return;
+    const nextPatch: Parameters<typeof wb.patch>[0] = { ...clamp.patch };
+    if (clamp.trimRefsTo !== undefined) {
+      nextPatch.refImages = wb.refImages.slice(0, clamp.trimRefsTo);
+    }
+    wb.patch(nextPatch);
+  }, [
+    trialPolicy,
+    activePreset?.defaultSteps,
+    wb.aspectRatio,
+    wb.resolution,
+    wb.useCustomSize,
+    wb.batch,
+    wb.srScale,
+    wb.steps,
+    wb.refImages.length,
+  ]);
 
   const { data: recipesData } = useQuery({
     queryKey: ["recipes"],
@@ -389,6 +432,85 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   };
 
   const handleSubmitGenerate = () => {
+    if (trialPolicy) {
+      const clamp = computeWorkbenchTrialClamp(
+        {
+          aspectRatio: wb.aspectRatio,
+          resolution: wb.resolution,
+          useCustomSize: wb.useCustomSize,
+          customWidth: wb.customWidth,
+          customHeight: wb.customHeight,
+          batch: wb.batch,
+          srScale: wb.srScale,
+          steps: wb.steps,
+          refImagesCount: wb.refImages.length,
+        },
+        trialPolicy,
+        activePreset?.defaultSteps
+      );
+      if (clamp) {
+        const nextPatch: Parameters<typeof wb.patch>[0] = { ...clamp.patch };
+        if (clamp.trimRefsTo !== undefined) {
+          nextPatch.refImages = wb.refImages.slice(0, clamp.trimRefsTo);
+        }
+        wb.patch(nextPatch);
+        showToast(`公网试用已自动适配：${clamp.reasons.join("；")}`, "info", 3200);
+        // Build payload with clamped values immediately so this click still submits cleanly
+        const clampedState = useWorkbenchStore.getState();
+        const cleanPrompt = clampedState.prompt.trim();
+        if (!cleanPrompt) return;
+        const seedNum = clampedState.seed.trim() ? Number(clampedState.seed.trim()) : undefined;
+        const payload: GenerateRequestPayload = {
+          model: activePreset?.id ?? clampedState.model,
+          prompt: cleanPrompt,
+          n: clampedState.batch,
+          output_format: clampedState.outputFormat,
+          response_format: "url",
+          stream: true,
+        };
+        if (supportsNegative && clampedState.negativePrompt.trim()) {
+          payload.negative_prompt = clampedState.negativePrompt.trim();
+        }
+        if (clampedState.useCustomSize) {
+          payload.size = `${clampedState.customWidth}x${clampedState.customHeight}`;
+        } else {
+          payload.aspect_ratio = clampedState.aspectRatio;
+          payload.resolution = clampedState.resolution;
+        }
+        if (clampedState.steps && clampedState.steps > 0) payload.steps = clampedState.steps;
+        if (supportsCfg && clampedState.cfg && clampedState.cfg > 0) payload.guidance_scale = clampedState.cfg;
+        if (seedNum && Number.isFinite(seedNum) && seedNum > 0) payload.seed = Math.trunc(seedNum);
+        if (supportsLora && clampedState.loraPath) {
+          payload.lora_path = clampedState.loraPath;
+          payload.lora_scale = clampedState.loraScale;
+        }
+        if (upscaleAvailable && clampedState.srScale > 0) {
+          payload.sr_scale = clampedState.srScale;
+          payload.sr_creativity = clampedState.srCreativity;
+        }
+        if (clampedState.transparent) {
+          payload.background = "transparent";
+          if (payload.output_format === "jpeg") payload.output_format = "png";
+        }
+        if (clampedState.refImages.length > 0) {
+          payload.images = clampedState.refImages.map((r) => r.url);
+        }
+        if (clampedState.controlImageUrl) {
+          payload.control_image = clampedState.controlImageUrl;
+          payload.control_scale = clampedState.controlScale;
+        }
+        if (clampedState.parentId) {
+          payload.parent_id = clampedState.parentId;
+        }
+        wb.pushPromptHistory(clampedState.prompt);
+        queue.enqueue(payload, cleanPrompt.slice(0, 46));
+        return;
+      }
+      if (!isModelAllowedForTrial(activePreset?.id ?? wb.model, trialPolicy)) {
+        showToast("当前模型未在公网试用中开放，请先切换可用模型", "warn", 2800);
+        return;
+      }
+    }
     const payload = buildPayload();
     if (!payload) return;
     wb.pushPromptHistory(wb.prompt);
@@ -450,7 +572,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
   };
 
   const handleUploadRefs = async (files: FileList | File[]) => {
-    const list = Array.from(files).slice(0, Math.max(0, 10 - wb.refImages.length));
+    const remaining = Math.max(0, maxRefImages - wb.refImages.length);
+    if (remaining === 0) {
+      showToast(
+        trialPolicy ? `公网试用最多支持 ${maxRefImages} 张参考图` : `参考图最多支持 ${maxRefImages} 张`,
+        "warn"
+      );
+      return;
+    }
+    const list = Array.from(files).slice(0, remaining);
     if (list.length === 0) return;
     setUploadingRef(true);
     try {
@@ -561,8 +691,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       try {
         const parsed = JSON.parse(studioPayload) as { url?: string; name?: string };
         if (parsed.url) {
-          if (wb.refImages.length >= 10) {
-            showToast("参考图最多支持 10 张", "warn");
+          if (wb.refImages.length >= maxRefImages) {
+            showToast(
+              trialPolicy ? `公网试用最多支持 ${maxRefImages} 张参考图` : `参考图最多支持 ${maxRefImages} 张`,
+              "warn"
+            );
             return;
           }
           wb.addRefImage({
@@ -583,12 +716,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
       (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name)
     );
     if (files.length > 0) {
-      if (wb.refImages.length >= 10) {
-        showToast("参考图最多支持 10 张", "warn");
+      if (wb.refImages.length >= maxRefImages) {
+        showToast(
+          trialPolicy ? `公网试用最多支持 ${maxRefImages} 张参考图` : `参考图最多支持 ${maxRefImages} 张`,
+          "warn"
+        );
         return;
       }
       await handleUploadRefs(files);
-      showToast(`已拖入 ${Math.min(files.length, 10 - wb.refImages.length)} 张参考图`, "ok", 2000);
+      showToast(`已拖入 ${Math.min(files.length, maxRefImages - wb.refImages.length)} 张参考图`, "ok", 2000);
     }
   };
 
@@ -897,12 +1033,12 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 );
               })}
 
-              {wb.refImages.length < 10 && (
+              {wb.refImages.length < maxRefImages && (
                 <button
                   type="button"
                   disabled={uploadingRef}
                   onClick={() => refFileInputRef.current?.click()}
-                  title="继续添加参考图（最多 10 张）"
+                  title={`继续添加参考图（最多 ${maxRefImages} 张${trialPolicy ? " · 试用上限" : ""}）`}
                   className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 sm:h-14 sm:w-14"
                 >
                   <Plus className="h-4 w-4" />
@@ -1229,14 +1365,25 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
             </div>
 
             <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
-              <span>推理步数 (默认 {activePreset?.defaultSteps ?? 8})</span>
+              <span>
+                推理步数 (默认 {activePreset?.defaultSteps ?? 8}
+                {trialPolicy ? ` · 试用上限 ${activePreset?.defaultSteps ?? 8}` : ""})
+              </span>
               <input
                 type="number"
                 min={1}
-                max={60}
+                max={trialPolicy ? (activePreset?.defaultSteps ?? 8) : 60}
                 value={wb.steps ?? ""}
                 placeholder={String(activePreset?.defaultSteps ?? 8)}
-                onChange={(e) => wb.patch({ steps: e.target.value ? Number(e.target.value) : null })}
+                onChange={(e) => {
+                  if (!e.target.value) {
+                    wb.patch({ steps: null });
+                    return;
+                  }
+                  const raw = Number(e.target.value);
+                  const maxSteps = trialPolicy ? (activePreset?.defaultSteps ?? 8) : 60;
+                  wb.patch({ steps: Math.max(1, Math.min(maxSteps, raw)) });
+                }}
                 className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
               />
             </label>
@@ -1343,10 +1490,10 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
           {/* 1-tap + Add Reference Image */}
           <button
             type="button"
-            disabled={uploadingRef || wb.refImages.length >= 10}
+            disabled={uploadingRef || wb.refImages.length >= maxRefImages}
             onClick={() => refFileInputRef.current?.click()}
             aria-label="添加参考图"
-            title="添加参考图（支持多张、拖拽或 ⌘V 粘贴）"
+            title={`添加参考图（最多 ${maxRefImages} 张${trialPolicy ? " · 试用上限" : ""}，支持拖拽或 ⌘V 粘贴）`}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
           >
             <Plus className="h-4.5 w-4.5" />
@@ -1394,15 +1541,19 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 ) : (
                   presets.map((p) => {
                     const selected = p.id === wb.model;
+                    const trialAllowed = isModelAllowedForTrial(p.id, trialPolicy);
                     return (
                       <button
                         key={p.id}
                         type="button"
+                        disabled={!trialAllowed}
+                        title={trialAllowed ? undefined : "公网试用模式暂未开放该模型"}
                         onClick={() => {
+                          if (!trialAllowed) return;
                           wb.patch({ model: p.id });
                           close();
                         }}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                           selected
                             ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                             : "text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
@@ -1410,11 +1561,22 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       >
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
-                            isPresetAvailable(p) ? "bg-[var(--ok)]" : "bg-[var(--ink-muted)]/40"
+                            !trialAllowed
+                              ? "bg-[var(--ink-muted)]/35"
+                              : isPresetAvailable(p)
+                                ? "bg-[var(--ok)]"
+                                : "bg-[var(--ink-muted)]/40"
                           }`}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium">{p.label}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-medium">{p.label}</span>
+                            {!trialAllowed && (
+                              <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                                试用未开放
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono-num truncate text-[10px] text-[var(--ink-muted)]">
                             {typeof p.onlineWorkers === "number"
                               ? p.onlineWorkers > 0
@@ -1473,7 +1635,15 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
               </button>
             )}
           >
-            {({ close }) => (
+            {({ close }) => {
+              const customOverTrialLimit = Boolean(
+                trialPolicy && wb.useCustomSize && wb.customWidth * wb.customHeight > trialPolicy.maxImagePixels
+              );
+              const clampedPreview =
+                trialPolicy && customOverTrialLimit
+                  ? clampDimensionsToPixelBudget(wb.customWidth, wb.customHeight, trialPolicy.maxImagePixels, 32)
+                  : null;
+              return (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--ink-primary)]">画幅与分辨率</span>
@@ -1483,17 +1653,32 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                   </span>
                 </div>
 
+                {trialPolicy && (
+                  <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] leading-snug text-[var(--ink-primary)]">
+                    公网试用上限：单张最高 <strong>1K</strong>（≤ {Math.round(trialPolicy.maxImagePixels / 10000) / 100}MP）· 单次 1 张
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[var(--ink-secondary)]">分辨率档位</div>
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[var(--ink-secondary)]">
+                    <span>分辨率档位</span>
+                    {trialPolicy && <span className="text-[10px] text-[var(--ink-muted)]">2K 仅正式密钥可用</span>}
+                  </div>
                   <div className="grid grid-cols-4 gap-1">
                     {RESOLUTIONS.map((tier) => {
                       const active = !wb.useCustomSize && wb.resolution === tier;
+                      const allowed = isImageTierAllowed(tier, wb.aspectRatio, trialPolicy);
                       return (
                         <button
                           key={tier}
                           type="button"
-                          onClick={() => wb.patch({ useCustomSize: false, resolution: tier })}
-                          className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                          disabled={!allowed}
+                          title={allowed ? undefined : "公网试用最高支持 1K 分辨率（可配合 ×2 超分获得高清图）"}
+                          onClick={() => {
+                            if (!allowed) return;
+                            wb.patch({ useCustomSize: false, resolution: tier });
+                          }}
+                          className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                             active
                               ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                               : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -1518,31 +1703,45 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 </div>
 
                 {wb.useCustomSize ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
-                      <span>宽度 W</span>
-                      <input
-                        type="number"
-                        min={256}
-                        max={2048}
-                        step={32}
-                        value={wb.customWidth}
-                        onChange={(e) => wb.patch({ customWidth: Number(e.target.value) || 1024 })}
-                        className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
-                      />
-                    </label>
-                    <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
-                      <span>高度 H</span>
-                      <input
-                        type="number"
-                        min={256}
-                        max={2048}
-                        step={32}
-                        value={wb.customHeight}
-                        onChange={(e) => wb.patch({ customHeight: Number(e.target.value) || 1024 })}
-                        className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
-                      />
-                    </label>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                        <span>宽度 W</span>
+                        <input
+                          type="number"
+                          min={256}
+                          max={trialPolicy ? 1536 : 2048}
+                          step={32}
+                          value={wb.customWidth}
+                          onChange={(e) => wb.patch({ customWidth: Number(e.target.value) || 1024 })}
+                          className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                        <span>高度 H</span>
+                        <input
+                          type="number"
+                          min={256}
+                          max={trialPolicy ? 1536 : 2048}
+                          step={32}
+                          value={wb.customHeight}
+                          onChange={(e) => wb.patch({ customHeight: Number(e.target.value) || 1024 })}
+                          className="font-mono-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+                        />
+                      </label>
+                    </div>
+                    {customOverTrialLimit && clampedPreview && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--warn)]/45 bg-[var(--warn-soft)] px-2.5 py-1.5 text-[11px] text-[var(--ink-primary)]">
+                        <span>超出试用 1K 像素上限</span>
+                        <button
+                          type="button"
+                          onClick={() => wb.patch({ customWidth: clampedPreview[0], customHeight: clampedPreview[1] })}
+                          className="shrink-0 whitespace-nowrap rounded-md bg-[var(--accent)] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                        >
+                          适配为 {clampedPreview[0]}×{clampedPreview[1]}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-1.5">
@@ -1578,36 +1777,53 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 )}
 
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[var(--ink-secondary)]">单次生成张数 (Batch)</div>
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[var(--ink-secondary)]">
+                    <span>单次生成张数 (Batch)</span>
+                    {trialPolicy && <span className="text-[10px] text-[var(--ink-muted)]">试用模式仅支持单张</span>}
+                  </div>
                   <div className="grid grid-cols-4 gap-1">
-                    {[1, 2, 3, 4].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => wb.patch({ batch: n })}
-                        className={`font-mono-num rounded-lg border py-1 text-xs font-medium transition-colors ${
-                          wb.batch === n
-                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                        }`}
-                      >
-                        {n} 张
-                      </button>
-                    ))}
+                    {[1, 2, 3, 4].map((n) => {
+                      const batchAllowed = !trialPolicy || n === 1;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={!batchAllowed}
+                          title={batchAllowed ? undefined : "公网试用单次仅支持生成 1 张"}
+                          onClick={() => {
+                            if (!batchAllowed) return;
+                            wb.patch({ batch: n });
+                          }}
+                          className={`font-mono-num rounded-lg border py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                            wb.batch === n
+                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                          }`}
+                        >
+                          {n} 张
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div className="flex justify-end border-t border-[var(--border-hairline)] pt-2">
                   <button
                     type="button"
-                    onClick={close}
+                    onClick={() => {
+                      if (customOverTrialLimit && clampedPreview) {
+                        wb.patch({ customWidth: clampedPreview[0], customHeight: clampedPreview[1] });
+                      }
+                      close();
+                    }}
                     className="rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                   >
                     完成
                   </button>
                 </div>
               </div>
-            )}
+              );
+            }}
           </AnchoredPopover>
 
           {/* Clean Ghost LoRA Trigger */}
@@ -1661,22 +1877,35 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                 </div>
 
                 <div className="grid grid-cols-4 gap-1">
-                  {([0, 1, 2, 4] as const).map((sc) => (
-                    <button
-                      key={sc}
-                      type="button"
-                      disabled={sc > 0 && !upscaleAvailable}
-                      onClick={() => wb.patch({ srScale: sc })}
-                      className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors disabled:opacity-35 ${
-                        wb.srScale === sc
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                      }`}
-                    >
-                      {sc === 0 ? "关闭" : `×${sc}`}
-                    </button>
-                  ))}
+                  {([0, 1, 2, 4] as const).map((sc) => {
+                    const srTrialDisabled = Boolean(trialPolicy && sc > 2);
+                    const disabled = (sc > 0 && !upscaleAvailable) || srTrialDisabled;
+                    return (
+                      <button
+                        key={sc}
+                        type="button"
+                        disabled={disabled}
+                        title={srTrialDisabled ? "公网试用最高支持 ×2 超分" : undefined}
+                        onClick={() => {
+                          if (disabled) return;
+                          wb.patch({ srScale: sc });
+                        }}
+                        className={`font-mono-num rounded-lg border py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                          wb.srScale === sc
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        {sc === 0 ? "关闭" : `×${sc}`}
+                      </button>
+                    );
+                  })}
                 </div>
+                {trialPolicy && (
+                  <p className="text-[10px] text-[var(--ink-muted)]">
+                    公网试用支持 ×1 精修 / ×2 超清（与生图连跑共消耗 2 点）。
+                  </p>
+                )}
 
                 {wb.srScale > 0 && (
                   <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
@@ -1977,10 +2206,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                       wb.patch({
                         model: pb.model,
                         aspectRatio: pb.aspectRatio,
+                        resolution: trialPolicy ? getMaxAllowedImageTier(pb.aspectRatio, trialPolicy) : wb.resolution,
                         useCustomSize: false,
                         loraPath: pb.loraPath,
                         loraScale: pb.loraScale,
-                        srScale: pb.srScale,
+                        srScale: trialPolicy && pb.srScale > 2 ? 2 : pb.srScale,
                         srCreativity: pb.srCreativity,
                         prompt: wb.prompt.trim()
                           ? wb.prompt.startsWith(pb.promptPrefix)
@@ -2139,8 +2369,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (wb.refImages.length >= 10) {
-                                showToast("参考图最多支持 10 张", "warn");
+                              if (wb.refImages.length >= maxRefImages) {
+                                showToast(
+                                  trialPolicy ? `公网试用最多支持 ${maxRefImages} 张参考图` : `参考图最多支持 ${maxRefImages} 张`,
+                                  "warn"
+                                );
                                 return;
                               }
                               wb.addRefImage({
@@ -2381,8 +2614,11 @@ export function WorkbenchPage({ health, recentHistory }: WorkbenchPageProps) {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (wb.refImages.length >= 10) {
-                              showToast("参考图最多支持 10 张", "warn");
+                            if (wb.refImages.length >= maxRefImages) {
+                              showToast(
+                                trialPolicy ? `公网试用最多支持 ${maxRefImages} 张参考图` : `参考图最多支持 ${maxRefImages} 张`,
+                                "warn"
+                              );
                               return;
                             }
                             wb.addRefImage({

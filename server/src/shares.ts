@@ -300,6 +300,31 @@ export function renderPublicShareHtml(opts: {
   const remixParams = new URLSearchParams();
   if (share.prompt) remixParams.set("prompt", share.prompt);
   if (share.model) remixParams.set("model", share.model);
+  if (share.width > 0 && share.height > 0) {
+    const ratio = share.width / share.height;
+    const aspectCandidates: Array<[string, number]> = [
+      ["1:1", 1],
+      ["3:4", 3 / 4],
+      ["4:3", 4 / 3],
+      ["2:3", 2 / 3],
+      ["3:2", 3 / 2],
+      ["9:16", 9 / 16],
+      ["16:9", 16 / 9],
+      ["21:9", 21 / 9],
+    ];
+    let best = aspectCandidates[0];
+    let bestDiff = Math.abs(ratio - best[1]);
+    for (let i = 1; i < aspectCandidates.length; i++) {
+      const d = Math.abs(ratio - aspectCandidates[i][1]);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = aspectCandidates[i];
+      }
+    }
+    remixParams.set("aspect", best[0]);
+  }
+  remixParams.set("resolution", "1K");
+  remixParams.set("remix", "1");
   remixParams.set("utm_source", "share");
   const remixHref = `/workbench?${remixParams.toString()}`;
   const expiresDate = new Date(share.expiresAt).toLocaleDateString("zh-CN", {
