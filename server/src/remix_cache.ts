@@ -300,12 +300,42 @@ export const LANDING_REMIX_ENTRIES: RemixCacheEntry[] = [
   },
   {
     id: "gd_web_landing",
-    modelId: "qwen-image-2.1-turbo",
+    modelId: "ideogram-4.6",
     file: "gd_web_landing.webp",
     width: 896,
     height: 1152,
     prompts: [
-      "Minimalist modern architectural studio website landing page UI design mockup presented flat on light warm gray surface, crisp white web canvas with refined editorial headline \"ATELIER NORD\", wide architectural concrete pavilion hero photograph, clean 3-column bento project showcase grid and dark obsidian footer, Swiss digital design precision",
+      "Clean modern architectural studio website landing page UI design presented flat on a soft warm light-gray desk backdrop, crisp white web page layout featuring clean top navigation bar \"ATELIER NORD\" on left and \"WORKS   STUDIO   CONTACT\" on right, large minimalist headline \"ARCHITECTURE IN SILENCE\" above a wide serene concrete pavilion photograph, structured three-column architectural project thumbnail row below and a sleek dark obsidian footer",
+    ],
+  },
+  {
+    id: "gd_ideogram_menu",
+    modelId: "ideogram-4.6",
+    file: "gd_ideogram_menu.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Overhead flat-lay studio photograph of a refined artisan cafe printed menu card on warm cream textured cotton linen paper resting on pale travertine stone, crisp cobalt blue minimalist botanical wheat line illustration at top, clean high-contrast charcoal serif title \"SOLIS BAKERY\" and well-spaced readable menu lines \"ESPRESSO  28\", \"POUR OVER  36\", \"MATCHA LATTE  34\", \"CARDAMOM BUN  24\", soft natural morning window light casting gentle shadow, Midjourney graphic design print clarity",
+    ],
+  },
+  {
+    id: "gd_ideogram_book",
+    modelId: "ideogram-4.6",
+    file: "gd_ideogram_book.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Editorial still-life studio photograph of a tactile cloth-bound hardcover architecture monograph book standing upright at a slight angle on a pale limestone plinth against a warm alabaster wall, deep cobalt blue woven linen cover with razor-sharp blind-debossed ivory Swiss grotesk typography \"SYSTEMS OF SPACE\" and smaller subtitle \"VOLUME 04 — VISUAL ESSAYS\", crisp diagonal afternoon sunlight shadow",
+    ],
+  },
+  {
+    id: "gd_ideogram_poster",
+    modelId: "ideogram-4.6",
+    file: "gd_ideogram_poster.webp",
+    width: 896,
+    height: 1152,
+    prompts: [
+      "Contemporary Swiss International graphic design exhibition poster printed on textured off-white cotton paper, bold geometric acoustic wave arcs in ultramarine cobalt blue and obsidian black intersecting a crisp grid, large clean neo-grotesk headline \"SOUND & SPACE\" at top and crisp footer typography \"AUTUMN FESTIVAL 2026 — HALL B\", flat museum poster print photography, zero red circles",
     ],
   },
 ];
