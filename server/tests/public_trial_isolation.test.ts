@@ -655,6 +655,12 @@ describe("Public Trial Gateway E2E HTTP Security Verification", () => {
 
       const adminHtml = await (await fetch(`${baseUrl}/`, { headers: { Cookie: cookie } })).text();
       expect(adminHtml).toContain("/ui-v2/");
+      // Admin can always preview/visit the public portal landing page via `/home` without logging out
+      const adminLandingRes = await fetch(`${baseUrl}/home`, { headers: { Cookie: cookie } });
+      expect(adminLandingRes.status).toBe(200);
+      const adminLandingHtml = await adminLandingRes.text();
+      expect(adminLandingHtml).toContain("TestBrand Studio");
+      expect(adminLandingHtml).toContain('id="key-login-dialog"');
       expect((await fetch(`${baseUrl}/api/cluster/workers`, { headers: { Cookie: cookie } })).status).toBe(200);
       const adminTelRes = await fetch(`${baseUrl}/api/admin/telemetry?hours=24`, { headers: { Cookie: cookie } });
       expect(adminTelRes.status).toBe(200);

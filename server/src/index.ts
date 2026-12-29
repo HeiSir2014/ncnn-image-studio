@@ -1003,6 +1003,17 @@ if (cfg.role === "worker") {
           return errorResponse("3D stage asset unavailable", 404, "not_found_error");
         }
 
+        // Permanent public portal landing page route (`/home` & `/landing`) reachable by both guests/trial users AND logged-in admins
+        if ((req.method === "GET" || req.method === "HEAD") && (url.pathname === "/home" || url.pathname === "/landing")) {
+          const landingHtml = await renderBrandedHtml(uiLandingPath);
+          if (landingHtml) {
+            return respondCompressedHtml(req, landingHtml, {
+              "Cache-Control": "no-cache",
+              Vary: "Cookie",
+            });
+          }
+        }
+
         if (
           (req.method === "GET" || req.method === "HEAD") &&
           (publicCreativeSpaPaths.has(url.pathname) || adminOnlySpaPaths.has(url.pathname))

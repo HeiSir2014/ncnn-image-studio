@@ -8,7 +8,9 @@ import {
   Command,
   Film,
   Grid3x3,
+  Home,
   Images,
+  KeyRound,
   Keyboard,
   LayoutGrid,
   ListChecks,
@@ -91,6 +93,7 @@ export function PublicApp() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [directorOpen, setDirectorOpen] = useState(false);
   const [trialModalOpen, setTrialModalOpen] = useState(false);
+  const [trialModalFocusLogin, setTrialModalFocusLogin] = useState(false);
   const [trialInitError, setTrialInitError] = useState<string | null>(null);
   const [trialBooting, setTrialBooting] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
@@ -454,10 +457,9 @@ export function PublicApp() {
             collapsed ? "justify-center px-2" : "justify-between gap-2 px-3"
           }`}
         >
-          <button
-            type="button"
-            onClick={() => wb.setRoute("workbench")}
-            title={collapsed ? `${brandName} · 返回工作台` : undefined}
+          <a
+            href="/"
+            title={`${brandName} · 返回门户首页`}
             className="flex min-w-0 items-center gap-2 rounded-lg py-1 text-left hover:opacity-90"
           >
             <img src="/assets/logo-sm.webp" alt={brandName} className="h-7 w-7 shrink-0 rounded-lg object-contain" />
@@ -468,7 +470,7 @@ export function PublicApp() {
                 </div>
               </div>
             )}
-          </button>
+          </a>
 
           {!collapsed && (
             <button
@@ -632,6 +634,15 @@ export function PublicApp() {
                 : "flex items-center justify-around gap-1 rounded-xl bg-[var(--bg-surface)] p-1"
             }
           >
+            <a
+              href="/"
+              aria-label="返回门户首页"
+              title="返回门户首页与灵感画廊 (/)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <Home className="h-4 w-4" />
+            </a>
+
             <button
               type="button"
               onClick={() => {
@@ -648,12 +659,28 @@ export function PublicApp() {
 
             <button
               type="button"
-              onClick={() => setTrialModalOpen(true)}
+              onClick={() => {
+                setTrialModalFocusLogin(false);
+                setTrialModalOpen(true);
+              }}
               aria-label="试用配额与临时 Key"
               title="试用配额与临时 API Key"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
             >
               <Ticket className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTrialModalFocusLogin(true);
+                setTrialModalOpen(true);
+              }}
+              aria-label="正式 API Key 登录"
+              title="使用正式 API Key 切换完整版登录"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+            >
+              <KeyRound className="h-4 w-4" />
             </button>
 
             <button
@@ -672,22 +699,32 @@ export function PublicApp() {
       {/* RIGHT WORKSPACE COLUMN */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="safe-top flex min-h-13 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 lg:hidden">
-          <button
-            type="button"
-            onClick={() => wb.setRoute("workbench")}
-            className="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 text-left hover:opacity-90"
-          >
-            <img src="/assets/logo-sm.webp" alt={brandName} className="h-7 w-7 shrink-0 rounded-lg object-contain" />
-            <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink-primary)]">
+          <div className="flex min-w-0 items-center gap-2">
+            <a
+              href="/"
+              aria-label="返回门户首页"
+              title="返回门户首页 (/)"
+              className="inline-flex shrink-0 items-center rounded-lg hover:opacity-90"
+            >
+              <img src="/assets/logo-sm.webp" alt={brandName} className="h-7 w-7 shrink-0 rounded-lg object-contain" />
+            </a>
+            <button
+              type="button"
+              onClick={() => wb.setRoute("workbench")}
+              className="min-w-0 truncate text-left text-sm font-semibold tracking-tight text-[var(--ink-primary)]"
+            >
               {activeRouteLabel}
-            </span>
-          </button>
+            </button>
+          </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
             {trial && (
               <button
                 type="button"
-                onClick={() => setTrialModalOpen(true)}
+                onClick={() => {
+                  setTrialModalFocusLogin(false);
+                  setTrialModalOpen(true);
+                }}
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 font-mono-num text-[11px] font-semibold text-[var(--accent)]"
               >
                 <Ticket className="h-3 w-3" />
@@ -856,6 +893,27 @@ export function PublicApp() {
                 );
               })}
             </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-xs">
+              <a
+                href="/"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-primary)] active:bg-[var(--bg-hover)]"
+              >
+                <Home className="h-3.5 w-3.5 text-[var(--accent)]" />
+                返回门户首页
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setTrialModalFocusLogin(true);
+                  setTrialModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 font-medium text-[var(--accent)]"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                正式密钥登录
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -865,11 +923,15 @@ export function PublicApp() {
       <FloatingDirector health={health} open={directorOpen} onOpenChange={setDirectorOpen} />
       <TrialStatusModal
         open={trialModalOpen}
-        onClose={() => setTrialModalOpen(false)}
+        onClose={() => {
+          setTrialModalOpen(false);
+          setTrialModalFocusLogin(false);
+        }}
         trial={trial}
         apiKey={trialApiKey}
         rotating={rotatingKey}
         onRotateKey={() => bootstrapTrialSession(true)}
+        focusLogin={trialModalFocusLogin}
       />
       <ToastViewport />
     </div>

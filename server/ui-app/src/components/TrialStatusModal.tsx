@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, Sparkles, Terminal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, KeyRound, LogIn, RefreshCw, ShieldCheck, Sparkles, Terminal } from "lucide-react";
+import { api } from "../api/client";
 import type { TrialQuotaSnapshot } from "../api/types";
 import { copyText } from "../lib/clipboard";
 import { showToast } from "../stores/toastStore";
@@ -12,6 +13,7 @@ interface TrialStatusModalProps {
   apiKey: string | null;
   rotating: boolean;
   onRotateKey: () => Promise<void>;
+  focusLogin?: boolean;
 }
 
 export function TrialStatusModal({
@@ -21,9 +23,42 @@ export function TrialStatusModal({
   apiKey,
   rotating,
   onRotateKey,
+  focusLogin = false,
 }: TrialStatusModalProps) {
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedAgent, setCopiedAgent] = useState(false);
+  const [formalKey, setFormalKey] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const formalKeyInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setLoginError(null);
+      return;
+    }
+    if (focusLogin) {
+      const t = window.setTimeout(() => formalKeyInputRef.current?.focus(), 60);
+      return () => window.clearTimeout(t);
+    }
+  }, [open, focusLogin]);
+
+  const handleFormalLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const key = formalKey.trim();
+    if (!key || loginBusy) return;
+    setLoginError(null);
+    setLoginBusy(true);
+    try {
+      await api.login(key);
+      showToast("正式密钥验证成功，正在切换至完整工作台…", "ok", 2000);
+      window.location.assign("/workbench");
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "密钥无效，请核对后重试");
+    } finally {
+      setLoginBusy(false);
+    }
+  };
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const pct =
@@ -204,11 +239,48 @@ curl -s ${origin}/llms.txt`;
             </div>
           </>
         ) : (
-          <div className="flex items-center justify-center gap-2 py-8 text-[var(--ink-muted)]">
+          <div className="flex items-center justify-center gap-2 py-6 text-[var(--ink-muted)]">
             <Sparkles className="h-4 w-4 animate-pulse" />
             <span>正在加载试用配额信息…</span>
           </div>
         )}
+
+        {/* Switch to Formal API Key / Full Studio Session */}
+        <form
+          onSubmit={(e) => void handleFormalLogin(e)}
+          className="space-y-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+              <LogIn className="h-4 w-4 text-[var(--accent)]" />
+              <span>已有正式 API Key？切换完整版登录</span>
+            </div>
+            <span className="text-[10px] text-[var(--ink-muted)]">解锁 2K / 不限配额</span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
+            输入正式访问密钥后将切换会话并自动加载完整版工作台；原有试用会话互不干扰。
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              ref={formalKeyInputRef}
+              type="password"
+              autoComplete="current-password"
+              value={formalKey}
+              onChange={(e) => setFormalKey(e.target.value)}
+              placeholder="输入正式 API Key (sk-...)"
+              className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+            />
+            <button
+              type="submit"
+              disabled={loginBusy || !formalKey.trim()}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {loginBusy ? "验证中…" : "登录切换"}
+            </button>
+          </div>
+          {loginError && <p className="text-[11px] text-[var(--danger)]">{loginError}</p>}
+        </form>
       </div>
     </ModalDialog>
   );

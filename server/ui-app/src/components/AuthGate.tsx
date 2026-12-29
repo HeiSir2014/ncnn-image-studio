@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { KeyRound } from "lucide-react";
+import { Home, KeyRound } from "lucide-react";
 import { api } from "../api/client";
+import { getBrandName } from "../lib/analytics";
 
 interface AuthGateProps {
   onSuccess: () => void;
@@ -33,10 +34,10 @@ export function AuthGate({ onSuccess }: AuthGateProps) {
         className="w-full max-w-sm space-y-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-6 shadow-2xl"
       >
         <div className="flex items-center gap-3">
-          <img src="/assets/logo.png" alt="Logo" className="h-9 w-9 rounded-lg object-contain" />
+          <img src="/assets/logo-sm.webp" alt={getBrandName()} className="h-9 w-9 rounded-lg object-contain" />
           <div>
-            <h1 className="text-base font-semibold text-[var(--ink-primary)]">NCNN Image Studio</h1>
-            <p className="text-xs text-[var(--ink-secondary)]">请输入集群 API Key 验证会话</p>
+            <h1 className="text-base font-semibold text-[var(--ink-primary)]">{getBrandName()}</h1>
+            <p className="text-xs text-[var(--ink-secondary)]">请输入正式 API Key 验证会话</p>
           </div>
         </div>
 
@@ -63,6 +64,16 @@ export function AuthGate({ onSuccess }: AuthGateProps) {
           <KeyRound className="h-3.5 w-3.5" />
           {loading ? "验证中…" : "登录工作台"}
         </button>
+
+        <div className="border-t border-[var(--border-hairline)] pt-3 text-center">
+          <a
+            href="/"
+            className="inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
+          >
+            <Home className="h-3.5 w-3.5" />
+            返回门户首页 / 免登录试用
+          </a>
+        </div>
       </form>
     </div>
   );

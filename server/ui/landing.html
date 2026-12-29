@@ -4,6 +4,28 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
+  <!-- Native Dialog for Formal API Key Login -->
+  <dialog class="key-login-dialog" id="key-login-dialog" aria-labelledby="key-login-title">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="key-login-title">正式 API Key 登录</h2>
+      <button type="button" class="btn-ghost" id="key-login-close" aria-label="关闭登录弹窗">关闭</button>
+    </div>
+    <form class="key-login-form" id="key-login-form">
+      <p style="margin:0;font-size:12px;color:var(--ink-secondary);line-height:1.55;">
+        输入正式访问密钥即可解锁完整版工作台（支持 2K 高清、不限配额与完整集群管理能力）。
+      </p>
+      <input
+        type="password"
+        id="key-login-input"
+        autocomplete="current-password"
+        placeholder="输入 API Key (sk-...)"
+        required
+      />
+      <p class="key-login-err" id="key-login-err"></p>
+      <button type="submit" class="btn-primary" id="key-login-submit" style="width:100%;">验证并进入工作台</button>
+    </form>
+  </dialog>
+
   <script>
     (function () {
       try {
@@ -907,6 +929,70 @@
       color: var(--ink-primary);
     }
 
+    dialog.key-login-dialog {
+      width: min(92vw, 400px);
+      padding: 0;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-panel);
+      color: var(--ink-primary);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+
+    dialog.key-login-dialog::backdrop {
+      background-color: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(8px);
+    }
+
+    .key-login-form {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .key-login-form input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .key-login-form input:focus {
+      border-color: var(--accent);
+    }
+
+    .key-login-err {
+      margin: 0;
+      font-size: 12px;
+      color: #ef4444;
+      display: none;
+    }
+
+    .key-login-err.show {
+      display: block;
+    }
+
+    .footer-link-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .footer-link-btn:hover {
+      color: var(--ink-primary);
+    }
+
     /* Native Lightbox Dialog */
     dialog.shot-dialog {
       width: min(94vw, 980px);
@@ -1168,7 +1254,7 @@
             <span class="sr-only">切换到深色主题</span>
           </span>
         </button>
-        <a href="/docs" class="btn-ghost nav-agent-btn">Agent 接入</a>
+        <button type="button" class="btn-ghost nav-agent-btn" id="open-key-login-top">密钥登录</button>
         <a href="/workbench" class="btn-primary" data-track-cta="topbar_workbench">进入工作台</a>
       </div>
     </div>
@@ -1443,6 +1529,7 @@ GET  /v1/tasks/{task_id}</pre>
         <a href="/docs">API 文档</a>
         <a href="/llms.txt" target="_blank" rel="noreferrer">llms.txt</a>
         <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.1</a>
+        <button type="button" class="footer-link-btn" id="open-key-login-foot">正式密钥登录</button>
       </div>
     </div>
   </footer>
@@ -1468,6 +1555,28 @@ GET  /v1/tasks/{task_id}</pre>
         </div>
       </div>
     </div>
+  </dialog>
+
+  <!-- Native Dialog for Formal API Key Login -->
+  <dialog class="key-login-dialog" id="key-login-dialog" aria-labelledby="key-login-title">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="key-login-title">正式 API Key 登录</h2>
+      <button type="button" class="btn-ghost" id="key-login-close" aria-label="关闭登录弹窗">关闭</button>
+    </div>
+    <form class="key-login-form" id="key-login-form">
+      <p style="margin:0;font-size:12px;color:var(--ink-secondary);line-height:1.55;">
+        输入正式访问密钥即可解锁完整版工作台（支持 2K 高清、不限配额与完整集群管理能力）。
+      </p>
+      <input
+        type="password"
+        id="key-login-input"
+        autocomplete="current-password"
+        placeholder="输入 API Key (sk-...)"
+        required
+      />
+      <p class="key-login-err" id="key-login-err"></p>
+      <button type="submit" class="btn-primary" id="key-login-submit" style="width:100%;">验证并进入工作台</button>
+    </form>
   </dialog>
 
   <script>
@@ -1846,6 +1955,64 @@ GET  /v1/tasks/{task_id}</pre>
       document.getElementById("shot-dialog-close").addEventListener("click", function () {
         dialog.close();
       });
+
+      var loginDialog = document.getElementById("key-login-dialog");
+      var loginInput = document.getElementById("key-login-input");
+      var loginErr = document.getElementById("key-login-err");
+      var loginSubmit = document.getElementById("key-login-submit");
+      if (loginDialog && supportsClosedBy) {
+        loginDialog.setAttribute("closedby", "any");
+      }
+      function openKeyLogin() {
+        if (!loginDialog) return;
+        if (loginErr) {
+          loginErr.textContent = "";
+          loginErr.classList.remove("show");
+        }
+        if (!loginDialog.open) loginDialog.showModal();
+        if (loginInput) setTimeout(function () { loginInput.focus(); }, 40);
+      }
+      var topLoginBtn = document.getElementById("open-key-login-top");
+      var footLoginBtn = document.getElementById("open-key-login-foot");
+      var closeLoginBtn = document.getElementById("key-login-close");
+      if (topLoginBtn) topLoginBtn.addEventListener("click", openKeyLogin);
+      if (footLoginBtn) footLoginBtn.addEventListener("click", openKeyLogin);
+      if (closeLoginBtn && loginDialog) closeLoginBtn.addEventListener("click", function () { loginDialog.close(); });
+      var loginForm = document.getElementById("key-login-form");
+      if (loginForm && loginInput && loginSubmit) {
+        loginForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var key = (loginInput.value || "").trim();
+          if (!key) return;
+          loginSubmit.disabled = true;
+          loginSubmit.textContent = "验证中…";
+          if (loginErr) loginErr.classList.remove("show");
+          fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ api_key: key })
+          })
+            .then(function (res) {
+              return res.json().catch(function () { return {}; }).then(function (data) {
+                if (!res.ok) {
+                  throw new Error((data && data.error && data.error.message) || "API Key 无效，请检查后重试");
+                }
+                window.location.assign("/workbench");
+              });
+            })
+            .catch(function (err) {
+              if (loginErr) {
+                loginErr.textContent = err && err.message ? err.message : "验证失败，请重试";
+                loginErr.classList.add("show");
+              }
+            })
+            .finally(function () {
+              loginSubmit.disabled = false;
+              loginSubmit.textContent = "验证并进入工作台";
+            });
+        });
+      }
 
       dialogRemix.addEventListener("click", function () {
         if (currentItem) {

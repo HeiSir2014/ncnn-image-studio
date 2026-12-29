@@ -10,6 +10,7 @@ import {
   Film,
   Grid3x3,
   History,
+  Home,
   Images,
   Keyboard,
   LayoutGrid,
@@ -500,6 +501,15 @@ export function App() {
                 : "flex items-center justify-between gap-1 rounded-xl bg-[var(--bg-surface)] p-1"
             }
           >
+            <a
+              href="/home"
+              aria-label="查看门户落地页"
+              title="查看门户落地页 (/home)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <Home className="h-4 w-4" />
+            </a>
+
             <button
               type="button"
               onClick={() => {
@@ -616,6 +626,15 @@ export function App() {
             >
               <Command className="h-3.5 w-3.5" />
             </button>
+
+            <a
+              href="/home"
+              aria-label="查看门户落地页"
+              title="查看门户落地页 (/home)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <Home className="h-4 w-4" />
+            </a>
 
             <button
               type="button"
@@ -780,7 +799,11 @@ export function App() {
               })}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-xs">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <a href="/home" className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline">
+                  <Home className="h-3.5 w-3.5" />
+                  门户落地页
+                </a>
                 <a href="/legacy" className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
                   旧版 UI (/legacy)
                 </a>
@@ -792,6 +815,18 @@ export function App() {
                 >
                   {unloadingVram ? "释放中…" : "释放显存"}
                 </button>
+                {health?.authRequired && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      void api.logout().then(() => setAuthNeeded(true));
+                    }}
+                    className="text-[var(--danger)] hover:underline"
+                  >
+                    退出登录
+                  </button>
+                )}
               </div>
               <button
                 type="button"
