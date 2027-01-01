@@ -55,6 +55,7 @@ export interface ResourceAdmissionResult {
 }
 
 const HARD_RAM_FLOOR_MB = 1_536;
+const HARD_HOT_RAM_FLOOR_MB = 768;
 const PROCESS_BASE_RSS_MB = 512;
 
 export function isResourceGuardEnabled(): boolean {
@@ -176,7 +177,22 @@ export function evaluateResourceAdmission(
 
     const floorMb = Math.min(HARD_RAM_FLOOR_MB, Math.round(ramTotal * 0.12));
     if (isHotModel) {
-      requiredRamMb = Math.max(floorMb, Math.min(spec.minHotFreeRamMb, Math.round(ramTotal * 0.25)));
+      // When the requested model is already hot-loaded in this worker (e.g. a 14 GB resident
+      // qwen engine on a 24 GB host), subsequent inferences only need working headroom rather
+      // than a full cold-load buffer. Use a lower hot safety floor (768 MB) when our own
+      // process already holds substantial resident RSS so a hot model never locks itself out.
+      const ownResidentRssMb =
+        typeof snapshot.processRssMb === "number"
+          ? Math.max(0, snapshot.processRssMb - PROCESS_BASE_RSS_MB)
+          : 0;
+      const hotFloorMb =
+        ownResidentRssMb >= 4_096
+          ? Math.min(HARD_HOT_RAM_FLOOR_MB, Math.round(ramTotal * 0.06))
+          : floorMb;
+      requiredRamMb =
+        ownResidentRssMb >= 4_096
+          ? Math.max(hotFloorMb, Math.min(Math.round(spec.minHotFreeRamMb * 0.6), Math.round(ramTotal * 0.12)))
+          : Math.max(hotFloorMb, Math.min(spec.minHotFreeRamMb, Math.round(ramTotal * 0.25)));
       if (rawFreeRamMb < requiredRamMb) {
         return {
           allowed: false,
@@ -191,27 +207,21 @@ export function evaluateResourceAdmission(
       }
     } else {
       requiredRamMb = Math.max(floorMb, Math.min(spec.minFreeRamMb, Math.round(ramTotal * 0.45)));
-      if (rawFreeRamMb < floorMb) {
-        return {
-          allowed: false,
-          code: "insufficient_ram",
-          reason: `host physical RAM critically low (${fmtGb(rawFreeRamMb)} free < ${fmtGb(floorMb)} safety floor)`,
-          isHotModel,
-          rawFreeRamMb,
-          effectiveFreeRamMb,
-          requiredRamMb: floorMb,
-          pressurePenaltyMs: 0,
-        };
-      }
+      // Evaluate against effective free RAM: on a cross-model switch the active engine is
+      // unloaded first and its host RSS returns to the OS, so raw free RAM alone must not
+      // misclassify our own resident engine as external pressure.
       if (effectiveFreeRamMb < requiredRamMb) {
+        const isCritical = effectiveFreeRamMb < floorMb;
         return {
           allowed: false,
           code: "insufficient_ram",
-          reason: `insufficient available RAM for ${req.modelId || req.kind} (${fmtGb(effectiveFreeRamMb)} available < ${fmtGb(requiredRamMb)} required)`,
+          reason: isCritical
+            ? `host physical RAM critically low (${fmtGb(effectiveFreeRamMb)} available < ${fmtGb(floorMb)} safety floor)`
+            : `insufficient available RAM for ${req.modelId || req.kind} (${fmtGb(effectiveFreeRamMb)} available < ${fmtGb(requiredRamMb)} required)`,
           isHotModel,
           rawFreeRamMb,
           effectiveFreeRamMb,
-          requiredRamMb,
+          requiredRamMb: isCritical ? floorMb : requiredRamMb,
           pressurePenaltyMs: 0,
         };
       }
@@ -308,6 +318,56 @@ export function evaluateResourceAdmission(
     requiredVramMb,
     pressurePenaltyMs,
   };
+}
+
+export interface SelfVramAccounting {
+  selfVramUsedMb: number;
+  externalVramBaseMb?: number;
+}
+
+/**
+ * Derives the worker's own VRAM footprint from global GPU memory usage minus the external
+ * baseline captured while NO worker GPU engine is loaded (desktop/DWM/other processes).
+ *
+ * Safeguards:
+ * - Only refreshes `externalVramBaseMb` when `modelsLoaded === false` AND `allowBaselineRefresh`
+ *   (caller guarantees no image/cutout/video/tts engine or active GPU job is holding VRAM).
+ * - When `maxSelfVramMb` is provided (e.g. the anchored post-load footprint of the resident
+ *   model + modest headroom), caps derived `selfVramUsedMb` so a newly launched external GPU
+ *   process (game / Blender / training job) is NOT misattributed as releasable worker VRAM.
+ */
+export function reconcileSelfVramAccounting(args: {
+  modelsLoaded: boolean;
+  vramUsedMb?: number;
+  externalVramBaseMb?: number;
+  previousSelfVramMb: number;
+  allowBaselineRefresh: boolean;
+  maxSelfVramMb?: number;
+}): SelfVramAccounting {
+  if (!args.modelsLoaded) {
+    return {
+      selfVramUsedMb: 0,
+      externalVramBaseMb:
+        args.allowBaselineRefresh && typeof args.vramUsedMb === "number"
+          ? args.vramUsedMb
+          : args.externalVramBaseMb,
+    };
+  }
+  let selfVramUsedMb = args.previousSelfVramMb;
+  if (typeof args.vramUsedMb === "number") {
+    if (typeof args.externalVramBaseMb === "number") {
+      selfVramUsedMb = Math.max(0, args.vramUsedMb - args.externalVramBaseMb);
+    } else if (selfVramUsedMb > args.vramUsedMb) {
+      selfVramUsedMb = args.vramUsedMb;
+    }
+    if (typeof args.maxSelfVramMb === "number" && args.maxSelfVramMb > 0) {
+      selfVramUsedMb = Math.min(selfVramUsedMb, args.maxSelfVramMb);
+    }
+    if (selfVramUsedMb > args.vramUsedMb) {
+      selfVramUsedMb = args.vramUsedMb;
+    }
+  }
+  return { selfVramUsedMb, externalVramBaseMb: args.externalVramBaseMb };
 }
 
 /**

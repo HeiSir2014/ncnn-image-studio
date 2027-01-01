@@ -219,8 +219,11 @@ interface WorkerSession {
   ewmaEncodeMs: number | null;
   ewmaCutoutMs: number | null;
   cutoutFailCooldownUntil: number;
+  jobFailCooldownUntil: number;
   ewmaUpscaleMs: number | null;
   upscaleFailCooldownUntil: number;
+  /** Last dispatch/progress/result timestamp of a Kandinsky-SR job on this worker. */
+  lastUpscaleActivityAt: number;
   resumeCount: number;
   nextServerSeq: number;
   lastWorkerSeq: number;
@@ -285,6 +288,39 @@ export function capabilitiesForFamily(family: string): EngineCapabilities {
 }
 
 const DEFAULT_CAPABILITIES: EngineCapabilities = capabilitiesForFamily("qwen-image-2.1");
+
+/**
+ * Short-lived or high-VRAM cluster workloads (Kandinsky-SR upscale subprocesses, H3-Video)
+ * occupy nearly all of a GPU while running, and periodic ping telemetry can lag behind release
+ * on legacy workers that do not push post-job pings. When the gateway knows a worker is busy
+ * with our own high-VRAM workload (or within the brief post-upscale telemetry grace window),
+ * a low-VRAM reading reflects expected self-occupancy rather than external starvation — let the
+ * worker's GpuScheduler queue new requests instead of rejecting them.
+ * RAM pressure (`insufficient_ram`) is NEVER bypassed.
+ */
+const UPSCALE_SELF_OWNED_GRACE_MS = 30_000;
+
+export function shouldBypassSelfBusyVramAdmission(
+  admission: ResourceAdmissionResult,
+  session: {
+    pendingUpscales: { size: number };
+    pendingVideos?: { size: number };
+    lastUpscaleActivityAt: number;
+  },
+  kind: ResourceAdmissionRequest["kind"] = "upscale",
+  now = Date.now()
+): boolean {
+  if (admission.allowed || admission.code !== "insufficient_vram") return false;
+  if (session.pendingUpscales.size > 0 || (session.pendingVideos?.size ?? 0) > 0) {
+    return true;
+  }
+  // Post-upscale 30s grace window is only for legacy workers that don't push post-job pings
+  // and should only bypass subsequent upscale requests, not heavy unrelated models.
+  return kind === "upscale" && now - session.lastUpscaleActivityAt < UPSCALE_SELF_OWNED_GRACE_MS;
+}
+
+/** @deprecated Use `shouldBypassSelfBusyVramAdmission`. Kept for test/caller compatibility. */
+export const shouldBypassUpscaleVramAdmission = shouldBypassSelfBusyVramAdmission;
 
 export class WorkerHub {
   private readonly sessions = new Map<string, WorkerSession>();
@@ -762,8 +798,10 @@ export class WorkerHub {
         ewmaEncodeMs: null,
         ewmaCutoutMs: null,
         cutoutFailCooldownUntil: 0,
+        jobFailCooldownUntil: 0,
         ewmaUpscaleMs: null,
         upscaleFailCooldownUntil: 0,
+        lastUpscaleActivityAt: 0,
         resumeCount: 0,
         nextServerSeq: 1,
         lastWorkerSeq: 0,
@@ -842,6 +880,7 @@ export class WorkerHub {
     if (receivedCount >= total) {
       session.pendingJobs.delete(header.jobId);
       session.completedJobs += 1;
+      session.jobFailCooldownUntil = 0;
       session.totalImages += receivedCount;
       const wallMs = Math.max(0, Date.now() - job.createdAt);
       session.totalJobMs += wallMs;
@@ -887,7 +926,7 @@ export class WorkerHub {
     s: WorkerSession,
     req: ResourceAdmissionRequest
   ): ResourceAdmissionResult {
-    return evaluateResourceAdmission(
+    const admission = evaluateResourceAdmission(
       {
         ramTotalMb: s.ramTotalMb,
         ramUsedMb: s.ramUsedMb,
@@ -902,6 +941,15 @@ export class WorkerHub {
       },
       req
     );
+    if (!admission.allowed && shouldBypassSelfBusyVramAdmission(admission, s, req.kind)) {
+      return {
+        ...admission,
+        allowed: true,
+        code: undefined,
+        reason: undefined,
+      };
+    }
+    return admission;
   }
 
   private onJobError(session: WorkerSession, header: JobErrorHeader): void {
@@ -923,6 +971,9 @@ export class WorkerHub {
       return;
     }
     session.failedJobs += 1;
+    if (!header.cancelled) {
+      session.jobFailCooldownUntil = Date.now() + 60_000;
+    }
     job.reject(new Error(header.message || (header.cancelled ? "cancelled" : "Worker inference failed")));
   }
 
@@ -1154,8 +1205,11 @@ export class WorkerHub {
     const vramPenaltyMs = admission.pressurePenaltyMs;
     // Video generation consumes nearly full VRAM for 1-3 minutes; steer concurrent image jobs away
     const videoBusyPenaltyMs = s.pendingVideos.size * 90_000;
+    const failPenaltyMs = Date.now() < s.jobFailCooldownUntil ? 60_000 : 0;
     const rttMs = s.rttMs ?? 20;
-    return Math.round(queueWaitMs + coldPenaltyMs + scarcityPenaltyMs + vramPenaltyMs + videoBusyPenaltyMs + estJobMs + rttMs);
+    return Math.round(
+      queueWaitMs + coldPenaltyMs + scarcityPenaltyMs + vramPenaltyMs + videoBusyPenaltyMs + failPenaltyMs + estJobMs + rttMs
+    );
   }
 
   private selectWorker(
@@ -1666,6 +1720,7 @@ export class WorkerHub {
     const conditionKey = this.computeConditionKey(modelId, options);
     const excludeWorkerIds = new Set<string>();
     const blockedReasons: string[] = [];
+    let lastWorkerError: Error | null = null;
 
     for (let attempt = 0; attempt < 3; attempt++) {
       if (options.signal?.aborted) {
@@ -1673,6 +1728,9 @@ export class WorkerHub {
       }
       const plan = this.selectExecutionPlan(modelId, options, conditionKey, excludeWorkerIds, blockedReasons);
       if (!plan) {
+        if (lastWorkerError) {
+          throw lastWorkerError;
+        }
         if (blockedReasons.length > 0) {
           throw new Error(
             `No GPU worker with sufficient free RAM/VRAM for model '${modelId}': ${[...new Set(blockedReasons)].join("; ")}`
@@ -1699,7 +1757,19 @@ export class WorkerHub {
             blockedReasons.push(err.message);
             continue;
           }
-          throw err;
+          const e = err instanceof Error ? err : new Error(String(err));
+          if (options.signal?.aborted || e.message.toLowerCase().includes("cancel")) {
+            throw e;
+          }
+          lastWorkerError = e;
+          excludeWorkerIds.add(plan.worker.workerId);
+          this.logger?.warn("cluster", "image worker failed; attempting failover to next healthy worker", {
+            failedWorker: plan.worker.workerId,
+            modelId,
+            attempt: attempt + 1,
+            error: e.message,
+          });
+          continue;
         }
       }
 
@@ -2344,6 +2414,7 @@ export class WorkerHub {
   private onUpscaleProgress(session: WorkerSession, header: UpscaleProgressHeader): void {
     const pending = session.pendingUpscales.get(header.jobId);
     if (!pending) return;
+    session.lastUpscaleActivityAt = Date.now();
     pending.onProgress?.({
       stage: header.stage,
       pct: header.pct,
@@ -2355,6 +2426,7 @@ export class WorkerHub {
     const pending = session.pendingUpscales.get(header.jobId);
     if (!pending) return;
     session.pendingUpscales.delete(header.jobId);
+    session.lastUpscaleActivityAt = Date.now();
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener("abort", pending.onAbort);
     }
@@ -2404,7 +2476,9 @@ export class WorkerHub {
       );
       return;
     }
-    if (!header.cancelled) {
+    if (header.cancelled) {
+      session.lastUpscaleActivityAt = Date.now();
+    } else {
       session.upscaleFailCooldownUntil = Date.now() + 60_000;
     }
     pending.reject(new Error(header.cancelled ? "cancelled" : header.message || "Worker upscale failed"));
@@ -2504,6 +2578,7 @@ export class WorkerHub {
             options.signal.addEventListener("abort", onAbort, { once: true });
           }
           session.pendingUpscales.set(jobId, pending);
+          session.lastUpscaleActivityAt = Date.now();
 
           const dispatchHdr: UpscaleDispatchHeader = {
             type: "upscale.dispatch",

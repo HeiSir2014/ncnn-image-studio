@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { evaluateResourceAdmission, WorkerResourceRejectedError } from "./resource_guard";
-import { WorkerHub } from "./worker_hub";
+import { evaluateResourceAdmission, reconcileSelfVramAccounting, WorkerResourceRejectedError } from "./resource_guard";
+import {
+  shouldBypassSelfBusyVramAdmission,
+  shouldBypassUpscaleVramAdmission,
+  WorkerHub,
+} from "./worker_hub";
 import type { GenerateOptions } from "../types";
 
 describe("evaluateResourceAdmission", () => {
@@ -121,6 +125,84 @@ describe("evaluateResourceAdmission", () => {
       { kind: "image", modelId: "ideogram-4.6", modelFamily: "ideogram" }
     );
     expect(res.allowed).toBe(true);
+  });
+
+  test("allows model switch when own hot qwen host RSS pushes raw free RAM below safety floor (reproduces 2027-01-01 19:01 incident)", () => {
+    // 24 GB host: qwen engine holds ~14.5 GB process RSS so raw free RAM is 1.4 GB (< 1.5 GB floor).
+    // Unloading qwen returns that RSS to the OS, leaving ~15 GB available for Ideogram 4.6.
+    const res = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_492,
+        ramUsedMb: 23_050, // raw free 1,442 MB < 1,536 MB safety floor
+        processRssMb: 14_500,
+        vramTotalMb: 16_376,
+        vramUsedMb: 13_100,
+        selfVramUsedMb: 11_600, // 3.3 GB raw + 11.6 GB self = 14.9 GB available
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "ideogram-4.6", modelFamily: "ideogram" }
+    );
+    expect(res.allowed).toBe(true);
+  });
+
+  test("allows hot same-model reuse when own 14.5 GB RSS leaves 1.4 GB raw free RAM, but still blocks below 768 MB floor", () => {
+    const allowed = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_492,
+        ramUsedMb: 23_050, // raw free 1,442 MB
+        processRssMb: 14_500, // own hot qwen resident RSS
+        vramTotalMb: 16_376,
+        vramUsedMb: 13_100,
+        selfVramUsedMb: 11_600,
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "qwen-image-2.1-turbo", modelFamily: "qwen-image-2.1" }
+    );
+    expect(allowed.allowed).toBe(true);
+
+    const blocked = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_492,
+        ramUsedMb: 23_992, // raw free 500 MB < 768 MB hot floor
+        processRssMb: 14_500,
+        vramTotalMb: 16_376,
+        vramUsedMb: 13_100,
+        selfVramUsedMb: 11_600,
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "qwen-image-2.1-turbo", modelFamily: "qwen-image-2.1" }
+    );
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.code).toBe("insufficient_ram");
+  });
+
+  test("blocks non-hot switch when raw RAM plus releasable self RAM stays below safety floor", () => {
+    const res = evaluateResourceAdmission(
+      {
+        ramTotalMb: 24_492,
+        ramUsedMb: 23_600, // raw free 892 MB
+        processRssMb: 1_000, // only 488 MB releasable -> effective 1.35 GB < 1.5 GB floor
+        vramTotalMb: 16_376,
+        vramUsedMb: 2_000,
+        selfVramUsedMb: 0,
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "ideogram-4.6", modelFamily: "ideogram" }
+    );
+    expect(res.allowed).toBe(false);
+    expect(res.code).toBe("insufficient_ram");
   });
 
   test("blocks model switch when external VRAM prevents the target model from fitting after unload", () => {
@@ -270,6 +352,7 @@ describe("WorkerHub resource admission routing & failover", () => {
       ewmaDenoiseMs: null,
       ewmaEncodeMs: null,
       ewmaByModel: new Map<string, number>(),
+      jobFailCooldownUntil: 0,
       rttMs: 15,
       controlnetAvailable: false,
       cutoutAvailable: false,
@@ -389,5 +472,226 @@ describe("WorkerHub resource admission routing & failover", () => {
     });
     expect(attempted).toEqual(["worker-a", "worker-b"]);
     expect(res.backend).toBe("mock@worker-b");
+  });
+
+  test("transparently fails over to healthy peer when first worker fails with a GPU inference error", async () => {
+    const hub = new WorkerHub({});
+    const internals = hub as unknown as {
+      sessions: Map<string, ReturnType<typeof makeMockWorker>>;
+      dispatchJob: (defaultModelId: string, options: GenerateOptions) => Promise<{ backend: string }>;
+      dispatchToWorker: (session: { workerId: string }, modelId: string, opts: GenerateOptions) => Promise<unknown>;
+    };
+    internals.sessions.set(
+      "mac-worker",
+      makeMockWorker({
+        workerId: "mac-worker",
+        ramTotalMb: 24_576,
+        ramUsedMb: 8_000,
+        vramTotalMb: 24_576,
+        vramUsedMb: 8_000,
+        ewmaJobMs: 25_000,
+      })
+    );
+    internals.sessions.set(
+      "rtx-worker",
+      makeMockWorker({
+        workerId: "rtx-worker",
+        ramTotalMb: 32_768,
+        ramUsedMb: 10_000,
+        vramTotalMb: 16_376,
+        vramUsedMb: 1_200,
+        ewmaJobMs: 40_000,
+      })
+    );
+
+    const attempted: string[] = [];
+    internals.dispatchToWorker = async (session) => {
+      attempted.push(session.workerId);
+      if (session.workerId === "mac-worker") {
+        throw new Error("single_blocks GPU inference failed");
+      }
+      return { images: [], timings: { totalMs: 1000 }, backend: `mock@${session.workerId}` };
+    };
+
+    const res = await internals.dispatchJob("ideogram-4.6", {
+      prompt: "edit",
+      width: 1280,
+      height: 736,
+      steps: 12,
+    });
+    expect(attempted).toEqual(["mac-worker", "rtx-worker"]);
+    expect(res.backend).toBe("mock@rtx-worker");
+  });
+});
+
+describe("reconcileSelfVramAccounting", () => {
+  test("captures the external baseline when no model is loaded", () => {
+    const next = reconcileSelfVramAccounting({
+      modelsLoaded: false,
+      vramUsedMb: 1_100,
+      externalVramBaseMb: undefined,
+      previousSelfVramMb: 9_500,
+      allowBaselineRefresh: true,
+    });
+    expect(next).toEqual({ selfVramUsedMb: 0, externalVramBaseMb: 1_100 });
+  });
+
+  test("derives fresh self VRAM while a model stays hot (fixes stale 622 MB hot-switch refusal)", () => {
+    // Worker baseline is 1.1 GB; qwen hot-resident holds ~10.6 GB global usage.
+    // The old sticky measurement stayed at 622 MB and blocked Ideogram 4.6 switching.
+    const next = reconcileSelfVramAccounting({
+      modelsLoaded: true,
+      vramUsedMb: 10_597,
+      externalVramBaseMb: 1_100,
+      previousSelfVramMb: 622,
+      allowBaselineRefresh: true,
+    });
+    expect(next.selfVramUsedMb).toBe(9_497);
+    expect(next.externalVramBaseMb).toBe(1_100);
+  });
+
+  test("does not overwrite the external baseline while a model is loaded", () => {
+    const next = reconcileSelfVramAccounting({
+      modelsLoaded: true,
+      vramUsedMb: 9_600,
+      externalVramBaseMb: 1_100,
+      previousSelfVramMb: 0,
+      allowBaselineRefresh: true,
+    });
+    expect(next).toEqual({ selfVramUsedMb: 8_500, externalVramBaseMb: 1_100 });
+  });
+
+  test("allows Ideogram 4.6 admission after releasing a hot qwen model", () => {
+    // Reproduces 2027-01-01 17:37:49: qwen hot at 12724 MB, baseline 1743 MB.
+    const acct = reconcileSelfVramAccounting({
+      modelsLoaded: true,
+      vramUsedMb: 12_724,
+      externalVramBaseMb: 1_743,
+      previousSelfVramMb: 1_743,
+      allowBaselineRefresh: true,
+    });
+    const res = evaluateResourceAdmission(
+      {
+        ramTotalMb: 32_768,
+        ramUsedMb: 18_951,
+        processRssMb: 400,
+        vramTotalMb: 16_376,
+        vramUsedMb: 12_724,
+        selfVramUsedMb: acct.selfVramUsedMb,
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "ideogram-4.6", modelFamily: "ideogram" }
+    );
+    expect(res.allowed).toBe(true);
+  });
+
+  test("caps derived self VRAM by maxSelfVramMb so newly launched external GPU apps cannot cause OOM mis-admission", () => {
+    // Baseline 1.5 GB, anchored qwen model ceiling 10.5 GB.
+    // External app starts while qwen is hot and adds 4.5 GB -> global VRAM jumps to 15.5 GB.
+    const acct = reconcileSelfVramAccounting({
+      modelsLoaded: true,
+      vramUsedMb: 15_500,
+      externalVramBaseMb: 1_500,
+      previousSelfVramMb: 9_500,
+      allowBaselineRefresh: false,
+      maxSelfVramMb: 10_500,
+    });
+    expect(acct.selfVramUsedMb).toBe(10_500);
+
+    // Effective free after unloading qwen = (16376 - 15500) + 10500 = 11376 MB < 11500 MB Ideogram req
+    const res = evaluateResourceAdmission(
+      {
+        ramTotalMb: 32_768,
+        ramUsedMb: 12_000,
+        processRssMb: 4_000,
+        vramTotalMb: 16_376,
+        vramUsedMb: 15_500,
+        selfVramUsedMb: acct.selfVramUsedMb,
+        gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+        platform: "win32",
+        modelsLoaded: true,
+        activeModelId: "qwen-image-2.1-turbo",
+      },
+      { kind: "image", modelId: "ideogram-4.6", modelFamily: "ideogram" }
+    );
+    expect(res.allowed).toBe(false);
+    expect(res.code).toBe("insufficient_vram");
+  });
+});
+
+describe("shouldBypassSelfBusyVramAdmission", () => {
+  const deniedVram = {
+    allowed: false,
+    code: "insufficient_vram" as const,
+    reason: "insufficient free VRAM for upscale (0.6 GB available < 5.4 GB required)",
+    isHotModel: false,
+    pressurePenaltyMs: 0,
+  };
+  const deniedRam = {
+    allowed: false,
+    code: "insufficient_ram" as const,
+    reason: "insufficient available RAM for upscale",
+    isHotModel: false,
+    pressurePenaltyMs: 0,
+  };
+
+  test("queues behind a worker's own in-flight upscale job (reproduces 2027-01-01 YANTAO burst)", () => {
+    // RTX 3060 12GB: Kandinsky-SR subprocess holds ~11GB -> ping reports 0.6GB free.
+    expect(
+      shouldBypassUpscaleVramAdmission(deniedVram, { pendingUpscales: { size: 1 }, lastUpscaleActivityAt: 0 })
+    ).toBe(true);
+  });
+
+  test("bypasses stale telemetry right after an upscale finishes (for upscale only)", () => {
+    const now = 1_000_000;
+    expect(
+      shouldBypassUpscaleVramAdmission(
+        deniedVram,
+        { pendingUpscales: { size: 0 }, lastUpscaleActivityAt: now - 10_000 },
+        "upscale",
+        now
+      )
+    ).toBe(true);
+    expect(
+      shouldBypassUpscaleVramAdmission(
+        deniedVram,
+        { pendingUpscales: { size: 0 }, lastUpscaleActivityAt: now - 10_000 },
+        "image",
+        now
+      )
+    ).toBe(false);
+    expect(
+      shouldBypassUpscaleVramAdmission(
+        deniedVram,
+        { pendingUpscales: { size: 0 }, lastUpscaleActivityAt: now - 45_000 },
+        "upscale",
+        now
+      )
+    ).toBe(false);
+  });
+
+  test("queues behind a worker's own in-flight video job as well", () => {
+    expect(
+      shouldBypassSelfBusyVramAdmission(deniedVram, {
+        pendingUpscales: { size: 0 },
+        pendingVideos: { size: 1 },
+        lastUpscaleActivityAt: 0,
+      })
+    ).toBe(true);
+  });
+
+  test("never bypasses RAM pressure or an already-allowed admission", () => {
+    expect(
+      shouldBypassUpscaleVramAdmission(deniedRam, { pendingUpscales: { size: 1 }, lastUpscaleActivityAt: 0 })
+    ).toBe(false);
+    expect(
+      shouldBypassUpscaleVramAdmission(
+        { ...deniedVram, allowed: true, code: undefined },
+        { pendingUpscales: { size: 1 }, lastUpscaleActivityAt: 0 }
+      )
+    ).toBe(false);
   });
 });

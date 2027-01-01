@@ -17,6 +17,7 @@ import { resolveSafeLoraPath, saveGeneratedImage } from "../utils";
 import { SystemMetricsSampler } from "./sys_metrics";
 import {
   evaluateResourceAdmission,
+  reconcileSelfVramAccounting,
   type ResourceAdmissionRequest,
   type ResourceAdmissionResult,
 } from "./resource_guard";
@@ -124,6 +125,16 @@ export class WorkerAgent {
   } = { ts: 0 };
   private gpuSamplePromise: Promise<void> | null = null;
   private selfVramUsedMb = 0;
+  /**
+   * Last VRAM reading observed while ALL local worker GPU engines were unloaded and idle.
+   * Used to derive our own footprint freshly from global nvidia-smi usage without stale sticky
+   * deltas, while `anchoredSelfVramCeilingMb` prevents newly launched external GPU apps from
+   * being misattributed as releasable worker VRAM.
+   */
+  private externalVramBaseMb: number | undefined = undefined;
+  private anchoredModelId: string | undefined = undefined;
+  private anchoredSelfVramCeilingMb: number | undefined = undefined;
+  private nonImageEngineLoaded = false;
   private readonly sysMetrics: SystemMetricsSampler;
 
   private refreshGpuMetricsAsync(minAgeMs = 10_000): Promise<void> {
@@ -226,27 +237,130 @@ export class WorkerAgent {
     }
   }
 
-  private currentSelfVramUsedMb(modelsLoaded: boolean): number {
+  private canRefreshExternalBaseline(): boolean {
+    return this.gpuScheduler.depth === 0 && !this.nonImageEngineLoaded;
+  }
+
+  private currentSelfVramUsedMb(
+    modelsLoaded: boolean,
+    vramUsedMb: number | undefined = this.gpuCache.vramUsedMb,
+    allowBaselineRefresh = false,
+    applyCeiling = true
+  ): number {
     if (!modelsLoaded) {
-      this.selfVramUsedMb = 0;
-      return 0;
+      this.anchoredModelId = undefined;
+      this.anchoredSelfVramCeilingMb = undefined;
     }
-    if (typeof this.gpuCache.vramUsedMb === "number" && this.selfVramUsedMb > this.gpuCache.vramUsedMb) {
-      this.selfVramUsedMb = this.gpuCache.vramUsedMb;
+    const next = reconcileSelfVramAccounting({
+      modelsLoaded,
+      vramUsedMb,
+      externalVramBaseMb: this.externalVramBaseMb,
+      previousSelfVramMb: this.selfVramUsedMb,
+      allowBaselineRefresh: allowBaselineRefresh && !this.nonImageEngineLoaded,
+      maxSelfVramMb: applyCeiling ? this.anchoredSelfVramCeilingMb : undefined,
+    });
+    this.selfVramUsedMb = next.selfVramUsedMb;
+    this.externalVramBaseMb = next.externalVramBaseMb;
+    return next.selfVramUsedMb;
+  }
+
+  private async sendTelemetryPing(refreshGpu = true): Promise<void> {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (refreshGpu) {
+      await this.refreshGpuMetricsNow(0);
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     }
-    return this.selfVramUsedMb;
+    const activePreset = this.registry.getActiveDescriptor();
+    const activeDriver = this.registry.getActiveDriver();
+    const st = activeDriver.status();
+    const gpu = this.gpuCache;
+    const sys = this.sysMetrics.sample();
+    const extras = this.sampleLocalExtras();
+    this.sendRaw({
+      type: "ping",
+      ts: Date.now(),
+      ack: this.lastServerSeq,
+      gpuName: gpu.gpuName,
+      vramTotalMb: gpu.vramTotalMb,
+      vramUsedMb: gpu.vramUsedMb,
+      selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded, gpu.vramUsedMb, this.canRefreshExternalBaseline()),
+      gpuUtilPct: gpu.gpuUtilPct,
+      gpuTempC: gpu.gpuTempC,
+      gpuPowerW: gpu.gpuPowerW,
+      cpuUsagePct: sys.cpuUsagePct,
+      cpuCores: sys.cpuCores,
+      loadAvg1m: sys.loadAvg1m,
+      ramTotalMb: sys.ramTotalMb,
+      ramUsedMb: process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb,
+      processRssMb: sys.processRssMb,
+      diskTotalGb: sys.diskTotalGb,
+      diskUsedGb: sys.diskUsedGb,
+      diskFreeGb: sys.diskFreeGb,
+      platform: process.platform,
+      arch: process.arch,
+      modelsLoaded: st.modelsLoaded,
+      queuedJobs: this.gpuScheduler.depth,
+      activeModelId: activePreset.id,
+      activeJobId: this.gpuScheduler.activeJobId,
+      outboxSize: this.outbox.size,
+      controlnetAvailable: extras.controlnetAvailable,
+      cutoutAvailable: Boolean(this.cutoutEngine),
+      faceAvailable: Boolean(this.faceEngine),
+      upscaleAvailable: Boolean(this.upscaleRunner?.available),
+      ttsAvailable: Boolean(this.ttsRunner?.available),
+      ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
+      availableLoras: extras.availableLoras,
+      workerRoles: this.cfg.workerRoles,
+      lanGroup: this.cfg.workerLanGroup || undefined,
+      lanUrl: this.lanServer && this.cfg.workerLanUrl ? this.cfg.workerLanUrl : undefined,
+    });
+  }
+
+  private async syncSelfVramAfterWorkload(pushTelemetry = true): Promise<void> {
+    await this.refreshGpuMetricsNow(0);
+    const activePreset = this.registry.getActiveDescriptor();
+    const st = this.registry.getActiveDriver().status();
+    // Re-measure uncapped right after our own workload finishes so a staged load
+    // (e.g. encodeCondition loading only the text encoder ~5GB, followed by generate
+    // loading the full DiT ~11.5GB) raises the ceiling instead of staying clamped low.
+    // Idle pings / admission checks still enforce `anchoredSelfVramCeilingMb` to block
+    // newly launched external GPU apps from being counted as releasable self VRAM.
+    const measured = this.currentSelfVramUsedMb(
+      st.modelsLoaded,
+      this.gpuCache.vramUsedMb,
+      true,
+      false
+    );
+    if (st.modelsLoaded && measured > 0) {
+      const nextCeiling = Math.max(measured + 2_048, Math.round(measured * 1.25));
+      if (this.anchoredModelId !== activePreset.id) {
+        this.anchoredModelId = activePreset.id;
+        this.anchoredSelfVramCeilingMb = nextCeiling;
+      } else {
+        this.anchoredSelfVramCeilingMb = Math.max(this.anchoredSelfVramCeilingMb ?? 0, nextCeiling);
+      }
+    }
+    if (pushTelemetry) {
+      // Defer ping to the next macrotask so GpuScheduler's finally block has already
+      // decremented `depth` and cleared `activeJobId` before we report idle telemetry.
+      setTimeout(() => {
+        void this.sendTelemetryPing(false).catch(() => {});
+      }, 0);
+    }
   }
 
   private async checkLocalResourceAdmission(
     req: ResourceAdmissionRequest
   ): Promise<{ result: ResourceAdmissionResult; ramUsedMb: number; vramUsedMb?: number; selfVramUsedMb: number }> {
-    await this.refreshGpuMetricsNow(3_000);
+    // Force a fresh nvidia-smi sample: the single-concurrency scheduler is idle here, so stale
+    // mid-inference peaks or already-freed VRAM from the previous job must not skew admission.
+    await this.refreshGpuMetricsNow(0);
     const activePreset = this.registry.getActiveDescriptor();
     const st = this.registry.getActiveDriver().status();
     const gpu = this.gpuCache;
     const sys = this.sysMetrics.sample();
     const ramUsedMb = process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb;
-    const selfVramUsedMb = this.currentSelfVramUsedMb(st.modelsLoaded);
+    const selfVramUsedMb = this.currentSelfVramUsedMb(st.modelsLoaded, gpu.vramUsedMb, true);
     const result = evaluateResourceAdmission(
       {
         ramTotalMb: sys.ramTotalMb,
@@ -263,11 +377,6 @@ export class WorkerAgent {
       req
     );
     return { result, ramUsedMb, vramUsedMb: gpu.vramUsedMb, selfVramUsedMb };
-  }
-
-  private sampleGpuMetrics() {
-    void this.refreshGpuMetricsAsync();
-    return this.gpuCache;
   }
 
   private sampleLocalExtras(): { controlnetAvailable: boolean; availableLoras: string[] } {
@@ -338,6 +447,8 @@ export class WorkerAgent {
           });
           this.registry.unloadActive();
           this.selfVramUsedMb = 0;
+          this.anchoredModelId = undefined;
+          this.anchoredSelfVramCeilingMb = undefined;
           this.cutoutEngine?.unload();
           this.ttsRunner?.unload();
         } else if (nextKind === "upscale" && prevKind !== "upscale") {
@@ -347,9 +458,12 @@ export class WorkerAgent {
           });
           this.registry.unloadActive();
           this.selfVramUsedMb = 0;
+          this.anchoredModelId = undefined;
+          this.anchoredSelfVramCeilingMb = undefined;
           this.cutoutEngine?.unload();
           this.h3VideoRunner?.unload();
           this.ttsRunner?.unload();
+          this.nonImageEngineLoaded = false;
           Bun.gc(true);
         } else if (nextKind === "tts" && prevKind !== "tts") {
           this.logger.info("worker", "GPU VRAM handoff: unloading image/cutout/video engines before Qwen3-TTS", {
@@ -358,6 +472,8 @@ export class WorkerAgent {
           });
           this.registry.unloadActive();
           this.selfVramUsedMb = 0;
+          this.anchoredModelId = undefined;
+          this.anchoredSelfVramCeilingMb = undefined;
           this.cutoutEngine?.unload();
           this.h3VideoRunner?.unload();
         } else if (prevKind === "video" && nextKind !== "video") {
@@ -366,12 +482,14 @@ export class WorkerAgent {
             nextKind,
           });
           this.h3VideoRunner?.unload();
+          if (nextKind === "image") this.nonImageEngineLoaded = false;
         } else if (prevKind === "tts" && nextKind !== "tts") {
           this.logger.info("worker", "GPU VRAM handoff: unloading Qwen3-TTS before image/cutout", {
             prevKind,
             nextKind,
           });
           this.ttsRunner?.unload();
+          if (nextKind === "image") this.nonImageEngineLoaded = false;
         }
       },
       onLog: (level, msg, meta) => this.logger[level]("worker", msg, meta),
@@ -384,63 +502,21 @@ export class WorkerAgent {
     this.refreshGpuMetricsAsync();
     this.connect();
     this.pingTimer = setInterval(() => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        if (this.lastRxAt > 0 && Date.now() - this.lastRxAt > 45_000) {
-          this.logger.warn("worker", "gateway pong timeout (>45s), recycling half-open socket for resume", {
-            sessionId: this.sessionId,
-          });
-          try {
-            this.ws.close(4001, "pong timeout");
-          } catch {
-            // ignore
-          }
-          return;
-        }
-        const activePreset = this.registry.getActiveDescriptor();
-        const activeDriver = this.registry.getActiveDriver();
-        const st = activeDriver.status();
-        const gpu = this.sampleGpuMetrics();
-        const sys = this.sysMetrics.sample();
-        const extras = this.sampleLocalExtras();
-        this.sendRaw({
-          type: "ping",
-          ts: Date.now(),
-          ack: this.lastServerSeq,
-          gpuName: gpu.gpuName,
-          vramTotalMb: gpu.vramTotalMb,
-          vramUsedMb: gpu.vramUsedMb,
-          selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded),
-          gpuUtilPct: gpu.gpuUtilPct,
-          gpuTempC: gpu.gpuTempC,
-          gpuPowerW: gpu.gpuPowerW,
-          cpuUsagePct: sys.cpuUsagePct,
-          cpuCores: sys.cpuCores,
-          loadAvg1m: sys.loadAvg1m,
-          ramTotalMb: sys.ramTotalMb,
-          ramUsedMb: process.platform === "darwin" && gpu.vramUsedMb ? gpu.vramUsedMb : sys.ramUsedMb,
-          processRssMb: sys.processRssMb,
-          diskTotalGb: sys.diskTotalGb,
-          diskUsedGb: sys.diskUsedGb,
-          diskFreeGb: sys.diskFreeGb,
-          platform: process.platform,
-          arch: process.arch,
-          modelsLoaded: st.modelsLoaded,
-          queuedJobs: this.gpuScheduler.depth,
-          activeModelId: activePreset.id,
-          activeJobId: this.gpuScheduler.activeJobId,
-          outboxSize: this.outbox.size,
-          controlnetAvailable: extras.controlnetAvailable,
-          cutoutAvailable: Boolean(this.cutoutEngine),
-          faceAvailable: Boolean(this.faceEngine),
-          upscaleAvailable: Boolean(this.upscaleRunner?.available),
-          ttsAvailable: Boolean(this.ttsRunner?.available),
-          ttsCapabilities: this.ttsRunner?.available ? this.ttsRunner.capabilities : undefined,
-          availableLoras: extras.availableLoras,
-          workerRoles: this.cfg.workerRoles,
-          lanGroup: this.cfg.workerLanGroup || undefined,
-          lanUrl: this.lanServer && this.cfg.workerLanUrl ? this.cfg.workerLanUrl : undefined,
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (this.lastRxAt > 0 && Date.now() - this.lastRxAt > 45_000) {
+        this.logger.warn("worker", "gateway pong timeout (>45s), recycling half-open socket for resume", {
+          sessionId: this.sessionId,
         });
+        try {
+          this.ws.close(4001, "pong timeout");
+        } catch {
+          // ignore
+        }
+        return;
       }
+      // Refresh nvidia-smi before reporting telemetry so a job that just finished/cancelled does
+      // not leave stale high VRAM usage in the gateway session for another 15s ping cycle.
+      void this.sendTelemetryPing(true).catch(() => {});
     }, 15_000);
   }
 
@@ -597,13 +673,17 @@ export class WorkerAgent {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
-    ws.onopen = () => {
+    ws.onopen = async () => {
       this.reconnectDelayMs = 500;
       this.lastRxAt = Date.now();
+      // Gateway may dispatch jobs immediately after worker.hello; make sure the telemetry in it
+      // reflects the current post-unload/post-job VRAM rather than a cached mid-inference sample.
+      await this.refreshGpuMetricsNow(0);
+      if (this.ws !== ws) return;
       const activePreset = this.registry.getActiveDescriptor();
       const activeDriver = this.registry.getActiveDriver();
       const st = activeDriver.status();
-      const gpu = this.sampleGpuMetrics();
+      const gpu = this.gpuCache;
       const sys = this.sysMetrics.sample();
       const extras = this.sampleLocalExtras();
       const hello: WorkerHelloHeader = {
@@ -648,7 +728,7 @@ export class WorkerAgent {
         gpuName: gpu.gpuName,
         vramTotalMb: gpu.vramTotalMb,
         vramUsedMb: gpu.vramUsedMb,
-        selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded),
+        selfVramUsedMb: this.currentSelfVramUsedMb(st.modelsLoaded, gpu.vramUsedMb, this.canRefreshExternalBaseline()),
         gpuUtilPct: gpu.gpuUtilPct,
         gpuTempC: gpu.gpuTempC,
         gpuPowerW: gpu.gpuPowerW,
@@ -879,20 +959,24 @@ export class WorkerAgent {
     }
 
     if (header.type === "worker.unload") {
-      const doUnload = () => {
+      const doUnload = async () => {
         this.registry.unloadActive();
         this.selfVramUsedMb = 0;
+        this.anchoredModelId = undefined;
+        this.anchoredSelfVramCeilingMb = undefined;
         this.cutoutEngine?.unload();
         this.h3VideoRunner?.unload();
         this.ttsRunner?.unload();
+        this.nonImageEngineLoaded = false;
         this.lanConditions.clear();
         this.lanConditionBytes = 0;
         this.gpuScheduler.markUnloaded();
         Bun.gc(false);
+        await this.syncSelfVramAfterWorkload();
         this.logger.info("worker", "unloaded local VRAM models (image + cutout + video + tts) on gateway request");
       };
       if (this.gpuScheduler.depth === 0) {
-        doUnload();
+        void doUnload();
       } else {
         this.logger.info("worker", "deferring worker.unload until active GPU workload finishes", {
           activeJobId: this.gpuScheduler.activeJobId,
@@ -900,7 +984,7 @@ export class WorkerAgent {
         });
         void this.gpuScheduler
           .schedule({ id: `unload-${Date.now()}`, kind: "cutout", priority: -10 }, async () => {
-            doUnload();
+            await doUnload();
           })
           .catch(() => {});
       }
@@ -1199,9 +1283,6 @@ export class WorkerAgent {
         return;
       }
 
-      const preVramMb = admission.vramUsedMb;
-      const preSelfVramMb = admission.selfVramUsedMb;
-      const wasLoadedSameModel = admission.result.isHotModel;
       const driver = this.registry.acquire(preset);
       if (!driver.encodeCondition) {
         throw new Error("worker native addon does not support encodeCondition");
@@ -1229,14 +1310,6 @@ export class WorkerAgent {
         precomputedConditionKey: job.conditionKey,
         precomputedConditionIsEdit: refs.length > 0,
       });
-      if (!wasLoadedSameModel && preVramMb !== undefined) {
-        await this.refreshGpuMetricsNow(0);
-        if (typeof this.gpuCache.vramUsedMb === "number") {
-          const baseExternal = Math.max(0, preVramMb - preSelfVramMb);
-          const delta = this.gpuCache.vramUsedMb - baseExternal;
-          if (delta > 0) this.selfVramUsedMb = delta;
-        }
-      }
 
       const useLan = Boolean(job.preferLan && this.lanServer && this.cfg.workerLanUrl);
       let conditionUrl: string | undefined;
@@ -1271,6 +1344,14 @@ export class WorkerAgent {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const isCancelled = this.cancelledJobs.has(job.jobId) || msg.toLowerCase().includes("cancel");
+      if (!isCancelled) {
+        // Release potentially wedged/OOM native engine weights (e.g. MoltenVK/Vulkan failure)
+        // so subsequent jobs start from a clean memory state instead of cascading failures.
+        this.registry.unloadActive();
+        this.selfVramUsedMb = 0;
+        this.anchoredModelId = undefined;
+        this.anchoredSelfVramCeilingMb = undefined;
+      }
       this.logger.info("worker", isCancelled ? "remote encode_condition cancelled" : "remote encode_condition failed", {
         jobId: job.jobId,
         wallMs: Math.round(performance.now() - t0),
@@ -1288,6 +1369,7 @@ export class WorkerAgent {
         this.activeJobId = null;
         this.activeDriver = null;
       }
+      await this.syncSelfVramAfterWorkload();
     }
   }
 
@@ -1345,9 +1427,6 @@ export class WorkerAgent {
         return;
       }
 
-      const preVramMb = admission.vramUsedMb;
-      const preSelfVramMb = admission.selfVramUsedMb;
-      const wasLoadedSameModel = admission.result.isHotModel;
       const driver = this.registry.acquire(preset);
 
       // Local dual-write persistence: save reference & control images and start SQLite record with Gateway's jobId
@@ -1457,14 +1536,6 @@ export class WorkerAgent {
         precomputedConditionKey,
         precomputedConditionIsEdit,
       });
-      if (!wasLoadedSameModel && preVramMb !== undefined) {
-        await this.refreshGpuMetricsNow(0);
-        if (typeof this.gpuCache.vramUsedMb === "number") {
-          const baseExternal = Math.max(0, preVramMb - preSelfVramMb);
-          const delta = this.gpuCache.vramUsedMb - baseExternal;
-          if (delta > 0) this.selfVramUsedMb = delta;
-        }
-      }
 
       // Save all generated images locally BEFORE sending over WS (guarantees local archive + disk-backed replay!)
       const localFileNames: string[] = [];
@@ -1517,6 +1588,14 @@ export class WorkerAgent {
       if (historyStarted) {
         this.history.failJob(job.jobId, isCancelled ? "Cancelled by client" : msg);
       }
+      if (!isCancelled) {
+        // Unload active engine after a non-cancel inference failure so wedged GPU/unified-memory
+        // allocations (e.g. MoltenVK single_blocks failure) are returned immediately.
+        this.registry.unloadActive();
+        this.selfVramUsedMb = 0;
+        this.anchoredModelId = undefined;
+        this.anchoredSelfVramCeilingMb = undefined;
+      }
       this.logger.info("worker", isCancelled ? "remote job cancelled mid-inference" : "remote job failed", {
         jobId: job.jobId,
         wallMs: Math.round(performance.now() - t0),
@@ -1534,6 +1613,7 @@ export class WorkerAgent {
         this.activeJobId = null;
         this.activeDriver = null;
       }
+      await this.syncSelfVramAfterWorkload();
     }
   }
 
@@ -1549,6 +1629,7 @@ export class WorkerAgent {
 
     const t0 = performance.now();
     try {
+      this.nonImageEngineLoaded = true;
       const result = await this.cutoutEngine.cutout({
         imageBuffer: imagePayload,
         bg: job.bg,
@@ -1741,6 +1822,7 @@ export class WorkerAgent {
     } finally {
       this.activeUpscaleAborts.delete(job.jobId);
       this.cancelledJobs.delete(job.jobId);
+      await this.syncSelfVramAfterWorkload();
     }
   }
 
@@ -1803,6 +1885,7 @@ export class WorkerAgent {
       refs: staged?.refs.filter(Boolean).length ?? 0,
     });
     try {
+      this.nonImageEngineLoaded = true;
       const result = await this.h3VideoRunner.generate({
         model: job.modelId,
         mode: job.mode,
@@ -1874,6 +1957,7 @@ export class WorkerAgent {
     } finally {
       this.cancelledJobs.delete(job.jobId);
       this.activeVideoAborts.delete(job.jobId);
+      await this.syncSelfVramAfterWorkload();
     }
   }
 
@@ -1901,6 +1985,7 @@ export class WorkerAgent {
     });
 
     try {
+      this.nonImageEngineLoaded = true;
       const result = await this.ttsRunner.run({
         action: job.action,
         modelSize: job.modelSize,
@@ -1946,6 +2031,8 @@ export class WorkerAgent {
         jobId: job.jobId,
         message: msg,
       } as TtsErrorHeader);
+    } finally {
+      await this.syncSelfVramAfterWorkload();
     }
   }
 }
